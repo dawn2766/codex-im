@@ -1,9 +1,9 @@
 {
-  "name": "ternpost-im",
-  "version": "0.3.0",
+  "name": "codex-im",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
-  "description": "Owner-bound WeChat & QQ messaging for Codex",
+  "description": "Codex IM: owner-bound QQ and WeChat for your coding desk",
   "license": "MIT",
   "engines": {
     "node": ">=22.16"

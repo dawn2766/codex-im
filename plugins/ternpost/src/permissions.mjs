@@ -74,7 +74,7 @@ export function taskText(text, preset) {
   if (name === "assistant") return text;
   // Presets influence task framing, not model privileges or the persistent system prompt.
   return (
-    "[Ternpost local role: " +
+    "[Codex IM local role: " +
     name +
     "] " +
     PRESETS[name] +

@@ -16,9 +16,10 @@ async function fixture(t) {
   const local=path.join(top,"fake-local"), setup=path.join(top,"extracted","setup"), source=path.join(top,"extracted","app");
   for (const dir of [local,setup,source]) await fs.mkdir(dir,{recursive:true});
   const release=async(version="0.3.0", bad={})=>{
+    const name=version==="0.3.0"?"ternpost-im":"codex-im";
     const data={
-      "package.json": JSON.stringify({name:"ternpost-im",version}),
-      "package-lock.json":JSON.stringify({name:"ternpost-im",version,lockfileVersion:3,packages:{"":{}}}),
+      "package.json": JSON.stringify({name,version}),
+      "package-lock.json":JSON.stringify({name,version,lockfileVersion:3,packages:{"":{}}}),
       "plugins/ternpost/desktop/launch.mjs":"// test\n",
       "plugins/ternpost/desktop/server.mjs":"// test\n",
       "plugins/ternpost/desktop/windows/Launch.vbs":"' test\n",

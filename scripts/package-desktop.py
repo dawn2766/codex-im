@@ -23,7 +23,7 @@ WANTED = [
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
      "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]
 TOOLS = {
-    "Install Ternpost.vbs": "packaging/windows/Install Ternpost.vbs",
+    "Install Codex IM.vbs": "packaging/windows/Install Codex IM.vbs",
     "setup/install.mjs": "packaging/windows/install.mjs",
     "setup/shortcuts.vbs": "packaging/windows/shortcuts.vbs",
     "Getting started.txt": "packaging/windows/Getting started.txt",
@@ -57,7 +57,7 @@ def main():
     png = payload["app/plugins/ternpost/assets/icon.png"]
     width, height = struct.unpack(">II", png[16:24])
     assert 0 < width <= 256 and 0 < height <= 256
-    payload["app/Ternpost.ico"] = (struct.pack("<HHH", 0, 1, 1)
+    payload["app/Codex-IM.ico"] = (struct.pack("<HHH", 0, 1, 1)
         + struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(png), 22) + png)
     version = json.loads(payload["app/package.json"])["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
@@ -68,7 +68,7 @@ def main():
     payload["setup/manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     folder = ROOT / "dist"
     folder.mkdir(exist_ok=True)
-    output = folder / f"Ternpost-Desktop-{version}-Windows.zip"
+    output = folder / f"Codex-IM-Desktop-{version}-Windows.zip"
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, data in sorted(payload.items()):

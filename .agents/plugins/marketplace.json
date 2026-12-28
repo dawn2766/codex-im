@@ -1,7 +1,7 @@
 {
   "name": "ternpost-labs",
   "interface": {
-    "displayName": "Ternpost · 燕邮"
+    "displayName": "Codex IM"
   },
   "plugins": [
     {

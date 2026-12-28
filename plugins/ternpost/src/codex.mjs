@@ -110,7 +110,7 @@ export class RPC extends EventEmitter {
   }
   async init() {
     await this.request("initialize", {
-      clientInfo: { name: "ternpost", title: "Ternpost", version },
+      clientInfo: { name: "ternpost", title: "Codex IM", version },
       capabilities: { experimentalApi: false },
     });
     this.write({ method: "initialized", params: {} });

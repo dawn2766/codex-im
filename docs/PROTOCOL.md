@@ -1,6 +1,6 @@
 # Architecture and protocol · v0.2
 
-The optional foreground companion accepts new owner DMs and drives a local app-server over newline-delimited stdio. The native Codex plugin exposes only `status`, `notify`, and `notify_file`. No public webhook, arbitrary destination, friend enumeration, or general shell endpoint. Ternpost is independent of DeepSeek Harness.
+The optional foreground companion accepts new owner DMs and drives a local app-server over newline-delimited stdio. The native Codex plugin exposes only `status`, `notify`, and `notify_file`. No public webhook, arbitrary destination, friend enumeration, or general shell endpoint. Codex IM is independent of DeepSeek Harness.
 
 | Boundary | Choice |
 | --- | --- |
@@ -17,7 +17,7 @@ The optional foreground companion accepts new owner DMs and drives a local app-s
 - [Codex app-server](https://developers.openai.com/codex/app-server) and [OpenAI plugin examples](https://github.com/openai/plugins); [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25).
 - [Tencent's Weixin adapter](https://github.com/Tencent/openclaw-weixin) for iLink handshake, QR statuses, PIN and file wire format; independent implementation.
 - [QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html); npm packages [official QR connector](https://www.npmjs.com/package/@tencent-connect/qqbot-connector) and [official QQ Bot Node SDK](https://www.npmjs.com/package/@tencent-connect/qqbot-nodejs), installed separately under their upstream terms; no vendor sources bundled.
-- [dsh-im](https://github.com/xmanrui/dsh-im) by xmanrui (MIT): public reference for the assistant/harness IM onboarding workflow. No dsh-im source or private credentials copied; Ternpost invokes official APIs/SDKs and owns its own bridge and UX.
+- [dsh-im](https://github.com/xmanrui/dsh-im) by xmanrui (MIT): public reference for the assistant/harness IM onboarding workflow. No dsh-im source or private credentials copied; Codex IM invokes official APIs/SDKs and owns its own bridge and UX.
 
 ## Local desktop control plane (0.3)
 

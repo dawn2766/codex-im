@@ -1,9 +1,9 @@
-// Read just Ternpost's installed native plugin and its server tool inventory.
+// Read just the installed Codex IM native plugin and its server tool inventory.
 // Does not run a model turn, call send tools, or open a conversation.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { RPC } from "../plugins/ternpost/src/codex.mjs";
@@ -28,9 +28,11 @@ try {
   );
   assert.ok(
     installed?.enabled && installed?.installed,
-    "Ternpost is not an enabled native plugin",
+    "Codex IM is not an enabled native plugin",
   );
   if (expectedVersion) assert.equal(installed.version, expectedVersion);
+  const source = installed.source.path;
+  assert.ok(path.isAbsolute(source), "Missing native plugin path");
   await rpc.init();
   const { stdout: m } = await exec(
     bin,
@@ -49,6 +51,16 @@ try {
     plugin?.mcpServers?.includes("ternpost"),
     "Native plugin does not declare ternpost stdio server",
   );
+  assert.equal(plugin.summary.id, "ternpost@ternpost-labs");
+  assert.equal(plugin.summary.interface.displayName, "Codex IM");
+  const manifest = JSON.parse(
+    await readFile(path.join(source, ".codex-plugin", "plugin.json"), "utf8"),
+  );
+  assert.equal(manifest.interface.displayName, "Codex IM");
+  assert.equal(manifest.name, "ternpost");
+  assert.equal(manifest.version, installed.version);
+  assert.equal(manifest.homepage, "https://github.com/dawn2766/codex-im");
+  assert.equal(manifest.repository, manifest.homepage);
   const expected = ["notify", "notify_file", "status"];
   let tools = [];
   // Codex versions may qualify plugin-contributed servers with a namespace.
@@ -71,7 +83,7 @@ try {
     "Native Codex did not discover the exact three Ternpost tools",
   );
   console.log(
-    "Native Codex app-server verified: ternpost@ternpost-labs " +
+    "Native Codex app-server verified: Codex IM (ternpost@ternpost-labs) " +
       installed.version +
       " enabled; " +
       tools.join(", ") +

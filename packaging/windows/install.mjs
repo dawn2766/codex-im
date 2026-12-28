@@ -63,7 +63,7 @@ async function copyVerified(source, stage, manifest) {
   }
   const pkg = JSON.parse(await fs.readFile(path.join(stage,"package.json"),"utf8"));
   const lock = JSON.parse(await fs.readFile(path.join(stage,"package-lock.json"),"utf8"));
-  if (pkg.version !== manifest.version || lock.version !== pkg.version || lock.name !== "ternpost-im" || lock.lockfileVersion !== 3 || !lock.packages) throw error(3);
+  if (pkg.version !== manifest.version || lock.version !== pkg.version || (!["ternpost-im","codex-im"].includes(lock.name) || pkg.name !== lock.name) || lock.lockfileVersion !== 3 || !lock.packages) throw error(3);
   for (const [name,p] of Object.entries(lock.packages)) {
     if (!name) continue;
     const u = new URL(p.resolved);
@@ -163,6 +163,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     if (process.platform !== "win32" || !process.env.LOCALAPPDATA) throw error(6);
     await install({ setup:path.dirname(fileURLToPath(import.meta.url)),local:process.env.LOCALAPPDATA });
   } catch (e) {
-    process.exitCode=e.installCode || 1; console.error("Ternpost installation failed (code " + process.exitCode + ").");
+    process.exitCode=e.installCode || 1; console.error("Codex IM installation failed (code " + process.exitCode + ").");
   }
 }

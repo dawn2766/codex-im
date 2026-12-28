@@ -4,9 +4,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 const exec = promisify(execFile);
 const folder =
-  "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='Ternpost: Select a project or export folder';$d.ShowNewFolderButton=$false;";
+  "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='Codex IM: Select a project or export folder';$d.ShowNewFolderButton=$false;";
 const binary =
-  "$d=New-Object System.Windows.Forms.OpenFileDialog;$d.Title='Ternpost: Select Codex CLI';$d.Filter='Codex CLI (codex.exe)|codex.exe';$d.CheckFileExists=$true;";
+  "$d=New-Object System.Windows.Forms.OpenFileDialog;$d.Title='Codex IM: Select Codex CLI';$d.Filter='Codex CLI (codex.exe)|codex.exe';$d.CheckFileExists=$true;";
 export function createPicker({
   platform = process.platform,
   run = exec,

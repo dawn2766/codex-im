@@ -24,9 +24,9 @@ const Z = {};
 for (const n of $$('[data-i]')) Z[n.dataset.i] ??= n.textContent;
 for (const n of $$('[data-ph]')) Z[n.dataset.ph] ??= n.placeholder;
 const dynamic = {
-  online:['已连接本机','Connected locally'],lost:['本机未连接','Not connected'],quitDone:['后台已退出。双击 Ternpost 快捷方式可重新打开。','The background service has quit. Reopen it with the Ternpost shortcut.'],
-  offline:['无法连接本机后台。请用 Ternpost 快捷方式重新打开控制台。','The local service is unavailable. Reopen the control room using the Ternpost shortcut.'],
-  expired:['此页面的本机授权已失效，请用 Ternpost 快捷方式重新打开。','This local session is no longer authorized. Reopen it using the Ternpost shortcut.'],
+  online:['已连接本机','Connected locally'],lost:['本机未连接','Not connected'],quitDone:['后台已退出。双击 Codex IM 快捷方式可重新打开。','The background service has quit. Reopen it with the Codex IM shortcut.'],
+  offline:['无法连接本机后台。请用 Codex IM 快捷方式重新打开控制台。','The local service is unavailable. Reopen the control room using the Codex IM shortcut.'],
+  expired:['此页面的本机授权已失效，请用 Codex IM 快捷方式重新打开。','This local session is no longer authorized. Reopen it using the Codex IM shortcut.'],
   badReply:['本机后台返回了无效响应。','The local service returned an invalid response.'],requestFailed:['操作未完成，请查看本地诊断。','The operation did not complete. Check local diagnostics.'],
   unbound:['未绑定','Not paired'],bound:['已绑定','Paired'],stopped:['已停止','Stopped'],starting:['启动中','Starting'],running:['接收中','Listening'],retrying:['重连中','Reconnecting'],external:['外部占用','In use externally'],error:['需检查','Needs attention'],stopping:['停止中','Stopping'],unknown:['未知','Unknown'],
   start:['启动接收','Start listening'],stop:['停止接收','Stop listening'],pairBtn:['扫码绑定','Pair with QR'],wait:['请稍候…','Please wait…'],busyChannel:['通道被占用','Channel in use'],
@@ -57,7 +57,7 @@ const dynamic = {
   pairWait:['等待手机端确认…','Waiting for confirmation on your phone…'],pairSave:['正在保存到本机…','Saving to this computer…'],
   pairDone:['绑定完成。不会自动开始监听或发送消息。','Pairing complete. No listener or outgoing message has been started.'],
   pairFailed:['未能完成配对。请关闭后重试。','Pairing did not complete. Close this dialog and try again.'],close:['关闭','Close'],
-  invalidPin:['请输入手机上显示的数字验证码。','Enter the numeric verification code from your phone.'],quitTitle:['退出整个 Ternpost 后台？','Quit the entire Ternpost service?'],
+  invalidPin:['请输入手机上显示的数字验证码。','Enter the numeric verification code from your phone.'],quitTitle:['退出整个 Codex IM 后台？','Quit the entire Codex IM service?'],
   quitBody:['两个通道都将停止接收消息，正在执行的任务可能中断。只想关闭控制台的话，直接关掉浏览器标签页即可。','Both channels will stop listening and active tasks may be interrupted. To close only the control room, close this tab instead.'],
   preparing:['正在读取状态…','Reading status…'],bindFirst:['先绑定自己的账号','Pair your account first'],editLocal:['编辑范围：','Edit scope: ']
 };
@@ -84,7 +84,7 @@ function pairError(msg='') { const node=$('#pairError');text(node,msg);node.hidd
 const pinInput=$('#pin');
 function currentLang(){
   document.documentElement.lang=lang==='zh'?'zh-CN':'en';
-  document.title='Ternpost · '+tr('title');
+  document.title='Codex IM · '+tr('title');
   for(const n of $$('[data-i]')) text(n,tr(n.dataset.i));
   for(const n of $$('[data-ph]')) n.placeholder=tr(n.dataset.ph);
   text($('#lang span'),lang==='zh'?'English':'中文');

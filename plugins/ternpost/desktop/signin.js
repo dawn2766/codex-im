@@ -21,5 +21,5 @@
     }
   } catch {}
   notice.textContent =
-    "入口已过期，请重新双击 Ternpost 快捷方式。This link has expired. Reopen Ternpost from its shortcut.";
+    "入口已过期，请重新双击 Codex IM 快捷方式。This link has expired. Reopen Codex IM from its shortcut.";
 })();

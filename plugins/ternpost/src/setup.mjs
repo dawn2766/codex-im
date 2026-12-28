@@ -300,7 +300,7 @@ export async function runSetup({
   };
   signal?.throwIfAborted();
   say(
-    "燕邮 Ternpost · 本机接入向导 / Local setup\n扫码只绑定你自己的私聊，不需要公网端口；Ctrl+C 可取消。",
+    "Codex IM · 本机接入向导 / Local setup\n扫码只绑定你自己的私聊，不需要公网端口；Ctrl+C 可取消。",
   );
   const chan =
     (await pick("渠道：1 微信 / 2 QQ", ["1", "2"], "1")) === "2"

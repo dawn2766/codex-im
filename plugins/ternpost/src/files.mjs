@@ -71,7 +71,7 @@ export async function exportDirectory(cfg) {
     sameOrInside(secretDir, root)
   )
     throw Error(
-      "Export roots in credential, metadata or Ternpost private-state directories are not allowed.",
+      "Export roots in credential, metadata or Codex IM private-state directories are not allowed.",
     );
   return { configuredRoot, root, lexicalPrivate, secretDir };
 }
@@ -101,7 +101,7 @@ async function selectExport(cfg, channel, request) {
     sameOrInside(secretDir, candidate) ||
     sameOrInside(lexicalPrivate, candidate)
   )
-    throw Error("Ternpost private state cannot be exported.");
+    throw Error("Codex IM private state cannot be exported.");
   try {
     const actual = await realpath(candidate);
     if (

@@ -24,4 +24,5 @@ jobs:
         if: matrix.os == 'windows-latest' && matrix.node == 24
         run: |
           python scripts/package-desktop.py
-          node scripts/smoke-desktop-install.mjs dist/Ternpost-Desktop-0.3.0-Windows.zip
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          node scripts/smoke-desktop-install.mjs "dist/Codex-IM-Desktop-$version-Windows.zip"

@@ -167,7 +167,7 @@ try {
   } else if (cmd === "listen") await listen(name);
   else {
     console.log(
-      "Ternpost · 燕邮\n  setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
+      "Codex IM\n  setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }

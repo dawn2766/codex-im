@@ -1,8 +1,8 @@
 **English** · [简体中文](README.md)
 
-![Ternpost: a quiet line to your coding desk](docs/hero.svg)
+![Codex IM: a quiet line to your coding desk](docs/hero.svg)
 
-# Ternpost
+# Codex IM
 
 **Codex, a message away.** Send tasks from your own WeChat or QQ bot DM, receive the final answer, and let Codex deliver short updates and native attachments back to you. No public listener or DeepSeek Harness required.
 
@@ -14,10 +14,12 @@ An independent community project, not affiliated with OpenAI, Tencent or WeChat.
 
 ## Windows: set it up without a terminal
 
-[Download Ternpost Desktop 0.3.0 for Windows](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip) · [SHA-256](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip.sha256)
+> **Renamed:** Codex IM was formerly Ternpost. The same repository, existing bindings and settings are preserved. The technical plugin ID and internal data directory remain unchanged, preventing duplicate installations.
 
-1. Install **Node.js 22.16+** (with npm) and sign in to Codex. Extract the whole ZIP, then double-click **Install Ternpost.vbs**. It fetches locked dependencies from the upstream npm registry. No administrator rights required.
-2. Open **Ternpost Control Room** from your desktop or Start menu. Choose a project, detect or browse to the Codex CLI, choose permissions, and save. Each channel has an optional model and role; file export is off by default.
+[Download Codex IM Desktop 0.3.1 for Windows](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip) · [SHA-256](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip.sha256)
+
+1. Install **Node.js 22.16+** (with npm) and sign in to Codex. Extract the whole ZIP, then double-click **Install Codex IM.vbs**. It fetches locked dependencies from the upstream npm registry. No administrator rights required.
+2. Open **Codex IM** from your desktop or Start menu. Choose a project, detect or browse to the Codex CLI, choose permissions, and save. Each channel has an optional model and role; file export is off by default.
 3. Pair WeChat or QQ from its channel card, follow the official QR on your phone, then start that channel. Existing bindings are kept. Close the browser and terminal: the separate background process keeps receiving. Sending a notification from Codex alone does not require a running listener, subject to provider rights and a valid WeChat reply context.
 4. Reopen the shortcut to stop one channel or quit the entire background process. The host must remain awake and online. Optionally resume your selected active listeners at Windows sign-in; this is **off by default**. Re-arm it after changing a binding or access scope.
 
@@ -32,20 +34,20 @@ An independent community project, not affiliated with OpenAI, Tencent or WeChat.
 Use Node.js **22.16+** on PATH and Codex with the native `codex plugin` commands. Windows testing used Codex 0.180; CI covers Node 22 and 24 on Windows and Linux.
 
 ```sh
-codex plugin marketplace add dawn2766/ternpost --ref v0.3.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.3.1
 codex plugin add ternpost@ternpost-labs
 codex plugin list -m ternpost-labs --json
 ```
 
-Upgrading from an older pinned marketplace? Run `codex plugin remove ternpost@ternpost-labs`, then `codex plugin marketplace remove ternpost-labs`, then the two install commands above. This touches only Ternpost. The separate pairing configuration is retained. Installation does not log into any bot or send a message.
+Upgrading from an older pinned marketplace? Run `codex plugin remove ternpost@ternpost-labs`, then `codex plugin marketplace remove ternpost-labs`, then the two install commands above. This touches only Codex IM. The separate pairing configuration is retained. Installation does not log into any bot or send a message.
 
 ## Optional: terminal pairing (cross-platform)
 
-Download and extract the [release source](https://github.com/dawn2766/ternpost/releases/tag/v0.3.0) or clone:
+Download and extract the [release source](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1) or clone:
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/dawn2766/ternpost.git
-cd ternpost
+git clone --branch v0.3.1 --depth 1 https://github.com/dawn2766/codex-im.git
+cd codex-im
 npm ci --ignore-scripts
 npm run im -- setup
 ```
@@ -76,7 +78,7 @@ The authenticated identity is fixed per channel. Role presets are only task fram
 
 ## From Codex: send a note or a real file
 
-Open a new Codex session; reopen the app if tools are not visible. Ask for `status`, for an explicitly requested `notify` to your QQ or WeChat, or say: “Use Ternpost to send the approved file `reports/review.pdf` to my WeChat.” For a terminal invocation:
+Open a new Codex session; reopen the app if tools are not visible. Ask for `status`, for an explicitly requested `notify` to your QQ or WeChat, or say: “Use Codex IM to send the approved file `reports/review.pdf` to my WeChat.” For a terminal invocation:
 
 ```sh
 npm run im -- notify qq "The build is ready"
@@ -101,4 +103,4 @@ The setup wizard maintains files under Windows `%LOCALAPPDATA%/ternpost`, Unix `
 
 **Verified scope:** native plugin discovery and offline end-to-end protocol tests passed. Real account QR provisioning and phone delivery still require your own platform authorization and a first non-sensitive test.
 
-[Configuration](docs/CONFIG.md) · [Design](docs/PROTOCOL.md) · [Quality](docs/QUALITY.md) · [Releases](https://github.com/dawn2766/ternpost/releases) · [MIT](LICENSE)
+[Configuration](docs/CONFIG.md) · [Design](docs/PROTOCOL.md) · [Quality](docs/QUALITY.md) · [Releases](https://github.com/dawn2766/codex-im/releases) · [MIT](LICENSE)

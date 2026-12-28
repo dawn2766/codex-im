@@ -119,7 +119,7 @@ async function validate(input, prior, detect) {
     const home = await realpath(path.dirname(file("config.json")));
     if (sameOrInside(workspace, home) || sameOrInside(home, workspace))
       bad(
-        "Choose a workspace separate from Ternpost's private settings and credentials.",
+        "Choose a workspace separate from Codex IM's private settings and credentials.",
       );
   }
   if (input.filesEnabled && !workspace && !fileRoot)
@@ -158,7 +158,7 @@ async function validate(input, prior, detect) {
       });
     } catch {
       bad(
-        "Choose a dedicated export directory outside credential, metadata and Ternpost private-state folders.",
+        "Choose a dedicated export directory outside credential, metadata and Codex IM private-state folders.",
       );
     }
   }

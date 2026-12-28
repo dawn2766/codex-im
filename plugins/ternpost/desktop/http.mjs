@@ -68,8 +68,8 @@ const types = new Map([
   ["/signin.js", ["signin.js", "text/javascript; charset=utf-8"]],
 ]);
 const loading = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Ternpost · 本机控制台</title>
-<link rel="icon" href="/icon.png"><body><main><h1>Ternpost · 本机控制台</h1><p id="notice" role="status">请从桌面快捷方式打开控制台。Open Ternpost from its desktop shortcut.</p></main><script src="/signin.js" defer></script></body></html>`;
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Codex IM · 本机控制台</title>
+<link rel="icon" href="/icon.png"><body><main><h1>Codex IM · 本机控制台</h1><p id="notice" role="status">请从桌面快捷方式打开控制台。Open Codex IM from its desktop shortcut.</p></main><script src="/signin.js" defer></script></body></html>`;
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 async function body(req) {
@@ -173,7 +173,7 @@ export async function openHttp({
             typeof b.ticket !== "string" ||
             (tickets.get(b.ticket) || 0) <= now()
           )
-            throw bad(401, "Link expired. Reopen Ternpost.");
+            throw bad(401, "Link expired. Reopen Codex IM.");
           tickets.delete(b.ticket);
           if (!signedIn) reclaim(sessions, 32);
           const s = signedIn ? session : random();
@@ -189,10 +189,10 @@ export async function openHttp({
           );
         }
         if (!signedIn)
-          throw bad(401, "Session expired. Reopen Ternpost from the shortcut.");
+          throw bad(401, "Session expired. Reopen Codex IM from the shortcut.");
         // Cookies are shared across loopback ports; the separate tab proof is scoped to this origin.
         if (req.headers["x-ternpost-csrf"] !== entry.csrf)
-          throw bad(401, "Reopen Ternpost from its shortcut.");
+          throw bad(401, "Reopen Codex IM from its shortcut.");
         const name =
           /^\/api\/(state|start|stop|pair|answer|cancel|unbind|detect|config|quit|browse|startup)$/.exec(
             path,

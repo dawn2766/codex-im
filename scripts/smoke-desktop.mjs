@@ -212,6 +212,12 @@ try {
       .response.status,
     401,
   );
+  const shell = await (await fetch(origin + "/")).text();
+  assert.ok(shell.includes("Codex IM"), "Missing Codex IM sign-in brand");
+  const landing = await (
+    await fetch(origin + "/", { headers: { cookie } })
+  ).text();
+  assert.match(landing, /<title>Codex IM(?:[ ·]|<)/);
   const state = (await api(origin, "state", {}, cookie)).data;
   assert.equal(state.channels.qq.bound, false);
   assert.equal(state.channels.weixin.bound, false);
@@ -251,6 +257,11 @@ try {
       b.js("document.querySelector('#connection')?.dataset.online==='true'"),
     );
     assert.equal(await b.js("location.hash"), "");
+    assert.match(await b.js("document.title"), /^Codex IM/);
+    assert.match(
+      await b.js("document.querySelector('.identity b')?.textContent || ''"),
+      /Codex IM/,
+    );
     assert.equal(
       await b.js("document.querySelectorAll('[data-channel]').length"),
       2,

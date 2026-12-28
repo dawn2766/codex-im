@@ -303,7 +303,7 @@ async function ensure(
         if (!absent(err)) throw err;
       }
     } while (Date.now() < deadline);
-    if (!url) throw Error("The Ternpost background manager did not start.");
+    if (!url) throw Error("The Codex IM background manager did not start.");
   }
   return url;
 }
@@ -361,7 +361,7 @@ if (
   } catch {
     // Do not emit addresses, paths, provider messages or one-time tokens.
     console.error(
-      "Ternpost could not open or control its local manager. Check the installation, Node version and local permissions.",
+      "Codex IM could not open or control its local manager. Check the installation, Node version and local permissions.",
     );
     process.exitCode = 1;
   }

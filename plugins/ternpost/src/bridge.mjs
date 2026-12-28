@@ -95,7 +95,7 @@ export class Bridge {
     const text = m.text.trim();
     if (text === "/status")
       return this.reply(
-        "Ternpost: " +
+        "Codex IM: " +
           (this.busy ? "Codex is working." : "ready.") +
           " Role=" +
           this.preset +
@@ -118,7 +118,7 @@ export class Bridge {
       );
     if (this.busy)
       return this.reply(
-        "Ternpost: one request is running; send again after it finishes.",
+        "Codex IM: one request is running; send again after it finishes.",
         m.reply,
       );
     if (text.startsWith("/preset ")) {

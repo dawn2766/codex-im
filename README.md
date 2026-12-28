@@ -1,8 +1,8 @@
 [English](README.en.md) · **简体中文**
 
-![燕邮 Ternpost · A quiet line to your coding desk](docs/hero.svg)
+![Codex IM · A quiet line to your coding desk](docs/hero.svg)
 
-# Ternpost · 燕邮
+# Codex IM
 
 **让 Codex 随身可用。** 在微信或 QQ 给自己的机器人发任务，等待 Codex 完成；从 Codex 反向推送进度、报告和原生附件。不需要把电脑上的端口开放到公网，也不依赖 DeepSeek Harness。
 
@@ -16,10 +16,12 @@
 
 ## Windows：不用命令行的控制台
 
-[下载 Ternpost Desktop 0.3.0（Windows ZIP）](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip) · [SHA-256 校验](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip.sha256)
+> **更名说明：** Codex IM 原名 Ternpost（燕邮），仓库已原地更名，现有账号绑定、设置和历史对话均保留。技术层面的插件 ID、配置目录仍沿用原值，以免出现重复安装或丢失绑定。
 
-1. 先安装 Node.js **22.16+**（含 npm），确保 Codex 已登录。完整解压 ZIP，双击 **Install Ternpost.vbs**。安装器会从 npm 原始发布源获取已锁定的依赖；不需要管理员权限。
-2. 双击桌面或开始菜单的 **Ternpost Control Room**。在「设置」选择项目目录，可浏览或检测 Codex，按需选择角色、模型和权限，然后保存。文件导出默认关闭；若需要，建议单独选择一个导出目录。
+[下载 Codex IM Desktop 0.3.1（Windows ZIP）](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip) · [SHA-256 校验](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip.sha256)
+
+1. 先安装 Node.js **22.16+**（含 npm），确保 Codex 已登录。完整解压 ZIP，双击 **Install Codex IM.vbs**。安装器会从 npm 原始发布源获取已锁定的依赖；不需要管理员权限。
+2. 双击桌面或开始菜单的 **Codex IM**。在「设置」选择项目目录，可浏览或检测 Codex，按需选择角色、模型和权限，然后保存。文件导出默认关闭；若需要，建议单独选择一个导出目录。
 3. 在渠道卡片选微信或 QQ，点击绑定，按手机提示扫码。已有账号无需重绑。打开该渠道的监听后就可以关掉浏览器和终端。只希望从 Codex 发通知、不收任务，不需要常驻监听（微信仍需有效回复上下文）。
 4. 要暂停收件，重新打开控制台，只停止相应渠道；要一起退出，在诊断页选择退出后台。电脑关机、离线或休眠时不能收任务。Windows 登录时恢复监听可手动开启，安装不会替你开启。登录恢复不会启动未选择的渠道，更改关键权限/绑定后需要重新确认。
 
@@ -34,25 +36,25 @@
 要求 Node.js **22.16+** 和支持 `codex plugin` 的 Codex。Dawn / Windows 的 Codex 0.180 系列已验证；Linux/Windows CI 覆盖 Node 22 和 24。
 
 ```sh
-codex plugin marketplace add dawn2766/ternpost --ref v0.3.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.3.1
 codex plugin add ternpost@ternpost-labs
 codex plugin list -m ternpost-labs --json
 ```
 
-这是项目自己的 GitHub 插件源，不是官方商店上架。使用旧版固定标签的用户，先运行 `codex plugin remove ternpost@ternpost-labs`，再运行 `codex plugin marketplace remove ternpost-labs` 移除仅燕邮的旧版本来源，然后按上面命令重新添加固定的 v0.3.0。独立的绑定配置仍保留。详细方式见 [版本发布页](https://github.com/dawn2766/ternpost/releases/tag/v0.3.0)。安装不会自动向任何人发送消息。
+这是项目自己的 GitHub 插件源，不是官方商店上架。使用旧版固定标签的用户，先运行 `codex plugin remove ternpost@ternpost-labs`，再运行 `codex plugin marketplace remove ternpost-labs` 移除仅此插件的旧版本来源，然后按上面命令重新添加固定的 v0.3.1。独立的绑定配置仍保留。详细方式见 [版本发布页](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1)。安装不会自动向任何人发送消息。
 
 ## 02 / 可选：命令行扫码向导（跨平台）
 
-从[版本页](https://github.com/dawn2766/ternpost/releases/tag/v0.3.0)解压源码包，或克隆：
+从[版本页](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1)解压源码包，或克隆：
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/dawn2766/ternpost.git
-cd ternpost
+git clone --branch v0.3.1 --depth 1 https://github.com/dawn2766/codex-im.git
+cd codex-im
 npm ci --ignore-scripts
 npm run im -- setup
 ```
 
-**已有本地源码的话，进入该目录、更新到 v0.3.0 后运行 setup 即可。** 安装好的原生 Codex 插件只暴露发送/状态工具；交互式向导和接收监听来自这个轻量 companion。使用 Windows Terminal / PowerShell 7 或任意交互式终端，不要在无人值守管道里运行向导。
+**已有本地源码的话，进入该目录、更新到 v0.3.1 后运行 setup 即可。** 安装好的原生 Codex 插件只暴露发送/状态工具；交互式向导和接收监听来自这个轻量 companion。使用 Windows Terminal / PowerShell 7 或任意交互式终端，不要在无人值守管道里运行向导。
 
 向导会引导你：
 
@@ -96,7 +98,7 @@ npm run im -- setup
 
 新开 Codex 会话；如果工具未出现，重新打开 Codex。明确要求：
 
-- “调用 Ternpost 的 status 看连接状态。”
+- “调用 Codex IM 的 status 看连接状态。”
 - “用燕邮给我的 QQ 发消息：构建完成。”
 - “用燕邮把导出目录下的 `报告.pdf` 发送到我的微信。”
 
@@ -128,4 +130,4 @@ Ctrl+C 停止监听。只有发送通知、不接收任务时，不需要常驻�
 
 **验收说明：** 已实现并通过离线协议测试与原生插件发现；当前没有代用户真实扫码、发送真人消息或文件。首次平台实际接入需本人授权和一条非敏感测试消息/文件。
 
-[设计协议](docs/PROTOCOL.md) · [质量复核与基准](docs/QUALITY.md) · [安装包及校验](https://github.com/dawn2766/ternpost/releases) · [MIT](LICENSE)
+[设计协议](docs/PROTOCOL.md) · [质量复核与基准](docs/QUALITY.md) · [安装包及校验](https://github.com/dawn2766/codex-im/releases) · [MIT](LICENSE)

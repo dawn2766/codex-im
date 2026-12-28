@@ -51,7 +51,7 @@ test("native workspace-write policy only has selected root and cannot be enabled
     { preset: "reviewer" },
   );
   assert.ok(id);
-  assert.match(out, /Ternpost local role: reviewer/);
+  assert.match(out, /Codex IM local role: reviewer/);
 });
 test("untrusted messages cannot change preset, select new thread or export files; owner can pick fixed roles but never permission", async () => {
   const s = initialStore(),

@@ -49,10 +49,10 @@ If WScript.Arguments.Count>0 Then
   End Select
 End If
 If exe="" Or Not fs.FileExists(scriptPath) Then
-  If interactive Then MsgBox "Install Node.js 22.16 or later and reopen the Ternpost shortcut.",48,"Ternpost"
+  If interactive Then MsgBox "Install Node.js 22.16 or later and reopen the Codex IM shortcut.",48,"Codex IM"
   WScript.Quit 1
 End If
 sh.CurrentDirectory=desktopDir
 code=sh.Run(Chr(34) & exe & Chr(34) & " " & Chr(34) & scriptPath & Chr(34) & args,0,True)
-If code<>0 And interactive Then MsgBox "Ternpost could not open its local control room. Check Node.js and the installation folder, then reopen the shortcut.",48,"Ternpost"
+If code<>0 And interactive Then MsgBox "Codex IM could not open its local control room. Check Node.js and the installation folder, then reopen the shortcut.",48,"Codex IM"
 WScript.Quit code

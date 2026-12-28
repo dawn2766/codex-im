@@ -1,5 +1,9 @@
 # Verification notes · v0.2
 
+## Brand update · v0.3.1
+
+Codex IM preserves the former Ternpost native plugin identifier, private-state directory and desktop installation root. The original GitHub repository was renamed in place. Automated and installed-entry verification checks the new UI/display name, message status label, plugin tool discovery and shortcut migration without live account sends.
+
 ## Desktop control room · v0.3
 
 - Windows: exercised the windowed WScript entry, separate Node manager, same-instance re-open, opt-in workers, crash backoff, external listener coexistence, graceful shutdown and installation rollback. Closing the whole isolated Edge browser did not stop the manager. The same shortcut authenticated again and recovered the saved configuration. No real bot credentials were used for these scenarios.

@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts = {}) => {
       !delivered ||
       m.to_user_id !== "fixture-owner" ||
       m.context_token !== "fixture-conversation" ||
-      !/^Ternpost: /.test(m.item_list?.[0]?.text_item?.text || "")
+      !/^Codex IM: /.test(m.item_list?.[0]?.text_item?.text || "")
     )
       throw Error("Unexpected offline response.");
     await writeFile(

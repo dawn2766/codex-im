@@ -1,6 +1,6 @@
 # Advanced configuration / 高级配置
 
-Open Ternpost Control Room for everyday settings. The optional interactive `npm run im -- setup` remains available. Stop both listeners first; changes to relevant local settings cause older listener snapshots to reject new tasks until restarted. A request already submitted to Codex or the provider cannot necessarily be recalled.
+Open Codex IM for everyday settings. The optional interactive `npm run im -- setup` remains available. Stop both listeners first; changes to relevant local settings cause older listener snapshots to reject new tasks until restarted. A request already submitted to Codex or the provider cannot necessarily be recalled.
 
 Default config is private to the machine/user: Windows `%LOCALAPPDATA%/ternpost/config.json`, or `$XDG_CONFIG_HOME/ternpost/config.json` / `~/.config/ternpost/config.json`. `TERNPOST_HOME` overrides the directory. Do not commit the directory or its credentials.
 
