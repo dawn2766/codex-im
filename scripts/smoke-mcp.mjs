@@ -52,6 +52,10 @@ try {
     data[1].result.tools.map((x) => x.name),
     ["status", "notify", "notify_file", "notify_group", "open_settings"],
   );
+  const group = data[1].result.tools.find((x) => x.name === "notify_group");
+  assert.deepEqual(group.inputSchema.required, ["text"]);
+  assert.equal(group.inputSchema.properties.groupOpenid.type, "string");
+  assert.equal(group.inputSchema.properties.alias.type, "string");
   assert.ok(!data[2].result.isError);
   const status = JSON.parse(data[2].result.content[0].text);
   assert.deepEqual(status.identityPromptConfigured, { qq: true, weixin: false });

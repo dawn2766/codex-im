@@ -1,4 +1,6 @@
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { MAX_FILE_BYTES } from "./config.mjs";
+import { fileChunks, fileDigests, transferSignal } from "./files.mjs";
 
 const legacyCdn = "https://novac2c.cdn.weixin.qq.com/c2c/upload";
 
@@ -42,15 +44,18 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
     /^[.]{1,2}$/.test(name) ||
     /[\\/\x00-\x1f\x7f]/u.test(name) ||
     !Buffer.isBuffer(bytes) ||
-    !bytes.length
+    !bytes.length ||
+    bytes.length > MAX_FILE_BYTES
   )
     throw Error(
-      "WeChat needs a nonempty local attachment with a plain filename.",
+      "WeChat needs a nonempty local attachment up to 100 MiB with a plain filename.",
     );
-  signal?.throwIfAborted();
+  const uploadSignal = transferSignal(signal);
+  const [rawfilemd5] = await fileDigests(bytes, uploadSignal, "md5");
   const key = randomBytes(16);
   const keyHex = key.toString("hex");
   const fileKey = randomBytes(16).toString("hex");
+  const filesize = bytes.length - (bytes.length % 16) + 16;
   const ticket = await call(
     "getuploadurl",
     {
@@ -58,18 +63,16 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
       media_type: 3,
       to_user_id: owner,
       rawsize: bytes.length,
-      rawfilemd5: createHash("md5").update(bytes).digest("hex"),
-      filesize: bytes.length - (bytes.length % 16) + 16,
+      rawfilemd5,
+      filesize,
       no_need_thumb: true,
       aeskey: keyHex,
     },
-    signal,
+    uploadSignal,
   );
   const url = uploadUrl(ticket, fileKey);
   const cipher = createCipheriv("aes-128-ecb", key, null);
-  const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()]);
-  const deadline = AbortSignal.timeout(90000);
-  const uploadSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  uploadSignal.throwIfAborted();
   let receipt;
   try {
     // The CDN gets ciphertext only. Never copy iLink Authorization or reply context here.
@@ -77,8 +80,12 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
       method: "POST",
       redirect: "error",
       signal: uploadSignal,
-      headers: { "Content-Type": "application/octet-stream" },
-      body: encrypted,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(filesize),
+      },
+      duplex: "half",
+      body: fileChunks(bytes, uploadSignal, cipher),
     });
   } catch {
     signal?.throwIfAborted();
@@ -87,6 +94,7 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
   const param = receipt.headers.get("x-encrypted-param");
   // There is no response body in the protocol. Discard it even on an HTTP error.
   await receipt.body?.cancel().catch(() => {});
+  uploadSignal.throwIfAborted();
   if (receipt.status !== 200 || !param?.trim())
     throw Error(
       "WeChat CDN did not confirm the attachment (HTTP " +

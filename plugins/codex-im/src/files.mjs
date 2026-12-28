@@ -1,17 +1,62 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { file, codexHome, defaultWorkspace } from "./config.mjs";
+import {
+  channelName,
+  file,
+  codexHome,
+  defaultWorkspace,
+  MAX_FILE_MIB,
+} from "./config.mjs";
 import { sameOrInside, scopedDirectory } from "./permissions.mjs";
 
 export class FileSelectionError extends Error {}
 const MiB = 1024 * 1024;
+export const FILE_TRANSFER_MS = 300_000;
+export function transferSignal(signal) {
+  const deadline = AbortSignal.timeout(FILE_TRANSFER_MS);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
 export const fileLimitMiB = (cfg, channel) => {
-  const cap = cfg.fileMaxMiB ?? 20;
-  if (!Number.isSafeInteger(cap) || cap < 1 || cap > 100)
-    throw Error("fileMaxMiB must be an integer from 1 to 100.");
-  return Math.min(cap, channel === "qq" ? 20 : 100);
+  channelName(channel);
+  const cap = cfg.fileMaxMiB ?? MAX_FILE_MIB;
+  if (!Number.isSafeInteger(cap) || cap < 1 || cap > MAX_FILE_MIB)
+    throw Error(`fileMaxMiB must be an integer from 1 to ${MAX_FILE_MIB}.`);
+  return cap;
 };
+// Yield between blocks so a large checksum does not stall the chat listener.
+export async function fileDigests(bytes, signal, ...algorithms) {
+  const hashes = algorithms.map((name) => createHash(name));
+  const step = 4 * MiB;
+  for (let start = 0; start < bytes.length; start += step) {
+    if (start) await setImmediate();
+    signal.throwIfAborted();
+    const block = bytes.subarray(start, start + step);
+    for (const hash of hashes) hash.update(block);
+  }
+  return hashes.map((hash) => hash.digest("hex"));
+}
+// Give fetch a native stream. Passing a Buffer or async iterator to Request
+// would copy the entire snapshot or copy each block a second time.
+export function fileChunks(bytes, signal, cipher) {
+  let start = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      if (start && start % (4 * MiB) === 0) await setImmediate();
+      signal.throwIfAborted();
+      if (start === bytes.length) {
+        if (cipher) controller.enqueue(cipher.final());
+        controller.close();
+        return;
+      }
+      const chunk = bytes.subarray(start, start + 256 * 1024);
+      controller.enqueue(cipher ? cipher.update(chunk) : chunk);
+      start += chunk.length;
+    },
+  });
+}
 function sensitive(relative) {
   return relative
     .split(/[\\/]/)
@@ -154,12 +199,10 @@ async function selectExport(cfg, channel, request) {
       throw Error(
         "Choose an ordinary file (not a directory, device, or hard link).",
       );
-    const max = fileLimitMiB(cfg, channel) * MiB;
-    if (before.size > max || before.size < 1)
+    const cap = fileLimitMiB(cfg, channel);
+    if (before.size > cap * MiB || before.size < 1)
       throw Error(
-        "File must contain 1 byte to " +
-          fileLimitMiB(cfg, channel) +
-          " MiB for this channel.",
+        `File must contain 1 byte to ${cap} MiB for this channel.`,
       );
     const handle = await open(
       candidate,

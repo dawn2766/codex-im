@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { handle } from "../plugins/codex-im/src/mcp.mjs";
+import { FILE_TRANSFER_MS } from "../plugins/codex-im/src/files.mjs";
+
+test("MCP leaves time for snapshot selection and final delivery around a large upload", async () => {
+  const manifest = JSON.parse(
+    await readFile(new URL("../plugins/codex-im/.mcp.json", import.meta.url)),
+  );
+  const timeout = manifest.mcpServers["codex-im"].tool_timeout_sec;
+  assert.ok(timeout * 1000 >= FILE_TRANSFER_MS + 60_000);
+});
 
 const invoke = (api, name, args) =>
   handle(

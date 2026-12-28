@@ -1,6 +1,6 @@
 // Imported lazily, after private sender, duplicate, busy and mode checks.
 // No bearer credentials, conversation IDs or local paths are sent to a CDN.
-import { createDecipheriv, createHash } from "node:crypto";
+import { createDecipheriv } from "node:crypto";
 import dns from "node:dns";
 import { lstat, mkdtemp, open, rmdir, unlink } from "node:fs/promises";
 import https from "node:https";
@@ -10,9 +10,10 @@ import path from "node:path";
 import { isUtf8 } from "node:buffer";
 import { debuglog } from "node:util";
 import { publicIPv4 } from "./net.mjs";
+import { MAX_FILE_BYTES as limit } from "./config.mjs";
+import { fileDigests, transferSignal } from "./files.mjs";
 
-const limit = 20 * 1024 * 1024;
-const tooLarge = "一次最多接收 4 个附件，合计不超过 20 MiB。请分开发送。";
+const tooLarge = "一次最多接收 4 个附件，合计不超过 100 MiB。请分开发送。";
 const unsupported =
   "仅支持静态 JPG、PNG、WebP、GIF 图片，PDF、DOCX、XLSX、PPTX 和常见 UTF-8 文本。请转换后重发。";
 const invalid = "附件格式、内容或大小不符。请检查文件，重新发送原件。";
@@ -96,7 +97,12 @@ function download(channel, url, signal) {
   });
 }
 
-async function receive(channel, url, budget, signal, fetcher) {
+async function receive(channel, file, budget, signal, fetcher) {
+  const { url, key } = file;
+  const declared = file.image ? 0 : Number(file.size || 0);
+  const max = Math.min(declared || budget, budget);
+  const excess = max < budget ? invalid : tooLarge;
+  const wireLimit = key ? max - (max % 16) + 16 : max;
   const response =
     fetcher === fetch
       ? await download(channel, url, signal)
@@ -114,17 +120,36 @@ async function receive(channel, url, budget, signal, fetcher) {
         headers.get("content-encoding") === "identity",
     );
     const expected = headers.get("content-length");
-    if (expected != null) check(Number(expected) <= budget, tooLarge);
-    const chunks = [];
-    let length = 0;
+    if (expected != null) {
+      check(/^\d+$/.test(expected) && Number(expected) > 0);
+      check(Number(expected) <= wireLimit, excess);
+      if (declared) check(Number(expected) === wireLimit);
+    }
+    // Grow a single plaintext buffer only as bytes arrive. WeChat's AES
+    // padding counts on the wire but not against the per-message allowance.
+    const decrypt = key && createDecipheriv("aes-128-ecb", key, null);
+    const data = new ArrayBuffer(0, { maxByteLength: max });
+    const plain = new Uint8Array(data);
+    let received = 0,
+      length = 0;
+    const append = (chunk) => {
+      const end = length + chunk.length;
+      check(end <= max, excess);
+      if (end > data.byteLength)
+        data.resize(Math.min(max, Math.max(end, data.byteLength + 256 * 1024)));
+      plain.set(chunk, length);
+      length = end;
+    };
     for await (const chunk of body) {
       signal.throwIfAborted();
-      length += chunk.length;
-      check(length <= budget, tooLarge);
-      chunks.push(chunk);
+      received += chunk.length;
+      check(received <= wireLimit, excess);
+      if (expected != null) check(received <= Number(expected));
+      append(decrypt ? decrypt.update(chunk) : chunk);
     }
-    check(length && (expected == null || Number(expected) === length));
-    return Buffer.concat(chunks, length);
+    check(received && (expected == null || Number(expected) === received));
+    if (decrypt) append(decrypt.final());
+    return Buffer.from(data, 0, length);
   } finally {
     body?.destroy?.();
     await body?.cancel?.().catch(() => {});
@@ -379,12 +404,12 @@ function validateOffice(data, main) {
   check(offset === end && names.has("[Content_Types].xml") && names.has(main));
 }
 
-function validate(file, bytes) {
+async function validate(file, bytes, signal) {
   check(bytes.length > 0);
   if (file.md5)
     check(
       typeof file.md5 === "string" &&
-        createHash("md5").update(bytes).digest("hex") ===
+        (await fileDigests(bytes, signal, "md5"))[0] ===
           file.md5.toLowerCase(),
     );
   if (file.image) return imageFormat(bytes);
@@ -405,8 +430,7 @@ export async function loadAttachments(
   taskSignal,
   fetcher = fetch,
 ) {
-  const timeout = AbortSignal.timeout(60_000);
-  const signal = taskSignal ? AbortSignal.any([taskSignal, timeout]) : timeout;
+  const signal = transferSignal(taskSignal);
   const files = [];
   const created = [];
   let dir, original;
@@ -435,23 +459,17 @@ export async function loadAttachments(
     check(channel === "qq" || channel === "weixin");
     check(Array.isArray(items) && items.length && items.length <= 4, tooLarge);
     const sources = items.map((item) => describe(channel, item));
-    check(
-      sources.reduce((n, file) => n + Number(file.size || 0), 0) <= limit,
-      tooLarge,
-    );
+    let reserved = sources.reduce((n, file) => n + Number(file.size || 0), 0);
+    check(reserved <= limit, tooLarge);
     let budget = limit;
     let inline = 16 * 1024;
     for (const file of sources) {
       signal.throwIfAborted();
-      const max = file.key ? budget - (budget % 16) + 16 : budget;
-      let bytes = await receive(channel, file.url, max, signal, fetcher);
-      if (file.key) {
-        const decrypt = createDecipheriv("aes-128-ecb", file.key, null);
-        bytes = Buffer.concat([decrypt.update(bytes), decrypt.final()]);
-      }
+      reserved -= Number(file.size || 0);
+      check(budget > reserved, tooLarge);
+      const bytes = await receive(channel, file, budget - reserved, signal, fetcher);
       budget -= bytes.length;
-      check(budget >= 0, tooLarge);
-      const ext = validate(file, bytes);
+      const ext = await validate(file, bytes, signal);
       signal.throwIfAborted();
       if (!dir) {
         const temp = tmpdir();

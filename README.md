@@ -28,13 +28,9 @@
 | 开新对话、切换推理强度 | 微信或 QQ 私聊 | 依次发送 `/new`、`/effort high`、`/config` |
 | 任务完成后通知自己 | 电脑上的 Codex | 「全部检查结束后，把结论和失败项发到我的 QQ 私聊。」 |
 | 收到原生附件 | 电脑上的 Codex | 「把导出目录中的 report.pdf 作为文件发到我的 QQ。」 |
-| 邀请群友提问 | 已授权的 QQ 群 | 「@机器人 用一句话解释什么是回归测试。」 |
+| 邀请群友提问 | 机器人所在的 QQ 群 | 「@机器人 用一句话解释什么是回归测试。」 |
 
 ## 快速开始
-
-> **从 0.7.x 或 0.8.x 升级**　保留已有通知授权。[更新插件](docs/DISTRIBUTION.md#后续更新)并启动接收后，在 ChatGPT 个人插件中刷新工具，再把「Dot」页的新指令发给原主会话，让 Dot 使用新的长回复额度。
-
-> **从 0.5 或 0.6 升级**　[更新插件](docs/DISTRIBUTION.md#后续更新)后，微信和 QQ 的原绑定可以继续使用。使用过 Dot 的用户请先确认默认对话对象，再[重新连接 Dot](docs/DOT.md)。0.4.0 或更早版本请先[迁移旧版](docs/DISTRIBUTION.md#迁移旧版)。
 
 准备好已登录的本机 Codex、[Node.js 22.16 或更高版本](https://nodejs.org/)（含 npm）和 Git。确认 `codex plugin --help` 支持插件市场。
 
@@ -43,16 +39,20 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
-2. **绑定本人账号**　在「连接」选择微信或 QQ，扫码并在手机确认。也可手动绑定已有的 QQ 机器人。登录凭据、验证码只在本机填写。
-3. **启动接收**　在「私聊」检查对应通道的权限，在「工作区」核对项目目录。回到「连接」启动接收，私聊发送 `/status` 确认连接。关闭浏览器后仍可接收，电脑需保持开机、联网且不休眠。
+上面的命令跟踪默认分支。要固定在 **0.10.0**，请在第一条命令末尾加上 `--ref v0.10.0`。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
 
-<img src="plugins/codex-im/assets/control-room.png" alt="Codex IM 的连接页，管理微信与 QQ 绑定、接收状态及常用私聊指令" width="100%">
+1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
+2. **绑定本人账号**　在「消息连接」选择微信或 QQ，扫码并在手机确认。也可手动绑定已有的 QQ 机器人。登录凭据、验证码只在本机填写。
+3. **启动接收**　在「私聊设置」检查权限，在「工作区与文件」核对项目目录。回到「消息连接」启动接收，私聊发送 `/status` 确认连接。
+
+**接收消息需要电脑保持开机、联网且不休眠。** Codex 加载插件时只启动 MCP 工具。关闭设置页或重启 Codex 都不影响独立运行的接收后台。要在下次登录 Windows 时恢复接收，先启动所需账号，再到「后台与诊断」点击「开启自动接收」。[启动与停止](docs/CONFIG.md#启动与停止)
+
+<img src="plugins/codex-im/assets/control-room.png" alt="消息连接首页，微信和 QQ 正在接收消息，下方有 Dot 状态、工作区和常用指令" width="100%">
 
 <details>
 <summary><b>其他安装方式与后续更新</b></summary>
 
-- **更新 0.5.0 及后续版本**　已从 `codex-im-labs` 跟踪默认分支的用户，先在「后台」退出后台，再运行下方命令，重新打开设置并启动所需通道。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
+- **更新插件**　跟踪默认分支的用户，先等待任务结束，在「后台与诊断」停止后台服务，再运行下方命令，重新打开设置并启动所需账号。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
 - **本地市场 ZIP**　下载 [最新 Release](https://github.com/dawn2766/codex-im/releases/latest) 中的 `Codex-IM-Marketplace-*.zip`，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
 - **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
 - **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen qq`。微信将 `qq` 换成 `weixin`。
@@ -66,9 +66,9 @@ codex plugin add codex-im@codex-im-labs
 
 ## 选择对话对象
 
-在「私聊」选微信或 QQ，分别设置默认对话对象。需要改项目时选 Codex，想延续 Dot 的个人偏好时选 Dot。群聊始终使用隔离的 Codex。
+在「私聊设置」分别为微信和 QQ 选择默认对话对象。需要改项目时选 Codex，想延续 Dot 的个人偏好时选 Dot。切换账号后可继续编辑，最后在底部点「保存更改」。群聊始终使用隔离的 Codex。
 
-<img src="plugins/codex-im/assets/settings.png" alt="私聊设置，按通道选择 Codex 或 Dot，并设置本机模型、推理强度、权限和身份提示词" width="100%">
+<img src="plugins/codex-im/assets/settings.png" alt="私聊设置页，可切换微信和 QQ，选择默认对话对象、本机模型、推理强度、权限上限和身份提示词" width="100%">
 
 ### 本机 Codex
 
@@ -80,11 +80,11 @@ codex plugin add codex-im@codex-im-labs
 
 **微信和 QQ 可以同时连接同一个 Dot 主会话，两边共享该会话的上下文，回复只回提问的私聊。** [连接 Dot](docs/DOT.md) 后，发送 `/dot 明天开会前我该准备些什么？` 试用一次。用 `/engine dot` 持续对话，`/engine codex` 返回本机任务。
 
-1. **本机授权**　绑定本人微信或 QQ，停止两个通道的接收。在「Dot」填写 [OpenAI 隧道 ID](https://platform.openai.com/settings/organization/tunnels) 和同一组织的[受限密钥](https://platform.openai.com/settings/organization/api-keys)，只授予 Tunnels Read / Use。勾选允许的本人私聊，主动通知可选关闭、仅 QQ、仅微信或两者。保存后在「连接」启动相应通道。
-2. **安装个人插件**　看到「隧道在线 · 待订阅」后，在 [ChatGPT 插件](https://chatgpt.com/plugins) 中添加自定义 MCP 插件，命名为 Codex IM，选择同一隧道和「无需身份验证」。**只限自己的个人工作区，请勿共享**。密钥只填在本机设置页。
-3. **让 Dot 订阅**　点击「复制指令」，粘贴到你要延续的 **Dot 主会话**。状态变为「已订阅」后再从手机发送第一条消息。
+1. **隧道与授权**　绑定本人微信或 QQ，停止两个通道的接收。在「Dot 主会话」展开「隧道与授权」，填写 [OpenAI 隧道 ID](https://platform.openai.com/settings/organization/tunnels) 和同一组织的[受限密钥](https://platform.openai.com/settings/organization/api-keys)，只授予 Tunnels Read / Use。勾选本人私聊，按需选择主动通知渠道。保存后在「消息连接」启动相应通道。
+2. **ChatGPT 插件与订阅**　显示「隧道在线 · 待订阅」后，该区域会自动展开。在 [ChatGPT 插件](https://chatgpt.com/plugins) 中添加自定义 MCP 插件，命名为 Codex IM，选择同一隧道和「无需身份验证」。**只限自己的个人工作区，请勿共享**。密钥只填在本机设置页。
+3. **确认订阅**　回到本机点「复制指令」，粘贴到你要延续的 **Dot 主会话**。显示「已订阅」后，核对授权私聊、主动通知和定时提醒的去向，再试发 `/dot 你好`。
 
-<img src="docs/dot.png" alt="Dot 主会话设置，包含隧道、本人私聊授权、主动通知目标及订阅指令" width="100%">
+<img src="docs/dot.png" alt="Dot 主会话已订阅，摘要列出已授权私聊、主动通知渠道和定时提醒去向，下方可复制私聊指令" width="100%">
 
 **任务通知和定时提醒**
 
@@ -95,12 +95,14 @@ Dot 异步处理文字事件，可能需要等待审批。一次提问最多 2,0
 
 ## 私聊指令
 
+在「指令速查」输入指令或用途，点击结果复制，补齐参数后发给微信或 QQ 机器人。也可以直接在私聊里发送 `/help`。
+
 | 指令 | 用法 |
 | --- | --- |
 | `/help` · `/status` · `/config` | 分别查看指令、运行状态和当前私聊设置。身份提示词只显示是否已设置 |
 | `/more` | 继续阅读本机 Codex 上一次长回复，每次最多再取 3 段 |
 | `/dot 消息` | 单次联系 Dot 主会话，保留原对话对象 |
-| `/engine dot` · `/engine codex` | 切换后续私聊的对话对象。`/engine default` 恢复本机选择 |
+| `/engine` · `/engine dot` · `/engine codex` | 查看当前和默认对话对象，或切换后续私聊。`/engine default` 恢复本机选择 |
 | `/new` · `/stop` | 新建未固定的本机 Codex 对话，或尝试中断当前任务。Dot 的上下文和任务请在主会话内管理 |
 | `/model` · `/model 模型ID` | 查看模型列表或切换模型。`/model default` 恢复本机设置 |
 | `/effort` · `/effort high` | 查看当前模型支持的推理强度或切换档位。`/effort default` 恢复本机设置 |
@@ -113,7 +115,7 @@ Dot 异步处理文字事件，可能需要等待审批。一次提问最多 2,0
 
 **长回复怎么读？** 私聊中的 Codex 和 Dot 会自动分段，一次最多发 3 段，每段不超过 1,800 个 Unicode 码点。本机 Codex 的回答超过 3 段时，发送 `/more` 继续读。每条回答最多保留 6 万个码点，续读内容只在内存中保存 15 分钟，重启后失效。如果 Dot 迟迟没有回复，可发 `/status` 查看投递进度。
 
-**聊天里会看到什么？** Windows 微信实测能显示「对方正在输入」、表格和可复制的高亮代码块。QQ 会显示三点输入气泡，支持标题、粗体、列表和引用。插件把 QQ 表格转成带列名的逐行文字，代码优先保留原文。其他客户端可能有所不同。[查看双端实测与延迟记录](docs/QUALITY.md#live-checks)
+**正在输入**　Windows 微信实测显示输入提示，QQ 显示三点气泡。其他客户端可能不同。[查看双端实测与延迟记录](docs/QUALITY.md#live-checks)
 
 **代码和表格怎么显示？** Windows 微信实测可以显示标题、粗体、列表、引用、行内代码、带高亮和复制按钮的代码块，以及简单表格。QQ 支持一、二级标题、粗体、列表和引用，表格改成逐行文字，代码尽量保留原文方便复制。不同客户端显示可能有差异。[格式处理说明](docs/PROTOCOL.md#message-formatting)
 
@@ -133,24 +135,28 @@ Dot 异步处理文字事件，可能需要等待审批。一次提问最多 2,0
 
 ### 手机发给 Codex
 
-在已绑定的 QQ 或微信私聊切到 `/engine codex`，直接发附件，也可以附上问题。每条消息最多 4 件，合计不超过 20 MiB。支持静态 JPG、PNG、WebP、GIF，PDF、DOCX、XLSX、PPTX 和[指定的 UTF-8 文本格式](docs/CONFIG.md#私聊接收附件)。Dot 和 QQ 群聊只处理文字。
+在已绑定的 QQ 或微信私聊切到 `/engine codex`，直接发附件，也可以附上问题。每条消息最多 **4 件，合计 100 MiB**，下载总时限 5 分钟。支持静态 JPG、PNG、WebP、GIF，PDF、DOCX、XLSX、PPTX 和[指定的 UTF-8 文本格式](docs/CONFIG.md#私聊接收附件)。Dot 和 QQ 群聊只处理文字。
 
 接收附件无需开启文件导出。插件会在本轮结束时清理临时文件。交给模型的文字和分析结果可能留在 Codex 历史中，请先移除敏感内容。
 
 ### 电脑发回手机
 
-**文件导出默认关闭。** 在「工作区」启用后，建议指定专用导出目录。默认单文件上限 20 MiB，QQ 最高 20 MiB，微信本地可设至 100 MiB，平台还可能收紧。插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。
+**文件导出默认关闭。** 在「工作区与文件」启用后，建议指定专用导出目录。QQ 和微信的单文件上限默认为 **100 MiB**，可设为 1–100 MiB。升级会保留已保存的上限。QQ 大文件分片上传，手机收到的是一个附件。平台可能另有限制。
+
+插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。
 
 ## QQ 群聊
 
-请群管理员邀请有群聊权限的机器人。成员通过 QQ 的 @ 菜单选中机器人并发送 `/id 8810`，在电脑上核对请求，添加允许的成员并保存。**群内回复全群可见。** 每个群、每个成员的对话独立。群里一次发一段，提问者发送「@机器人 /more」可继续阅读。群内仅允许文本问答，不能执行本机工具、读取项目、改权限或导出文件。
+请群管理员邀请有群聊权限的机器人。启动 QQ 接收后，在「QQ 群聊」确认已开启 **「回复群里的 @ 消息」**，群友就能通过 QQ 的 @ 菜单选中机器人直接提问。新安装默认开启。升级时，已绑定 QQ 且从未设置过此开关的用户需要手动开启。
 
-还可以为群设置别名并单独开启主动通知。群主需在 QQ 端允许机器人主动发言，@ 一位指定成员还需该群已授权成员的 OpenID。[腾讯已开放单聊和群聊自定义 Markdown](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html)，无需单独申请模板。微信仅支持本人私聊。[查看群授权、主动通知和 @ 示例](docs/QQ.md)
+**开关只控制机器人在所有群里对 @ 的回复。** 回答全群可见，每个群、每个成员的对话独立。提问者发送「@机器人 /more」可继续阅读长回复。群聊只支持文字，不能执行本机工具、读取项目、改权限或导出文件。
+
+**主动通知**　在本机 Codex 中指定已保存的群别名，或直接提供群 OpenID。无需在本机开启群回复、登记群或先在群里互动。要 @ 一人，请明确指定该成员在本群的 OpenID。群主需在 QQ 端允许机器人主动发言，平台仍可能拒绝发送。微信仅支持本人私聊。[群通知和 @ 示例](docs/QQ.md#主动通知和--成员)
 
 ## 进一步了解
 
 [配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
 
-[0.9.0 更新说明](docs/release-v0.9.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
+[0.10.0 更新说明](https://github.com/dawn2766/codex-im/releases/tag/v0.10.0) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
 感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 为多渠道配置提供设计参考。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

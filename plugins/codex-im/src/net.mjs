@@ -57,6 +57,11 @@ export function deliveryHint(error) {
       : "请检查最近 24 小时内是否向微信机器人发过私聊。可启动接收后发 /status。";
   if (error.service !== "QQ") return;
   switch (code) {
+    case 40034101:
+    case 40054003:
+      return "机器人不在目标群中。请核对群 OpenID，确认已邀请该机器人。";
+    case 40054002:
+      return "机器人已被禁言。请检查 QQ 群设置。";
     case 40034105:
       return "QQ 拒绝群通知。请群主在机器人资料卡开启「机器人主动在群聊内发言」。";
     case 40034035:

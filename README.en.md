@@ -7,13 +7,9 @@
 </p>
 <p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-main-conversation">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
-**Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or invite selected QQ group members to a tool-free chat. Your computer makes outbound connections. No public port is needed.
+**Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or invite a QQ group to a text-only chat. Your computer makes outbound connections. No public port is needed.
 
 ## Quick start
-
-> **Updating from 0.7.x or 0.8.x?** Your notification permissions stay the same. After updating, restart the listeners, refresh the tools in your personal ChatGPT plugin and paste the new instruction from **Dot** into the original conversation to enable longer replies.
-
-> **Updating from 0.5 or 0.6?** Keep your plugin ID, IM pairings and workspace. Check your default chat destination, then reconnect Dot if you use it. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
 
 Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
 
@@ -22,11 +18,15 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** at the top.
-2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
-3. Check permissions under **Chats** and confirm the directory under **Workspace**. In **Connections**, start the listener and DM the bot `/status`. You can close the tab. Keep your computer online and awake.
+These commands track the default branch. To pin **0.10.0**, append `--ref v0.10.0` to the first command. Already installed? See [updates and migration](#migration).
 
-<img src="plugins/codex-im/assets/control-room.png" width="100%" alt="Local channel pairing, workspace and listener controls">
+1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
+2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
+3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. In **Connections**, start the listener and DM the bot `/status`.
+
+**Keep your computer online and awake.** Loading the plugin in Codex starts only its MCP tools. Closing the settings tab or restarting Codex leaves the separate background manager and its listeners running. To [resume at Windows sign-in](docs/windows-install.md#resuming-at-windows-sign-in), start the accounts you want, then enable **Resume listeners at sign-in** under **Service & logs**.
+
+<img src="plugins/codex-im/assets/control-room.png" width="100%" alt="Connections with both WeChat and QQ listening, Dot status, workspace and quick commands">
 
 The default workspace is `$CODEX_HOME/im` or `~/.codex/im`. No checkout is required. To work on a project, select its directory. A blank workspace enables send-only mode. Changing workspace releases the old thread binding and leaves history in Codex.
 
@@ -46,12 +46,22 @@ The default workspace is `$CODEX_HOME/im` or `~/.codex/im`. No checkout is requi
 <details>
 <summary><b>Future updates and other installation options</b></summary>
 
-For an existing `codex-im-labs` installation tracking the default branch, quit the background manager, run the commands below and reopen settings in a fresh Codex conversation. A pinned release stays on its original tag until you change the marketplace source.
+Wait for active tasks to finish. If you use Windows sign-in, turn it off before switching installations. Stop the background service under **Service & logs**. If your marketplace tracks the default branch, run these commands.
 
 ```sh
 codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
+
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.10.0**, run the following commands instead.
+
+```sh
+codex plugin marketplace remove codex-im-labs
+codex plugin marketplace add dawn2766/codex-im --ref v0.10.0
+codex plugin add codex-im@codex-im-labs
+```
+
+Reopen settings in a fresh Codex conversation and start the desired listeners. Re-enable Windows sign-in if needed. If Dot still shows the old reply limit, refresh the tools in your personal ChatGPT plugin and paste the new subscription instruction into the original conversation.
 
 - [Release ZIPs](https://github.com/dawn2766/codex-im/releases/latest) include a standalone local marketplace. Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
 - The [Windows companion](docs/windows-install.md) provides optional shortcuts. Upgrade it too if previously installed.
@@ -65,11 +75,11 @@ codex plugin add codex-im@codex-im-labs
 
 ### Connect once
 
-1. **Authorize private chats.** Pair WeChat or QQ and stop both listeners. Under **Dot**, enter your [OpenAI tunnel ID](https://platform.openai.com/settings/organization/tunnels) and a [restricted API key](https://platform.openai.com/settings/organization/api-keys) from the same organization. Grant only **Tunnels Read / Use**. Select the paired DMs that may contact Dot. Allow notifications on QQ, WeChat, both or neither. Save, then start the relevant listeners under **Connections**.
-2. **Install a personal ChatGPT plugin.** When the tunnel is online, open [ChatGPT Plugins](https://chatgpt.com/plugins). Add a custom MCP plugin named **Codex IM**, choose the same tunnel and select **No authentication**. Use your own personal workspace only. Never share the plugin or put the key in a prompt. Access to the tunnel can grant access to its tools.
-3. **Subscribe in Dot.** Select **Copy instruction** in the local Dot settings and paste it into the exact Dot main conversation you want to continue. Wait for **Subscribed** before sending a test DM.
+1. **Tunnel and private chats.** Pair WeChat or QQ and stop both listeners. Open **Dot main conversation** and expand **Tunnel and private chats**. Enter your [OpenAI tunnel ID](https://platform.openai.com/settings/organization/tunnels) and a [restricted API key](https://platform.openai.com/settings/organization/api-keys) from the same organization. Grant only **Tunnels Read / Use**. Select the DMs that may contact Dot and the channels allowed to receive notifications. Save and start their listeners under **Connections**.
+2. **ChatGPT plugin and subscription.** This section opens when the status reads **Tunnel online · Awaiting subscription**. In [ChatGPT Plugins](https://chatgpt.com/plugins), add a custom MCP plugin named **Codex IM**, choose the same tunnel and select **No authentication**. Use your personal workspace only. Never share the plugin or put the key in a prompt. Access to the tunnel can grant access to its tools.
+3. **Confirm the subscription.** Select **Copy instruction** in local settings and paste it into the Dot conversation you want to continue. Once **Subscribed**, check the authorized chats, notifications and reminder destinations, then try `/dot Hello` in a DM.
 
-<img src="docs/dot.png" width="100%" alt="Authorize private chats, choose notification channels and copy the subscription instruction">
+<img src="docs/dot.png" width="100%" alt="Subscribed Dot conversation showing authorized chats, notification destinations, DM reminders and commands to copy">
 
 ### Notifications and reminders
 
@@ -89,16 +99,18 @@ Dot processes text events asynchronously and may request approval. A question ca
 
 ## Commands
 
-Set separate defaults for WeChat and QQ. Choose Codex or Dot under **Chats**. For Codex, load the available model list or enter an ID. A local profile edit resets the corresponding DM preferences.
+Under **Private chats**, choose Codex or Dot separately for WeChat and QQ. For Codex, load the available models or enter an ID. Saving a profile resets command overrides for that DM.
 
-<img src="plugins/codex-im/assets/settings.png" width="100%" alt="Choose Codex or Dot per channel, then configure local model, reasoning, permissions and identity prompt">
+<img src="plugins/codex-im/assets/settings.png" width="100%" alt="Private chats with WeChat and QQ tabs, default chat, local model, reasoning effort, permission limit and identity prompt">
+
+Open **Commands**, search by command or description, then click a result to copy it. Add any arguments before sending it in WeChat or QQ. You can also DM the bot `/help`.
 
 | Command | Effect |
 | --- | --- |
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
 | `/more` | Read up to three more parts of the latest local Codex reply |
 | `/dot message` | Send one question to Dot without switching the default destination |
-| `/engine dot`, `/engine codex` | Switch subsequent messages. Use `/engine default` for the local default |
+| `/engine`, `/engine dot`, `/engine codex` | Check the current and default chat or switch subsequent messages. Use `/engine default` to restore the local default |
 | `/new`, `/stop` | Start a new local Codex thread unless the current one is pinned, or interrupt a local task. Manage Dot tasks and context in the main conversation |
 | `/model`, `/model ID` | List available models or switch to an ID |
 | `/effort`, `/effort high` | List reasoning levels for the model or select a level |
@@ -127,22 +139,26 @@ For a scheduled local Codex task, include the destination in the task itself, su
 
 ### From your phone to Codex
 
-In a paired QQ or WeChat DM, switch to `/engine codex` and send a file by itself or with a question. For example, attach a screenshot and ask “Which error should I fix first?” Each message can contain up to four attachments totaling 20 MiB. Supported formats include static JPEG, PNG, WebP and GIF images, PDF, DOCX, XLSX, PPTX, and selected [UTF-8 text formats](docs/PROTOCOL.md#incoming-attachments). Dot and QQ groups remain text-only.
+In a paired QQ or WeChat DM, switch to `/engine codex` and send a file by itself or with a question. For example, attach a screenshot and ask “Which error should I fix first?” Each message allows **up to four attachments totaling 100 MiB**. The listener has five minutes to download them all. Supported formats include static JPEG, PNG, WebP and GIF images, PDF, DOCX, XLSX, PPTX, and selected [UTF-8 text formats](docs/PROTOCOL.md#incoming-attachments). Dot and QQ groups remain text-only.
 
 You can receive attachments with file export off. The listener cleans up temporary files after the turn. Text submitted to the model and its analysis may remain in Codex history. Remove sensitive information before sending.
 
 ### From the computer to your phone
 
-File export is off by default. Enable it locally and choose a dedicated export folder. The default limit is 20 MiB per file. QQ allows up to 20 MiB and the local WeChat limit can be raised to 100 MiB. Platform limits may be lower. A provider response confirms acceptance only. Check the destination before retrying.
+File export is off by default. Enable it under **Workspace & files** and choose a dedicated export folder. QQ and WeChat default to **100 MiB per file**. You can set a limit from 1 to 100 MiB. Updates preserve your saved limit. The plugin uploads large QQ files in parts and sends a single attachment. Platform limits may be lower. A provider response confirms acceptance only. Check the destination before retrying.
 
 ## QQ groups
 
-Invite a group-capable bot, start QQ and have the intended user mention the bot with `/id 8810`. Match the code locally, approve the group and member, and save. Each member gets a separate, temporary, text-only thread without local tools. Group replies arrive one part at a time. The original sender can mention the bot with `/more` to continue. Everyone in the group sees replies.
+Invite a group-capable bot and start the QQ listener. Under **QQ groups**, check **Reply to group mentions**. New installations enable replies by default. If QQ was already paired before this switch was introduced, turn it on explicitly after upgrading. Anyone in a group with the bot can then select it from QQ’s @ menu and ask a question.
 
-For proactive posts, enable a specific group alias in settings and ask the group owner to enable proactive bot messages in QQ. Mentioning one person requires their approved member OpenID for that group. [Tencent allows custom Markdown in DMs and groups without a separate template](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html). WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
+**The switch controls replies to mentions in every group the bot has joined.** Everyone in a group sees its replies. Each member gets a separate, temporary, text-only thread per group without access to local files or tools. For another part of a long reply, the original sender can mention the bot with `/more`.
+
+**For a proactive post**, give local Codex a saved group alias or the group OpenID. No local switch, registration or recent activity is required. To mention one person, explicitly specify their member OpenID for that group. The group owner must allow proactive posts in QQ. Platform limits can still block delivery. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
+
+Under **Recent activity**, copy a group OpenID or expand **Last sender** to check the member OpenID. This list shows up to 32 groups from the last 24 hours. For frequent destinations, select **Set alias** and save. Alias changes take effect immediately. To block proactive posts, the group owner can revoke permission in QQ.
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.9.0 release notes](docs/release-v0.9.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.10.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.10.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

@@ -8,35 +8,31 @@ const codes = ["weixin", "qq"];
 const E = {
   skip: "Skip to main content",
   title: "Plugin settings",
-  subtitle:
-    "Scan to pair, start listening, then send /status in a private chat to check the connection.",
+  subtitle: "Pair WeChat or QQ and start listening to chat with Codex.",
   connecting: "Connecting locally…",
   overview: "Connections",
-  settings: "Chats",
-  groupNav: "Groups",
+  settings: "Private chats",
+  groupNav: "QQ groups",
   groups: "QQ groups",
   runtime: "Workspace & files",
-  diagnostics: "Service",
+  diagnostics: "Service & logs",
   yourChannels: "Connections",
   checkStatus: "Check status",
   settingsTitle: "Private chats",
   manualShort: "Use existing bot",
-  engine: "Chat with",
-  setDot: "Authorize this private chat in Dot first",
-  modelHelp: "Keep the default, choose a model or enter its ID.",
-  promptHelp:
-    "Only used for this private channel. Sent to the model. Never include secrets or sensitive information.",
-  linkGroup: "Invite group members",
-  groupStep1: "Start QQ, then invite a group-enabled bot to the group.",
-  groupStep2:
-    "Ask each member to post “@bot /id 8810”. Replace 8810 with an agreed 4–8 digit code.",
-  groupStep3:
-    "Match each request to its member, add them and save. All group members can see replies.",
+  engine: "Default chat",
+  setDot: "Connect Dot →",
+  modelHelp: "You can also enter a model ID.",
+  promptHelp: "Sent to the model for this chat only. Keep secrets out.",
+  groupReplies: "Reply to group mentions",
+  replyHint:
+    "Any member can ask a question. Replies are public in the group. Text only, with no access to private chats, Dot or files.",
+  recentHint: "Last 24 hours",
   scope:
     "Local runtime and file settings apply to both channels. Dot does not use your local workspace.",
   dotTitle: "Dot main conversation",
   dotIntro:
-    "Send /dot followed by a message in QQ or WeChat. The OpenAI tunnel connects you to Dot, and the reply returns to the same private chat.",
+    "WeChat and QQ share one Dot conversation. Replies go back to the originating chat.",
   dotSetupTitle: "Tunnel and private chats",
   dotTunnel: "Connect an OpenAI tunnel",
   tunnelId: "Tunnel ID",
@@ -51,9 +47,9 @@ const E = {
   dnsFallback: "Allow Cloudflare DNS fallback",
   dnsHelp:
     "Only for proxies that return a virtual address in 198.18.0.0/15. Cloudflare resolves the public callback hostname over HTTPS. Messages, paths and keys stay private.",
-  dotGrant: "Choose which of your private chats can reach Dot",
+  dotGrant: "Chats and notifications",
   grantHelp:
-    "Only your paired chats are eligible. Authorize again if you switch accounts. QQ and WeChat chats with Dot still work with notifications off.",
+    "Only paired accounts are eligible. Reauthorize after switching accounts.",
   dotPush: "Allow Dot to send notifications",
   pushOff: "Off",
   pushQQ: "QQ only",
@@ -62,7 +58,7 @@ const E = {
   pushRouting:
     "Send to one chat at a time. Main conversation requests use the specified channel or QQ by default. Scheduled DM reminders return only to the originating chat.",
   pushHelp:
-    "For QQ (recommended), allow the bot to send proactive messages. Schedule WeChat notifications within 24 hours of your last DM to the bot. After that, send /status first.",
+    "Allow proactive messages in QQ. WeChat requires a DM within 24 hours. Send /status to renew.",
   disconnect: "Disconnect",
   saveDot: "Save connection",
   dotAdd: "Add the plugin to ChatGPT",
@@ -71,19 +67,18 @@ const E = {
     "After saving, start an authorized listener under Connections. Once the tunnel is online, add a custom MCP plugin called Codex IM to your personal workspace. Choose the same tunnel and No authentication. Keep this plugin private.",
   dotSubscribe: "Send this instruction in your main Dot conversation",
   copyDot: "Copy instruction",
-  dotTest:
-    "When the status reads Subscribed, try /dot hello in an authorized chat. Use /engine dot to keep chatting or /engine codex to switch back.",
   eventTitle: "Recent events",
   shutdown: "Stop background service",
-  shutdownHint: "Stops both listeners. Reopen settings from Codex to restart.",
+  shutdownHint:
+    "Stops both listeners. Reopen settings to start listening again.",
   manage: "Manage",
   rebind: "Pair again",
   unbind: "Unbind",
   weixin: "WeChat",
   qq: "QQ",
   currentWork: "Workspace",
-  life: "Listeners stay active when you close this page. Keep this computer awake and online.",
-  quickStart: "Try these commands in a private chat",
+  life: "Opening Codex loads the tools. Start listening under Connections. Listening continues after you close Codex or this page.",
+  quickStart: "Quick commands",
   newThread: "New chat",
   checkConfig: "View settings",
   help: "All commands",
@@ -98,9 +93,9 @@ const E = {
   detect: "Detect",
   browse: "Browse…",
   timeout: "Task timeout (minutes)",
-  loadModels: "Load list",
+  loadModels: "Choose model",
   profileHint:
-    "WeChat and QQ have separate defaults. Saving changes resets private chat command overrides for the edited channel.",
+    "Saving changes resets private chat command overrides for the edited account.",
   permissions: "Permission limit",
   readonly: "Read only",
   writable: "Workspace write",
@@ -112,28 +107,24 @@ const E = {
   promptPh:
     "Example: Start with a short summary, then list verification steps.",
   groupIntro:
-    "Only approved members can mention your bot. Group chats use a separate Codex session without access to private chats, identity prompts, Dot or local files.",
-  addGroup: "Add group manually",
-  requests: "Requests in the last 30 minutes",
-  allowedGroup: "Allowed group",
+    "Start QQ, invite the bot into the group, then select it in the @ menu to ask a question.",
+  addGroup: "Add by OpenID",
+  requests: "Recent activity",
   groupId: "Group OpenID",
   alias: "Group alias",
-  aliasPh: "Required for notifications",
-  members: "Member OpenIDs",
-  memberPh: "One ID per line, up to 32 members",
-  notify: "Allow notifications from Codex",
-  notifyHint:
-    "Group posts use the alias and are visible to everyone. Ask the owner to allow proactive bot messages. Only one approved member can be mentioned per post.",
-  remove: "Remove group",
+  aliasPh: "Optional, e.g. project-team",
+  addressHint:
+    "Ask local Codex to send a message to one group by OpenID or saved alias. The group owner must allow proactive messages in QQ.",
+  remove: "Remove",
   export: "File delivery",
   allowFiles: "Allow files from a designated directory",
   fileHint:
-    "Only selected files are sent to the paired private chat. Use a dedicated folder. QQ allows up to 20 MiB.",
+    "Use a dedicated folder. Up to 100 MiB per file, subject to platform limits. Incoming files are unaffected.",
   fileRoot: "Export directory",
   rootPh: "Leave blank to use the workspace",
   fileMax: "Size limit (MiB)",
   discard: "Discard changes",
-  save: "Save settings",
+  save: "Save changes",
   health: "Service & logs",
   signals: "Runtime status",
   private:
@@ -151,7 +142,32 @@ const E = {
   manualHint:
     "Use a bot you manage on QQ Open Platform. A one-time private message will be required.",
   manualNext: "Verify private chat",
-  startupTitle: "Windows sign-in",
+  startupTitle: "Resume at Windows sign-in",
+  chatSection: "Messaging",
+  systemSection: "Local settings",
+  reference: "Help",
+  commands: "Commands",
+  accounts: "Chat accounts",
+  related: "Chat & files",
+  readMore: "Continue",
+  commandIntro: "Click to copy, then send in a WeChat or QQ private chat.",
+  findCommand: "Search commands or descriptions",
+  noMatches: "No matches. Try a different term.",
+  showDot: "Manage connection",
+  dotProfile:
+    "Local settings are preserved. Send /engine codex to switch back.",
+  groupDirectory: "Group address book",
+  pairFirst: "Pair WeChat or QQ first",
+  pairNow: "Pair an account",
+  dotScopeTitle: "Authorized chats",
+  dotNotifyTitle: "Notifications",
+  scheduled: "DM reminders",
+  window: "WeChat notifications are limited to 24 hours after your last DM.",
+  dotConnectTitle: "ChatGPT plugin and subscription",
+  testDot: "Try in a private chat",
+  askDot: "Ask Dot once",
+  switchDot: "Switch to Dot",
+  switchLocal: "Return to Codex",
 };
 const profiles = {};
 const profileTemplate = $("#profileTemplate");
@@ -176,17 +192,11 @@ for (const root of [document, template]) {
   for (const n of $$("[data-ph]", root)) Z[n.dataset.ph] ??= n.placeholder;
 }
 const dynamic = {
-  me: ["本机 Codex", "Local Codex"],
-  defaultModel: ["默认模型", "Default"],
-  codexDesc: [
-    "在本机工作区中执行，权限以此处设置为上限。",
-    "Runs in your local workspace with the permission limit below.",
-  ],
+  codexDesc: ["在本机工作区执行任务。", "Runs tasks in the local workspace."],
   dotDesc: [
-    "在 Dot 主会话中对话，沿用 Dot 的设置。本机模型、权限和身份提示词不会转交。",
-    "Chat in Dot’s main conversation using its own settings. Local model, permission and identity settings stay on this computer.",
+    "使用 Dot 的模型和权限，不发送本机身份提示词。",
+    "Uses Dot’s model and permissions. Your local prompt stays here.",
   ],
-  dotOnly: ["Dot · 主会话", "Dot · Main conversation"],
   permissionRead: [
     "允许查看文件，禁止更改文件。",
     "May read files but cannot modify them.",
@@ -203,12 +213,12 @@ const dynamic = {
   dotSubscribed: ["已订阅", "Subscribed"],
   dotError: ["连接异常", "Connection issue"],
   mustPair: [
-    "请先在「连接」绑定微信或 QQ。",
+    "请先在「消息连接」绑定微信或 QQ。",
     "Pair WeChat or QQ under Connections first.",
   ],
   dotLock: [
-    "修改连接前，请先到「连接」停止微信和 QQ 的接收。",
-    "Stop both listeners under Connections before editing this setup.",
+    "修改前，请先在「消息连接」停止两个账号的接收。",
+    "Stop both listeners under Connections before editing.",
   ],
   dotFirst: [
     "先保存隧道和私聊授权，再启动接收并让 Dot 订阅消息。",
@@ -219,8 +229,8 @@ const dynamic = {
     "No active grants. Choose a paired private chat and save.",
   ],
   dotStart: [
-    "请在「连接」启动至少一个已授权私聊的接收，让隧道上线。",
-    "Start at least one authorized listener under Connections to bring the tunnel online.",
+    "在「消息连接」为已授权的账号启动接收。",
+    "Start an authorized listener under Connections.",
   ],
   dotConnecting: [
     "正在连接 OpenAI 隧道。请等状态变为「隧道在线 · 待订阅」。",
@@ -230,23 +240,28 @@ const dynamic = {
     "隧道已在线。添加插件后，将下方订阅指令发给 Dot 主会话。",
     "The tunnel is online. Add the plugin, then send the instruction below in your main Dot conversation.",
   ],
-  dotConnected: [
-    "Dot 正在接收消息。请保持电脑在线，并为要使用的私聊开启接收。",
-    "Dot is subscribed. Keep this computer online and the listeners running for the chats you use.",
-  ],
   dotDiagnose: [
-    "请查看「后台」诊断，核对隧道 ID、密钥的读取与使用权限以及代理设置。",
-    "Check service diagnostics, your tunnel ID, Tunnels Read and Use permissions and proxy settings.",
+    "请查看后台诊断，核对隧道 ID、密钥权限和代理设置。",
+    "Check service logs, tunnel ID, key permissions and proxy settings.",
   ],
   dotMustSwitch: [
-    "取消授权前，请先在「私聊」将对应通道的默认对话对象改回 Codex 并保存。",
+    "取消授权前，先在「私聊设置」将默认对话改回 Codex 并保存。",
     "Before removing access, switch the affected default chat back to Codex and save.",
   ],
   dotKeep: ["留空沿用此隧道的密钥", "Leave blank to keep this tunnel’s key"],
-  dotIdInvalid: ["请粘贴以 tunnel_ 开头的完整 ID。", "Paste the full ID starting with tunnel_."],
-  dotKeyInvalid: ["请粘贴以 sk- 开头的完整受限密钥。", "Paste the full restricted key starting with sk-."],
+  dotIdInvalid: [
+    "请粘贴以 tunnel_ 开头的完整 ID。",
+    "Paste the full ID starting with tunnel_.",
+  ],
+  dotKeyInvalid: [
+    "请粘贴以 sk- 开头的完整受限密钥。",
+    "Paste the full restricted key starting with sk-.",
+  ],
   dotChoose: ["请至少选择一个本人私聊。", "Select at least one private chat."],
-  dotSaved: ["已保存。请启动已授权私聊的接收。", "Saved. Start an authorized listener."],
+  dotSaved: [
+    "已保存。请启动已授权私聊的接收。",
+    "Saved. Start an authorized listener.",
+  ],
   dotRemoved: ["已断开 Dot。", "Dot disconnected."],
   dotConfirm: ["确认断开 Dot？", "Disconnect Dot?"],
   dotConfirmBody: [
@@ -268,7 +283,7 @@ const dynamic = {
     "Send notifications only on my explicit request. For the main conversation use notify(channel, text), limited to",
   ],
   dotNotifyBoth: [
-    "仅在我明确要求时发送通知。主会话调用 notify(channel, text)，按指定渠道 \"qq\" 或 \"weixin\" 发送，未指定默认 \"qq\"，每次只发一处。",
+    '仅在我明确要求时发送通知。主会话调用 notify(channel, text)，按指定渠道 "qq" 或 "weixin" 发送，未指定默认 "qq"，每次只发一处。',
     'Send notifications only on my explicit request. In the main conversation call notify(channel, text) once on the requested channel, "qq" or "weixin". Default to "qq" if unspecified.',
   ],
   dotReminder: [
@@ -287,8 +302,14 @@ const dynamic = {
     "授权私聊并启动接收后，隧道上线即可复制指令。",
     "Authorize a private chat and start listening. Copy the instruction once the tunnel is online.",
   ],
-  dotCopied: ["已复制，请粘贴到 Dot 主会话。", "Copied. Paste into the main Dot conversation."],
-  dotCopyManual: ["请手动复制选中的指令。", "Copy the selected instruction manually."],
+  dotCopied: [
+    "已复制，请粘贴到 Dot 主会话。",
+    "Copied. Paste into the main Dot conversation.",
+  ],
+  dotCopyManual: [
+    "请手动复制选中的指令。",
+    "Copy the selected instruction manually.",
+  ],
   qqStart: ["打开 QQ 连接", "Go to QQ"],
   showConnection: ["查看连接", "Connections"],
   saving: ["正在保存…", "Saving…"],
@@ -305,17 +326,15 @@ const dynamic = {
     "绑定成功。启动接收后，私聊发送 /status 确认连接。",
     "Paired. Start listening, then send /status in a private chat.",
   ],
-  editProfile: ["修改私聊设置", "Edit chat settings"],
   startedTip: [
-    "手机私聊发送 /config 可查看当前对话设置。",
-    "Send /config in private chat to check active preferences.",
+    "关闭设置页不影响接收。请保持电脑在线且不休眠。",
+    "Listeners stay active when you close this page. Keep this computer awake and online.",
   ],
   full: ["完全权限", "Full access"],
   risk: [
-    "完全权限允许执行系统命令、联网和修改工作区外的文件，执行前不会再请求批准。",
-    "Full access allows system commands, network access and edits outside your workspace without asking for approval.",
+    "完全权限允许执行命令、联网和修改工作区外的文件，无需再次确认。",
+    "Full access allows system commands, network access and edits outside the workspace without approval.",
   ],
-
   online: ["已连接本机", "Connected locally"],
   lost: ["本机未连接", "Not connected"],
   quitDone: [
@@ -352,30 +371,15 @@ const dynamic = {
   pairBtn: ["扫码绑定", "Pair with QR"],
   wait: ["请稍候…", "Please wait…"],
   busyChannel: ["通道被占用", "Channel in use"],
-  unboundDesc: [
-    "在微信私聊中对话，接收电脑发来的文件。",
-    "Chat and receive files in WeChat.",
-  ],
-  qqDesc: [
-    "支持机器人私聊和授权群聊。",
-    "Chat privately or in approved groups.",
-  ],
-  dormantDesc: [
-    "账号已绑定，启动接收即可从手机发送任务。",
-    "Account paired. Start listening to receive tasks.",
-  ],
+  unboundDesc: ["支持私聊和文件收发。", "Private chat and file transfers."],
+  qqDesc: ["支持私聊和群内 @ 提问。", "Private chats and group mentions."],
   noWorkDesc: [
     "当前仅发送通知，请先设置工作区。",
     "Notifications only. Choose a workspace first.",
   ],
-  runningDesc: [
-    "正在后台接收绑定账号的私聊。",
-    "Listening for your private messages.",
-  ],
-  qqRunning: [
-    "正在接收私聊。已授权群数",
-    "Listening for direct messages. Allowed groups",
-  ],
+  defaultCodex: ["默认使用 Codex", "Default: Codex"],
+  defaultDot: ["默认使用 Dot 主会话", "Default: Dot"],
+  qqRunning: ["群聊已开启", "Group replies on"],
   externalDesc: [
     "此通道已被其他监听或配对进程占用。请在原进程中停止。",
     "Another listener or pairing process is using this channel. Stop it there first.",
@@ -405,18 +409,18 @@ const dynamic = {
     "Detected Codex path filled in. Save settings to apply.",
   ],
   disconnected: ["未连接", "Disconnected"],
-  localService: ["本机控制服务", "Local control service"],
+  localService: ["本机服务", "Local control service"],
   softwareVer: ["插件版本", "Plugin version"],
-  activeJobs: ["通道接收状态", "Channel listeners"],
+  activeJobs: ["消息接收", "Channel listeners"],
   rebindTitle: ["替换此通道的绑定？", "Replace this channel’s pairing?"],
   rebindBody: [
-    "新账号会沿用本机的对话和权限设置。重新绑定 QQ 会清空群授权，请只使用本人的账号。",
-    "The new account inherits local permissions and preferences. Re-pairing QQ clears group access. Only pair your own account.",
+    "新账号会沿用本机的对话和权限设置。换绑 QQ 会清空群通讯录。请仅绑定本人账号。",
+    "The new account inherits local permissions and preferences. Re-pairing QQ clears the group address book. Only pair your own account.",
   ],
   unbindTitle: ["解除本机绑定？", "Remove the local pairing?"],
   unbindBody: [
-    "将移除此通道的本机凭据、群授权与回复上下文，Codex 会话会保留。要再次使用需重新绑定；如需撤销平台授权，请在微信或 QQ 端操作。",
-    "This removes local credentials, group access and reply context, but keeps your Codex chats. You must pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
+    "将移除此通道的本机凭据和回复上下文，解绑 QQ 还会清空群通讯录。Codex 会话会保留。要再次使用需重新绑定，撤销平台授权请在微信或 QQ 端操作。",
+    "This removes local credentials and reply context but keeps your Codex chats. Unbinding QQ also clears your group address book. Pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
   ],
   unboundOK: ["已解除本机绑定。", "Local pairing removed."],
   startOK: ["已请求启动后台接收。", "Background start requested."],
@@ -470,7 +474,7 @@ const dynamic = {
   ],
   quitTitle: ["退出整个 Codex IM 后台？", "Quit the entire Codex IM service?"],
   quitBody: [
-    "两个通道都将停止接收消息，正在执行的任务可能中断。只想关闭控制台的话，直接关掉浏览器标签页即可。",
+    "两个账号都将停止接收，正在执行的任务可能中断。若要继续接收，直接关闭标签页即可。",
     "Both channels will stop listening and active tasks may be interrupted. To close only the control room, close this tab instead.",
   ],
   preparing: ["正在读取状态…", "Reading status…"],
@@ -478,32 +482,32 @@ const dynamic = {
     "切换工作区后，两个通道将在新工作区开始新会话。原有 Codex 对话和账号绑定会保留。",
     "After switching workspaces, both channels start new conversations in the new workspace. Existing Codex chats and account pairings are kept.",
   ],
-  startupEnable: ["登录时恢复当前监听", "Resume listeners at sign-in"],
-  startupDisable: ["取消登录启动", "Disable at sign-in"],
+  startupEnable: ["开启自动接收", "Resume listeners at sign-in"],
+  startupDisable: ["关闭自动接收", "Disable at sign-in"],
   startupOn: [
     "下次 Windows 登录时将恢复：",
     "Will resume at the next Windows sign-in: ",
   ],
   startupOff: [
-    "默认关闭。先启动所需通道，再启用；只记住当前由桌面管理器启动的监听。",
-    "Off by default. Start the desired channels, then enable. Only currently managed listeners are remembered.",
+    "先启动要接收的账号，再开启自动接收。登录时无需打开 Codex。",
+    "Start listening on the accounts you want to resume, then enable this option. Codex can stay closed.",
   ],
   startupEnableBody: [
-    "将在下次 Windows 登录时恢复以下通道，不要求打开终端。电脑关闭或休眠时不能接收。",
-    "These listeners will resume at the next Windows sign-in, without a terminal. A sleeping or powered-off computer cannot receive tasks.",
+    "下次登录 Windows 时将自动恢复以下通道。请保持电脑在线且不休眠。",
+    "These listeners will resume at the next Windows sign-in. Keep this computer awake and online.",
   ],
   startupDisableBody: [
     "将移除下次登录启动。已启动的监听不会停止。",
     "This removes the next sign-in launch. Currently running listeners will not stop.",
   ],
   noRequests: [
-    "暂未收到请求。请保持 QQ 接收开启。",
-    "No requests yet. Keep QQ listening.",
+    "收到群内 @ 后，这里会显示群信息。",
+    "Groups will appear here after a member mentions the bot.",
   ],
-  addMember: ["添加成员", "Add member"],
-  listed: ["已添加", "Added"],
-  memberId: ["成员", "Member"],
-  limitGroups: ["最多可授权 16 个群。", "Up to 16 groups are allowed."],
+  setAlias: ["设置别名", "Set alias"],
+  copyGroup: ["复制群 OpenID", "Copy group OpenID"],
+  copyManual: ["请手动复制选中的内容。", "Copy the selected text manually."],
+  memberId: ["最近提问者", "Last sender"],
   startupStale: [
     "设置已变化，部分自动启动已暂停。请先关闭此选项再重新启用。",
     "Settings changed. Some listeners will not resume until you disable and re-enable sign-in.",
@@ -525,7 +529,7 @@ const dynamic = {
     "未能读取模型列表。可手动输入模型 ID 或检查工作区与文件中的 Codex 路径。",
     "Could not load models. Enter an ID or check your saved Codex path.",
   ],
-  modelReady: ["已从本机 Codex 读取模型", "Models loaded from Codex"],
+  modelReady: ["可选模型", "Available models"],
   tooLong: ["身份提示词不可超过 2000 字。", "Use up to 2,000 characters."],
   unsupported: [
     "该模型不支持所选推理强度。",
@@ -542,10 +546,9 @@ const dynamic = {
   ultra: ["超高", "Ultra"],
   persistent: ["持续", "Persistent"],
   verifyGroup: [
-    "群授权将更新，群内所有成员都能看到回复。",
-    "Group access will change. Replies are visible to everyone in the group.",
+    "所有已加入群的成员都可以 @ 机器人提问，回复全群可见。",
+    "Anyone in a group with the bot can mention it. Replies are visible to all group members.",
   ],
-  groupPush: ["可主动推送的群", "Groups enabled for notifications"],
   groupReset: [
     "重启 QQ 会重置群聊上下文。",
     "Restarting QQ clears group conversations.",
@@ -553,6 +556,19 @@ const dynamic = {
   bindingPending: [
     "请先保存或放弃其他页面的更改。",
     "Save or discard your changes first.",
+  ],
+  system: ["跟随系统", "System theme"],
+  sun: ["浅色", "Light theme"],
+  moon: ["深色", "Dark theme"],
+  copyCommand: ["复制", "Copy"],
+  copied: ["已复制", "Copied"],
+  useInput: ["手动输入", "Enter ID"],
+  loadingChoice: ["读取中…", "Loading…"],
+  sourceChat: ["发回原私聊", "Originating chat"],
+  enabled: ["已开启", "On"],
+  invalidLocal: [
+    "本机设置有误。切换到 Codex 修正后，再选择 Dot。",
+    "Switch to Codex to correct the local settings, then select Dot again.",
   ],
 };
 let lang = "zh";
@@ -606,7 +622,12 @@ function currentLang() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.title = "Codex IM · " + tr("title");
   translate(document);
-  for (const c of codes) updateEfforts(c);
+  appearance(document.documentElement.dataset.theme || "system");
+  commands();
+  for (const c of codes) {
+    updateEfforts(c);
+    if (field(c + "-model").hidden) showCatalog(c, true);
+  }
   text($("#lang span"), lang === "zh" ? "English" : "中文");
   $("#lang").setAttribute(
     "aria-label",
@@ -618,7 +639,169 @@ function translate(root) {
   for (const n of $$("[data-i]", root)) text(n, tr(n.dataset.i));
   for (const n of $$("[data-ph]", root)) n.placeholder = tr(n.dataset.ph);
 }
+// Local display preferences never enter the private configuration.
+const narrow = matchMedia("(max-width:820px)");
+function menu(open) {
+  open = narrow.matches && open;
+  $("#navToggle").setAttribute("aria-expanded", String(open));
+  $("#navShade").hidden = !open;
+  $("#content").inert = open;
+  $(".mobile-top").inert = open;
+  if (open) $(".views [aria-current]").focus();
+  else if (narrow.matches) $("#navToggle").focus({ preventScroll: true });
+}
+$("#navToggle").addEventListener("click", () => menu(true));
+for (const node of [$("#navShade"), $("#closeNav")])
+  node.addEventListener("click", () => menu(false));
+narrow.addEventListener("change", () => menu(false));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#navShade").hidden && !$("dialog[open]"))
+    menu(false);
+});
+function appearance(choice) {
+  document.documentElement.dataset.theme = choice;
+  for (const node of $$("[data-theme-choice]")) {
+    const key = node.dataset.themeChoice;
+    node.setAttribute("aria-pressed", String(choice === key));
+    node.title = tr(key);
+    node.setAttribute("aria-label", node.title);
+  }
+}
+for (const button of $$("[data-theme-choice]"))
+  button.addEventListener("click", () => {
+    appearance(button.dataset.themeChoice);
+    try {
+      localStorage.setItem("codex-im.ui.theme", button.dataset.themeChoice);
+    } catch {}
+  });
+try {
+  appearance(localStorage.getItem("codex-im.ui.theme") || "system");
+} catch {
+  appearance("system");
+}
+
+const commandGroups = [
+  [
+    "会话",
+    "Conversation",
+    [
+      ["/status", "查看连接和任务进度", "Check connection and progress"],
+      ["/config", "查看当前配置", "Show chat settings"],
+      ["/new", "开启新的本机对话", "Start a local chat"],
+      ["/more", "继续阅读本机长回复", "Continue a local reply"],
+      ["/stop", "中断本机任务", "Stop a local task"],
+      ["/help", "查看全部私聊指令", "Show private chat commands"],
+    ],
+  ],
+  [
+    "切换对话",
+    "Routing",
+    [
+      ["/dot 你好", "仅这条发给 Dot", "Send one message to Dot", "/dot Hello"],
+      ["/engine", "查看当前和默认对话对象", "Check current and default chat"],
+      ["/engine dot", "切换到 Dot 主会话", "Switch to Dot"],
+      ["/engine codex", "返回本机 Codex", "Return to local Codex"],
+      ["/engine default", "恢复默认对话对象", "Use the configured default"],
+    ],
+  ],
+  [
+    "本机 Codex",
+    "Local Codex",
+    [
+      [
+        "/model",
+        "查看模型，后接模型 ID 可切换",
+        "List models or append a model ID",
+      ],
+      ["/effort", "查看可用的推理强度", "Check reasoning options"],
+      ["/permission", "查看权限和授权上限", "Check permissions and limits"],
+      ["/prompt", "查看身份提示词设置", "Check identity prompt settings"],
+      [
+        "/file",
+        "在指令后加相对路径，取回文件",
+        "Append a relative path to request a file",
+      ],
+      [
+        "/reset",
+        "重置模型、推理强度和提示词，保留权限",
+        "Reset model, reasoning and prompt. Keep permissions.",
+      ],
+    ],
+  ],
+];
+function commands() {
+  const list = $("#commandList");
+  const groups = commandGroups.map(([zh, en, items]) => {
+    const section = document.createElement("section"),
+      title = document.createElement("h3"),
+      rows = document.createElement("div");
+    title.className = "subhead";
+    text(title, lang === "zh" ? zh : en);
+    rows.className = "surface cmdGroup";
+    for (const [cmd, desc, english, alias] of items) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "cmdRow";
+      row.dataset.commandRow = "";
+      const line = document.createElement("code"),
+        hint = document.createElement("span");
+      row.dataset.copyCommand = lang === "en" && alias ? alias : cmd;
+      text(line, row.dataset.copyCommand);
+      text(hint, lang === "zh" ? desc : english);
+      const copyIcon = $(".commands .icon").cloneNode(true);
+      iconUse($("use", copyIcon), "copy");
+      row.append(line, hint, copyIcon);
+      rows.append(row);
+    }
+    section.append(title, rows);
+    return section;
+  });
+  list.replaceChildren(...groups);
+  const hello = $("#dotExamples [data-copy-command]");
+  hello.dataset.copyCommand = lang === "zh" ? "/dot 你好" : "/dot Hello";
+  text($("code", hello), hello.dataset.copyCommand);
+  for (const b of $$("[data-copy-command]"))
+    b.title = tr("copyCommand") + " " + b.dataset.copyCommand;
+  filterCommands();
+}
+function filterCommands() {
+  const query = $("#commandSearch").value.trim().toLowerCase();
+  const sections = $$("#commandList section");
+  for (const section of sections) {
+    const rows = $$("[data-command-row]", section);
+    for (const row of rows)
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+    section.hidden = rows.every((r) => r.hidden);
+  }
+  $("#noMatches").hidden = sections.some((s) => !s.hidden);
+}
+$("#commandSearch").addEventListener("input", filterCommands);
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-copy-command],[data-copy-group]");
+  if (!button) return;
+  const value = button.dataset.copyCommand ?? button.dataset.copyGroup;
+  try {
+    await navigator.clipboard.writeText(value);
+    text(
+      $("#copyStatus"),
+      tr("copied") + " " + (button.dataset.copyCommand ?? tr("groupId")),
+    );
+    const icon = $("use", button);
+    iconUse(icon, "check");
+    button.classList.add("copied");
+    clearTimeout(button.copyTimer);
+    button.copyTimer = setTimeout(() => {
+      iconUse(icon, "copy");
+      button.classList.remove("copied");
+    }, 1600);
+  } catch {
+    window.getSelection()?.selectAllChildren($("code", button));
+    feedback(tr("copyManual"));
+  }
+});
+
 function panel(name) {
+  if (!$("#navShade").hidden) menu(false);
   state.panel = name;
   for (const n of $$("[data-view]")) {
     if (n.dataset.view === name) n.setAttribute("aria-current", "page");
@@ -648,8 +831,10 @@ function setFields(snapshot) {
     field(ch + "-engine").value = c[ch]?.engine || "codex";
     field(ch + "-model").value = c[ch]?.model || "";
     field(ch + "-prompt").value = c[ch]?.prompt || "";
+    showCatalog(ch, field(ch + "-model").hidden);
     updateEfforts(ch, c[ch]?.effort || "");
   }
+  field("groupReplies").checked = c.qq.groupReplies === true;
   $("#groupList").replaceChildren();
   candidatesKey = "";
   for (const group of c.qq.groups || []) addGroup(group);
@@ -673,6 +858,7 @@ function readFields() {
       effort: field(ch + "-effort").value,
       prompt: field(ch + "-prompt").value.trim(),
     };
+  c.qq.groupReplies = field("groupReplies").checked;
   c.qq.groups = $$(".group").map(readGroup);
   return c;
 }
@@ -707,16 +893,27 @@ function paintProfile(id, locked) {
   );
   risk.classList.toggle("danger-text", permission === "danger-full-access");
   const dot = field(id + "-engine").value === "dot",
-    ready =
-      state.snap?.dot?.configured && state.snap.dot.grants?.includes(id);
+    ready = state.snap?.dot?.configured && state.snap.dot.grants?.includes(id);
   $('[value="dot"]', p).disabled = locked || !ready;
-  $('[data-go="dot"]', p).hidden = ready;
+  $('[data-i="setDot"]', p).hidden = !!ready || dot;
   text($("[data-engine-hint]", p), tr(dot ? "dotDesc" : "codexDesc"));
   for (const n of $$("[data-local]", p)) n.hidden = dot;
   $("[data-load]", p).disabled = locked || loadingModels;
+  const picker = $("[data-pick-model]", p);
+  text(
+    $("[data-load]", p),
+    tr(
+      loadingModels
+        ? "loadingChoice"
+        : picker.hidden
+          ? "loadModels"
+          : "useInput",
+    ),
+  );
+  $("[data-remote]", p).hidden = !dot;
   const msg = loadingModels
     ? "modelWait"
-    : catalog.length
+    : !picker.hidden
       ? "modelReady"
       : modelError
         ? "modelMiss"
@@ -734,7 +931,10 @@ function profileChanged(a, b) {
 }
 function changeList(current, base) {
   const list = codes.filter((c) => profileChanged(current[c], base[c]));
-  if (JSON.stringify(current.qq.groups) !== JSON.stringify(base.qq.groups))
+  if (
+    current.qq.groupReplies !== base.qq.groupReplies ||
+    JSON.stringify(current.qq.groups) !== JSON.stringify(base.qq.groups)
+  )
     list.push("groups");
   if (
     Object.keys(current).some(
@@ -780,13 +980,15 @@ const dotStatus = {
   ready: ["dotReady", "dotStart"],
   starting: ["dotStarting", "dotConnecting"],
   listening: ["dotListening", "dotSubscribeNext"],
-  subscribed: ["dotSubscribed", "dotConnected"],
+  subscribed: ["dotSubscribed", ""],
   error: ["dotError", "dotDiagnose"],
 };
 // Pairing credentials may change even if the settings file did not.
 function sameDotSettings(s) {
-  return s?.revision === state.dotRevision &&
-    (s?.dot?.grants || []).join(",") === state.dotGrants;
+  return (
+    s?.revision === state.dotRevision &&
+    (s?.dot?.grants || []).join(",") === state.dotGrants
+  );
 }
 function setDot(s) {
   if (state.dotDirty || sameDotSettings(s)) return;
@@ -798,7 +1000,8 @@ function setDot(s) {
   for (const c of codes)
     dotField(c).checked = !!(s.channels[c]?.bound && dot?.grants?.includes(c));
   dotField("push").value = dot?.push || "off";
-  $("#dotSetup").open = !dot?.configured || dot.status === "unbound" || !selectedChats().length;
+  $("#dotSetup").open =
+    !dot?.configured || dot.status === "unbound" || !selectedChats().length;
   state.dotRevision = s.revision;
   state.dotGrants = (dot?.grants || []).join(",");
 }
@@ -809,7 +1012,9 @@ function resetDot() {
   if (state.snap) setDot(state.snap);
 }
 function selectedChats() {
-  return codes.filter((c) => state.snap?.channels?.[c].bound && dotField(c).checked);
+  return codes.filter(
+    (c) => state.snap?.channels?.[c].bound && dotField(c).checked,
+  );
 }
 const pushLabels = {
   off: "pushOff",
@@ -823,9 +1028,10 @@ function pushAllowed(push, grants) {
 }
 function dotInstruction(push) {
   if (push === "off") return tr("dotInstruction") + " " + tr("dotNoNotify");
-  const rule = push === "both"
-    ? tr("dotNotifyBoth")
-    : tr("dotNotify") + ' "' + push + '"' + (lang === "zh" ? "。" : ".");
+  const rule =
+    push === "both"
+      ? tr("dotNotifyBoth")
+      : tr("dotNotify") + ' "' + push + '"' + (lang === "zh" ? "。" : ".");
   return [tr("dotInstruction"), rule, tr("dotReminder")].join(" ");
 }
 function paintDotStatus(s, bound) {
@@ -837,17 +1043,30 @@ function paintDotStatus(s, bound) {
   button.hidden = !["mustPair", "dotStart", "dotDiagnose"].includes(action);
   button.dataset.go = action === "dotDiagnose" ? "diagnostics" : "overview";
   text(button, tr(action === "dotDiagnose" ? "diagnostics" : "showConnection"));
-  text($("#dotAction"), tr(action));
+  text($("#dotAction"), action ? tr(action) : "");
   $("#dotNext").classList.toggle("issue", chip === "dotError");
   const grants = bound.filter((c) => dot?.grants?.includes(c));
   const push = pushAllowed(dot?.push, grants) ? dot.push : "off";
+  const paired = bound.length > 0 || dot?.configured;
+  const subscribed = dot?.status === "subscribed";
+  $("#dotEmpty").hidden = !!paired;
+  $("#dotNext").hidden = !paired || subscribed;
+  $("#dotSetup").hidden = !paired;
+  $("#dotSummary").hidden = !dot?.configured;
+  $("#dotExamples").hidden = !subscribed;
+  const subscribe = $("#dotSubscribe");
+  subscribe.hidden = !dot?.configured;
+  if (subscribe.dataset.status !== dot?.status) {
+    subscribe.dataset.status = dot?.status || "";
+    subscribe.open = dot?.status === "listening";
+  }
+  text($("#dotAccounts"), grants.map(tr).join(" / ") || tr("dotUnbound"));
+  text($("#dotPushStatus"), tr(pushLabels[push]));
   text(
-    $("#dotScope"),
-    dot?.configured
-      ? (grants.map(tr).join(" / ") || tr("dotUnbound")) +
-          " · " + tr("dotPushNotice") + " " + tr(pushLabels[push])
-      : "",
+    $("#dotSchedule"),
+    tr(push === "both" ? "sourceChat" : pushLabels[push]),
   );
+  $("#dotWindow").hidden = push !== "both" && push !== "weixin";
   const pending = state.dotDirty || state.dirty;
   const ready =
     state.online === true &&
@@ -862,8 +1081,14 @@ function paintDotStatus(s, bound) {
     return text(instruction, tr(pending ? "dotCopyPending" : "dotCopyWaiting"));
   text(instruction, dotInstruction(push));
 }
+function reconcilePush(selected) {
+  const push = dotField("push");
+  if (!pushAllowed(push.value, selected)) push.value = "off";
+  return push;
+}
 function paintDot(locked) {
-  const s = state.snap, dot = s?.dot;
+  const s = state.snap,
+    dot = s?.dot;
   const bound = codes.filter((c) => s?.channels?.[c].bound);
   const listeners = codes.some(
     (c) => s && !["stopped", "error"].includes(s.channels[c].state),
@@ -879,31 +1104,40 @@ function paintDot(locked) {
           ? "mustPair"
           : "";
   const blocked = locked || !!reason || !dot;
-  const id = dotField("tunnelId"), key = dotField("key");
+  const id = dotField("tunnelId"),
+    key = dotField("key");
   const same = dot?.configured && id.value.trim() === dot.tunnelId;
   key.required = !same;
   key.placeholder = same ? tr("dotKeep") : "sk-…";
   id.setCustomValidity(
-    /^tunnel_[a-zA-Z0-9_-]{10,110}$/.test(id.value.trim()) ? "" : tr("dotIdInvalid"),
+    /^tunnel_[a-zA-Z0-9_-]{10,110}$/.test(id.value.trim())
+      ? ""
+      : tr("dotIdInvalid"),
   );
   key.setCustomValidity(
-    (same && !key.value) || /^sk-(?!admin-)[a-zA-Z0-9_-]{30,512}$/.test(key.value.trim())
-      ? "" : tr("dotKeyInvalid"),
+    (same && !key.value) ||
+      /^sk-(?!admin-)[a-zA-Z0-9_-]{30,512}$/.test(key.value.trim())
+      ? ""
+      : tr("dotKeyInvalid"),
   );
   for (const el of dotForm.elements) el.disabled = blocked;
-  const selected = selectedChats(), push = dotField("push");
+  const selected = selectedChats(),
+    push = reconcilePush(selected);
   for (const c of codes) {
     dotField(c).disabled = blocked || !bound.includes(c);
     text($("#grant-" + c), bound.includes(c) ? "" : tr("unbound"));
   }
   for (const option of push.options)
     option.disabled = !pushAllowed(option.value, selected);
-  if (!pushAllowed(push.value, selected)) push.value = "off";
+
+  $("#pushHelp").hidden = push.value === "off";
   $("#pushRouting").hidden = push.value !== "both";
-  push.setAttribute(
-    "aria-describedby",
-    push.value === "both" ? "pushRouting pushHelp" : "pushHelp",
-  );
+  if (push.value === "off") push.removeAttribute("aria-describedby");
+  else
+    push.setAttribute(
+      "aria-describedby",
+      push.value === "both" ? "pushRouting pushHelp" : "pushHelp",
+    );
   push.disabled = blocked || !selected.length;
   paintDotStatus(s, bound);
   $("#dotLock").hidden = !reason || reason === "mustPair";
@@ -916,9 +1150,19 @@ function paintDot(locked) {
   $("#saveDot").disabled = blocked || !state.dotDirty || !selected.length;
   text($("#saveDot"), tr(state.dotSaving ? "saving" : "saveDot"));
   text($("#dotNote"), tr(!selected.length ? "dotChoose" : "dotPrivacy"));
+  $("#dotSetup").classList.toggle("changed", state.dotDirty);
 }
 dotForm.addEventListener("input", () => {
-  state.dotDirty = true;
+  const dot = state.snap?.dot;
+  const selected = selectedChats(),
+    push = reconcilePush(selected);
+  state.dotDirty =
+    !sameDotSettings(state.snap) ||
+    !!dotField("key").value ||
+    dotField("tunnelId").value.trim() !== (dot?.tunnelId || "") ||
+    dotField("allowCloudflareDns").checked !== !!dot?.allowCloudflareDns ||
+    codes.some((c) => selected.includes(c) !== !!dot?.grants?.includes(c)) ||
+    push.value !== (dot?.push || "off");
   paintDot(state.busy || !state.online);
 });
 $("#resetDot").addEventListener("click", () => {
@@ -930,7 +1174,11 @@ dotForm.addEventListener("submit", (e) => {
   if ($("#saveDot").disabled || !dotForm.reportValidity()) return;
   void run(async () => {
     const channels = selectedChats();
-    if (codes.some((c) => state.snap.config[c]?.engine === "dot" && !channels.includes(c)))
+    if (
+      codes.some(
+        (c) => state.snap.config[c]?.engine === "dot" && !channels.includes(c),
+      )
+    )
       return feedback(tr("dotMustSwitch"), true);
     const payload = {
       revision: state.dotRevision,
@@ -947,7 +1195,9 @@ dotForm.addEventListener("submit", (e) => {
     if (payload.push === "both") summary.push(tr("pushRouting"));
     if (payload.allowCloudflareDns) summary.push(tr("dnsHelp"));
     summary.push(tr("dotPrivacy"));
-    if (!(await confirmLocal("sensitiveTitle", summary.join("\n\n"), "saveDot")))
+    if (
+      !(await confirmLocal("sensitiveTitle", summary.join("\n\n"), "saveDot"))
+    )
       return;
     payload.key = dotField("key").value.trim();
     dotField("key").value = "";
@@ -1011,17 +1261,12 @@ function updateControls() {
   }
   $("#quit").disabled = locked;
 
-  $("#addGroup").disabled = locked || $$(".group").length >= 16;
+  $("#addGroup").disabled = locked;
   for (const c of codes) paintProfile(c, locked);
   const goQQ = $("#goQQ");
   goQQ.hidden = snap?.channels.qq.state === "running";
   text(goQQ, tr("qqStart"));
   goQQ.disabled = false;
-  for (const row of $$(".group"))
-    $("input[data-group=alias]", row).required = $(
-      "[data-group=notify]",
-      row,
-    ).checked;
   if (state.panel === "groups") paintCandidates(locked);
 }
 
@@ -1057,48 +1302,84 @@ function updateEfforts(channel, selected = field(channel + "-effort").value) {
   select.value = selected;
   select.setCustomValidity(unsupported ? tr("unsupported") : "");
 }
+// A loaded list is an optional view over the same model ID field.
+function showCatalog(ch, open) {
+  const root = profiles[ch],
+    input = field(ch + "-model"),
+    picker = $("[data-pick-model]", root);
+  const id = input.value.trim();
+  if (open && catalog.length) {
+    const options = [
+      new Option(tr("modelPh"), ""),
+      ...catalog.map((m) => new Option(m.displayName || m.id, m.id)),
+    ];
+    if (id && !catalog.some((m) => m.id === id))
+      options.push(new Option(id, id));
+    picker.replaceChildren(...options);
+    picker.value = id;
+  }
+  input.hidden = !!open && !!catalog.length;
+  picker.hidden = !input.hidden;
+  $("[data-for=model]", root).htmlFor = input.hidden ? picker.id : input.id;
+}
 function clearCatalog() {
   catalog = [];
-  $("#models").replaceChildren();
   modelError = false;
+  for (const c of codes) showCatalog(c, false);
 }
-for (const b of $$("[data-load]"))
-  b.addEventListener("click", async () => {
+for (const ch of codes) {
+  const root = profiles[ch],
+    input = field(ch + "-model"),
+    picker = $("[data-pick-model]", root);
+  picker.id = ch + "-models";
+  picker.addEventListener("input", () => {
+    input.value = picker.value;
+    updateEfforts(ch);
+  });
+  $("[data-load]", root).addEventListener("click", async () => {
     if (loadingModels) return;
-    loadingModels = true;
-    updateControls();
-    modelError = false;
-    const path = state.snap.config.codexPath;
-    try {
-      const r = await api("models", {}, 60000);
-      if (path !== state.snap.config.codexPath) return;
-      if (!r.models?.length) throw Error();
-      catalog = r.models;
-      $("#models").replaceChildren(
-        ...catalog.map((m) => new Option(m.displayName, m.id)),
-      );
-
-      for (const ch of codes) updateEfforts(ch);
-    } catch {
-      catalog = [];
-      modelError = true;
-      $("#models").replaceChildren();
-    } finally {
-      loadingModels = false;
+    if (!picker.hidden) {
+      showCatalog(ch, false);
+      input.focus();
       updateControls();
+      return;
+    }
+    if (!catalog.length) {
+      loadingModels = true;
+      modelError = false;
+      updateControls();
+      const path = state.snap.config.codexPath;
+      try {
+        const r = await api("models", {}, 60000);
+        if (path !== state.snap?.config.codexPath) return;
+        if (!r.models?.length) throw Error();
+        catalog = r.models;
+        for (const c of codes) updateEfforts(c);
+      } catch {
+        clearCatalog();
+        modelError = true;
+      } finally {
+        loadingModels = false;
+        updateControls();
+      }
+    }
+    if (catalog.length && !state.ended && state.online) {
+      showCatalog(ch, true);
+      updateControls();
+      if (state.panel === "settings" && !root.hidden && !state.busy)
+        picker.focus();
     }
   });
+}
 $("#defaultWorkspace").addEventListener("click", () => {
   field("workspace").value = state.snap.defaultWorkspace;
   changed();
 });
-function addGroup(g = { id: "", alias: "", members: [], notify: false }) {
+function addGroup(g = {}) {
   const row = template.firstElementChild.cloneNode(true);
   translate(row);
   for (const key of ["id", "alias"])
-    $("[data-group=" + key + "]", row).value = g[key];
-  $("[data-group=notify]", row).checked = g.notify === true;
-  $("[data-group=members]", row).value = g.members.join("\n");
+    $("[data-group=" + key + "]", row).value = g[key] ?? "";
   $("[data-remove]", row).addEventListener("click", () => {
     row.remove();
     changed();
@@ -1108,14 +1389,7 @@ function addGroup(g = { id: "", alias: "", members: [], notify: false }) {
 }
 function readGroup(row) {
   const value = (k) => $("[data-group=" + k + "]", row).value.trim();
-  return {
-    id: value("id"),
-    members: value("members")
-      .split(/[\s,，]+/)
-      .filter(Boolean),
-    alias: value("alias"),
-    notify: $("[data-group=notify]", row).checked,
-  };
+  return { id: value("id"), alias: value("alias") };
 }
 $("#addGroup").addEventListener("click", () => {
   const row = addGroup();
@@ -1124,50 +1398,50 @@ $("#addGroup").addEventListener("click", () => {
 });
 let candidatesKey = "";
 function paintCandidates(locked) {
-  const candidates = state.snap?.groupCandidates || [];
-  const key = JSON.stringify([
-    lang,
-    candidates,
-    $$(".group").map(readGroup),
-    locked,
-  ]);
+  const recent = state.snap?.recentGroups || [];
+  const key = JSON.stringify([lang, recent, locked]);
   if (key === candidatesKey) return;
   candidatesKey = key;
   const box = $("#candidates");
-  if (!candidates.length) {
-    text(box, tr("noRequests"));
-    return;
-  }
+  if (!recent.length) return text(box, tr("noRequests"));
   box.replaceChildren(
-    ...candidates.map(({ id, member, code }) => {
+    ...recent.map(({ id, member, at }) => {
       const row = document.createElement("div"),
-        info = document.createElement("span"),
+        info = document.createElement("div"),
+        copy = document.createElement("button"),
+        openid = document.createElement("code"),
+        icon = $(".commands .icon").cloneNode(true),
+        details = document.createElement("details"),
+        summary = document.createElement("summary"),
+        detail = document.createElement("code"),
         action = document.createElement("button");
-      const group = $$(".group").find((el) => readGroup(el).id === id);
-      const listed = group && readGroup(group).members.includes(member);
-      text(
-        info,
-        (code ? "#" + code + "\n" : "") +
-          tr("groupId") +
-          " · " +
-          id +
-          "\n" +
-          tr("memberId") +
-          " · " +
-          member,
+      const time = new Date(at).toLocaleTimeString(
+        lang === "zh" ? "zh-CN" : "en-GB",
+        { hour: "2-digit", minute: "2-digit" },
       );
-      text(action, tr(listed ? "listed" : "addMember"));
+      copy.type = "button";
+      copy.dataset.copyGroup = id;
+      copy.title = tr("copyGroup");
+      copy.setAttribute("aria-label", copy.title + " " + id);
+      copy.disabled = locked;
+      text(openid, id);
+      iconUse($("use", icon), "copy");
+      copy.append(tr("groupId"), openid, icon);
+      text(summary, time + " · " + tr("memberId"));
+      text(detail, member);
+      details.append(summary, detail);
+      info.append(copy, details);
+      text(action, tr("setAlias"));
       action.type = "button";
-      action.disabled = locked || listed;
+      action.disabled = locked;
       action.className = "quiet";
       action.addEventListener("click", () => {
-        if (!group && $$(".group").length >= 16)
-          return feedback(tr("limitGroups"), true);
-        const target = group || addGroup({ id, alias: "", members: [] });
-        const area = $("[data-group=members]", target);
-        area.value = [...readGroup(target).members, member].join("\n");
-        changed();
-        area.focus();
+        let target = $$(".group").find((entry) => readGroup(entry).id === id);
+        if (!target) {
+          target = addGroup({ id });
+          changed();
+        }
+        $("[data-group=alias]", target).focus();
       });
       row.append(info, action);
       return row;
@@ -1234,7 +1508,11 @@ async function refresh(force = false) {
     if (wasOffline && state.toast?.error) feedback("");
     state.online = true;
     if (!state.snap)
-      showProfile(s.channels.weixin?.bound && !s.channels.qq?.bound ? "weixin" : "qq");
+      showProfile(
+        s.channels.weixin?.bound && !s.channels.qq?.bound ? "weixin" : "qq",
+      );
+    if (state.snap && state.snap.config.codexPath !== s.config.codexPath)
+      clearCatalog();
     state.snap = s;
     setDot(s);
     if (
@@ -1291,7 +1569,15 @@ function setChip(node, key) {
     ? "good"
     : ["error", "dotError"].includes(key)
       ? "bad"
-      : ["retrying", "starting", "stopping", "external", "dotStarting", "dotListening", "dotUnbound"].includes(key)
+      : [
+            "retrying",
+            "starting",
+            "stopping",
+            "external",
+            "dotStarting",
+            "dotListening",
+            "dotUnbound",
+          ].includes(key)
         ? "warn"
         : "neutral";
 }
@@ -1309,37 +1595,37 @@ function paintChannel(el, id) {
   const desc =
     {
       unbound: id === "qq" ? "qqDesc" : "unboundDesc",
-      stopped: state.snap?.config?.workspace ? "dormantDesc" : "noWorkDesc",
-      running: "runningDesc",
+      stopped: "noWorkDesc",
       external: "externalDesc",
       error: "errorDesc",
       retrying: "retryDesc",
       unknown: "preparing",
     }[key] || "changingDesc";
-  text(
-    $("[data-detail]", el),
-    key === "running" && id === "qq"
-      ? tr("qqRunning") + " · " + (cfg?.groups?.length || 0)
-      : tr(desc),
-  );
-  const profile =
-    cfg?.engine === "dot"
-      ? tr("dotOnly")
-      : [
-          tr("me"),
-          cfg?.model || tr("defaultModel"),
-          tr(
-            cfg?.permission === "danger-full-access"
-              ? "full"
-              : cfg?.permission === "workspace-write"
-                ? "writable"
-                : "readonly",
-          ),
-        ].join(" · ");
-  text($("[data-roleline]", el), cfg ? profile : "");
-  $(".profile-link", el).setAttribute(
+  const showDefaults =
+    key === "running" || (key === "stopped" && state.snap?.config?.workspace);
+  let detail = tr(desc);
+  if (showDefaults && cfg) {
+    const summary =
+      cfg.engine === "dot"
+        ? [tr("defaultDot")]
+        : [
+            tr("defaultCodex"),
+            cfg.model,
+            tr(
+              cfg.permission === "danger-full-access"
+                ? "full"
+                : cfg.permission === "workspace-write"
+                  ? "writable"
+                  : "readonly",
+            ),
+          ];
+    if (id === "qq" && cfg.groupReplies) summary.push(tr("qqRunning"));
+    detail = summary.filter(Boolean).join(" · ");
+  }
+  text($("[data-detail]", el), detail);
+  $("[data-edit]", el).setAttribute(
     "aria-label",
-    tr(id) + " · " + profile + " · " + tr("editProfile"),
+    tr(id) + " · " + tr("settings"),
   );
   let action = "none",
     title = "wait",
@@ -1377,6 +1663,7 @@ function paintChannel(el, id) {
     existing.hidden = !ch || !canEdit || !!ch.bound;
     existing.disabled = locked;
   }
+  $("[data-edit]", el).hidden = !!existing && !existing.hidden;
   if (!canEdit || locked) more.open = false;
   $("[data-unbind]", more).hidden = !ch?.bound;
   $("[data-pairagain]", more).hidden = !ch?.bound;
@@ -1564,6 +1851,16 @@ function render() {
       : "— / 2",
   );
   for (const el of $$("[data-channel]")) paintChannel(el, el.dataset.channel);
+  const [statusKey] = dotStatus[s?.dot?.status] || dotStatus.off;
+  text($("#dotPreview"), s ? tr(statusKey) : "—");
+  text(
+    $("#filePreview"),
+    s
+      ? s.config.filesEnabled
+        ? tr("enabled") + " · " + s.config.fileMaxMiB + " MiB"
+        : tr("pushOff")
+      : "—",
+  );
   text($("#currentWork"), s?.config?.workspace || tr("unset"));
   text(
     $("#subtitle"),
@@ -1690,6 +1987,11 @@ for (const n of $$("[data-view],[data-go]"))
     if (n.dataset.profile) showProfile(n.dataset.profile);
     panel(name);
     render();
+    if (n.dataset.target) {
+      const destination = document.getElementById(n.dataset.target);
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: "center" });
+    }
   });
 document.addEventListener("click", (e) => {
   for (const more of $$("details.more[open]"))
@@ -1820,8 +2122,9 @@ form.addEventListener("submit", (e) => {
     if (profile) {
       showProfile(profile.dataset.chat);
       if (invalid.closest("[data-local]")?.hidden) {
-        field(profile.dataset.chat + "-engine").value = "codex";
-        changed();
+        panel("settings");
+        feedback(tr("invalidLocal"), true);
+        return;
       }
     }
     panel(invalid.closest("[data-panel]").dataset.panel);
@@ -1858,7 +2161,7 @@ form.addEventListener("submit", (e) => {
       if (
         !shared &&
         !changes.includes(ch) &&
-        !(ch === "qq" && changes.includes("groups"))
+        !(ch === "qq" && config.qq.groupReplies !== old.qq.groupReplies)
       )
         continue;
       if (profile.engine === "dot" && old[ch]?.engine !== "dot")
@@ -1879,21 +2182,15 @@ form.addEventListener("submit", (e) => {
         summary.push(tr(ch) + " · " + tr("risk"));
       }
     }
-    if (changes.includes("groups")) {
+    if (config.qq.groupReplies && !old.qq.groupReplies)
       summary.push(tr("verifyGroup"));
-      const aliases = config.qq.groups
-        .filter((g) => g.notify)
-        .map((g) => g.alias);
-      if (aliases.length)
-        summary.push(tr("groupPush") + " · " + aliases.join(" / "));
-    }
     if (restart.length) {
       summary.push(
         tr(config.workspace ? "restart" : "sendOnlyWarn") +
           "\n" +
           restart.map(tr).join(" / "),
       );
-      if (restart.includes("qq") && old.qq.groups?.length)
+      if (restart.includes("qq") && old.qq.groupReplies)
         summary.push(tr("groupReset"));
     }
     if (
@@ -1913,7 +2210,7 @@ form.addEventListener("submit", (e) => {
     } finally {
       state.saving = false;
     }
-    if (config.codexPath !== old.codexPath) clearCatalog();
+
     state.revision = null;
     toggleDirty(false);
     const failed = result.restartFailed || [];
@@ -1927,7 +2224,10 @@ form.addEventListener("submit", (e) => {
 });
 $("#quit").addEventListener("click", () =>
   run(async () => {
-    if (!(await confirmLocal("quitTitle", tr("quitBody"), "quit"))) return;
+    const message = [tr("quitBody")];
+    if (state.dirty) message.push(tr("discardBody"));
+    if (!(await confirmLocal("quitTitle", message.join("\n\n"), "quit")))
+      return;
     await api("quit");
     state.ended = true;
     clearTimeout(state.timer);

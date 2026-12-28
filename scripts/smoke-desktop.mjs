@@ -194,7 +194,10 @@ async function browser(binary, profile) {
         call(
           "Emulation.setEmulatedMedia",
           {
-            features: [{ name: "prefers-color-scheme", value }],
+            features: [
+              { name: "prefers-color-scheme", value },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
           },
           sessionId,
         ),
@@ -205,11 +208,6 @@ async function browser(binary, profile) {
           sessionId,
         ),
       async capture(name) {
-        // Keep the temporary test profile and Windows account out of documentation.
-        if (name.startsWith("overview"))
-          await js(
-            "document.querySelector('#currentWork').textContent='~/.codex/im';true",
-          );
         await js(
           "document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))",
         );
@@ -229,6 +227,333 @@ async function browser(binary, profile) {
   } catch (e) {
     await close();
     throw e;
+  }
+}
+
+const views = [
+  "overview",
+  "settings",
+  "dot",
+  "groups",
+  "runtime",
+  "diagnostics",
+  "commands",
+];
+async function openView(b, view, label = "") {
+  const result = await b.js(`(async () => {
+    const toggle = document.querySelector("#navToggle");
+    const narrow = innerWidth <= 820;
+    if (!!toggle?.getClientRects().length !== narrow) return "unexpected menu toggle";
+    if (narrow) {
+      toggle.click();
+      if (toggle.getAttribute("aria-expanded") !== "true") return "menu did not open";
+    }
+    const button = document.querySelector('[data-view="${view}"]');
+    if (!button?.getClientRects().length || button.disabled) return "navigation unavailable";
+    button.click();
+    await new Promise(requestAnimationFrame);
+    if (toggle?.getAttribute("aria-expanded") === "true") return "menu left open";
+    const panels = [...document.querySelectorAll("[data-panel]")].filter(n => n.getClientRects().length);
+    if (panels.length !== 1 || panels[0].dataset.panel !== "${view}" ||
+        button.getAttribute("aria-current") !== "page") return "wrong active panel";
+    const rect = panels[0].getBoundingClientRect();
+    const width = document.documentElement.scrollWidth;
+    if (width > document.documentElement.clientWidth || rect.left < -1 || rect.right > document.documentElement.clientWidth + 1)
+      return "horizontal overflow (" + width + "px document)";
+    return "ok";
+  })()`);
+  assert.equal(result, "ok", [view, label, result].join(" "));
+}
+
+async function checkCommands(b) {
+  // Intercept clipboard writes inside this isolated document, never on the host.
+  const result = await b.js(`(async () => {
+    const page = document.querySelector('[data-panel="commands"]');
+    const field = page.querySelector("#commandSearch");
+    const buttons = () => [...page.querySelectorAll("#commandList [data-copy-command]")]
+      .filter(n => n.closest("[data-command-row]") && n.getClientRects().length && !n.disabled);
+    const filter = async value => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      return buttons().map(n => n.dataset.copyCommand);
+    };
+    const writes = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true, value: { writeText: async value => writes.push(value) }
+    });
+    try {
+      const all = await filter("");
+      const matches = await filter("/engine dot");
+      buttons().find(n => n.dataset.copyCommand === "/engine dot")?.click();
+      await new Promise(requestAnimationFrame);
+      const copied = !!page.querySelector('.copied[data-copy-command="/engine dot"]');
+      const empty = await filter("/no-such-fixture-command");
+      const noMatches = page.querySelector("#noMatches").getClientRects().length > 0;
+      const restored = await filter("");
+      return { all, matches, empty, noMatches, restored, writes, copied };
+    } finally {
+      delete navigator.clipboard;
+      feedback("");
+    }
+  })()`);
+  for (const name of ["/new", "/status", "/engine dot"])
+    assert.ok(result.all.includes(name), "Missing copy button for " + name);
+  assert.ok(result.matches.includes("/engine dot"));
+  assert.ok(!result.matches.includes("/new"));
+  assert.deepEqual(result.empty, []);
+  assert.ok(result.noMatches);
+  assert.ok(result.copied, "Missing copy confirmation");
+  assert.deepEqual(result.restored, result.all);
+  assert.deepEqual(result.writes, ["/engine dot"]);
+}
+
+async function checkGroupDirectory(b, label) {
+  const result = await b.js(`(async () => {
+    const id = state.snap.recentGroups[0].id;
+    const copy = document.querySelector("[data-copy-group]");
+    const edit = document.querySelector("#candidates .quiet");
+    const aliases = () => [...document.querySelectorAll("[data-group=alias]")];
+    const writes = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true, value: { writeText: async value => writes.push(value) }
+    });
+    try {
+      if (document.querySelector("[data-group=notify]")) return "obsolete grant";
+      if (!copy?.textContent.includes(id)) return "hidden group OpenID";
+      copy.click();
+      await Promise.resolve();
+      if (writes.length !== 1 || writes[0] !== id) return "wrong clipboard value";
+      edit.click();
+      if (aliases().length !== 1 || document.activeElement !== aliases()[0] || state.dirty)
+        return "failed to focus existing alias";
+      document.querySelector(".group [data-remove]").click();
+      edit.click();
+      edit.click();
+      if (aliases().length !== 1 || aliases()[0].value || !aliases()[0].checkValidity())
+        return "duplicate group or invalid blank alias";
+      if (document.querySelector("[data-group=id]").value !== id) return "wrong group";
+      document.querySelector(".group [data-remove]").click();
+      return aliases().length ? "could not remove blank alias" : "ok";
+    } finally {
+      delete navigator.clipboard;
+      setFields(state.snap);
+    }
+  })()`);
+  assert.equal(result, "ok", label + " · " + result);
+}
+
+async function checkDraft(b, label) {
+  await openView(b, "settings", label);
+  const select = async (chat) => {
+    const visible = await b.js(`(() => {
+      document.querySelector('[data-switch="${chat}"]').click();
+      return [...document.querySelectorAll("[data-chat]")].filter(n => n.getClientRects().length)
+        .map(n => n.dataset.chat);
+    })()`);
+    assert.deepEqual(visible, [chat]);
+  };
+  const edit = (value) =>
+    b.js(`(() => {
+      const prompt = document.querySelector('[name="qq-prompt"]');
+      prompt.value = ${JSON.stringify(value)};
+      prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+  await select("qq");
+  await edit("QQ 私聊草稿");
+  const barVisible = () =>
+    b.js(`(() => {
+      const save = document.querySelector("#saveBar #save");
+      const rect = save.getBoundingClientRect();
+      return !save.disabled && rect.height > 0 && rect.top >= 0 &&
+        rect.bottom <= innerHeight + 1 && rect.left >= 0 && rect.right <= innerWidth + 1;
+    })()`);
+  assert.ok(await barVisible(), "Save action outside the viewport at " + label);
+  await b.js("window.scrollTo(0, document.documentElement.scrollHeight);true");
+  assert.ok(await barVisible(), "Save action lost after scrolling at " + label);
+  await select("weixin");
+  assert.equal(
+    await b.js(`document.querySelector('[name="weixin-prompt"]').value`),
+    "",
+  );
+  await openView(b, "runtime", label);
+  assert.ok(await barVisible(), "Save action lost on runtime at " + label);
+  await openView(b, "settings", label);
+  await select("qq");
+  assert.equal(
+    await b.js(`document.querySelector('[name="qq-prompt"]').value`),
+    "QQ 私聊草稿",
+  );
+  await edit("");
+  assert.ok(await b.js("document.querySelector('#saveBar').hidden"));
+}
+
+async function checkShortcuts(b, label) {
+  for (const name of ["filesEnabled", "workspace"]) {
+    await openView(b, "overview", label);
+    assert.equal(
+      await b.js(`document.querySelector('[data-target="${name}"]').click();
+      document.activeElement.id`),
+      name,
+    );
+  }
+  await openView(b, "overview", label);
+  assert.ok(
+    await b.js(`document.querySelector('[data-profile="weixin"]').click();
+    document.querySelector('[data-chat="weixin"] [data-remote]').getClientRects().length > 0 &&
+    !document.querySelector('[data-chat="weixin"] [data-load]').getClientRects().length`),
+  );
+  await openView(b, "overview", label);
+  // Avoid calling the machine's Codex or enumerating the user's real models.
+  assert.equal(
+    await b.js(`(() => {
+    document.querySelector('[data-profile="qq"]').click();
+    const root = document.querySelector('[data-chat="qq"]');
+    const input = root.querySelector('[data-field=model]');
+    const select = root.querySelector('[data-pick-model]');
+    const toggle = root.querySelector('[data-load]');
+    const effort = root.querySelector('[data-field=effort]');
+    const initial=input.value;
+    catalog=[{id:"example",displayName:"Sample",efforts:["medium","high"]}];
+    try {
+      if (!root.getClientRects().length || !select.hidden) return "wrong profile";
+      toggle.click();
+      if (select.hidden || !input.hidden) return "missing picker";
+      select.value="example";
+      select.dispatchEvent(new Event('input',{bubbles:true}));
+      if (input.value!=="example" || effort.options.length!==3 || !state.dirty)
+        return "model did not propagate";
+      toggle.click();
+      if (input.hidden || input.value!=="example") return "lost selection";
+      input.value=initial;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      return state.dirty ? "draft not reset" : "ok";
+    } finally {
+      clearCatalog();
+      setFields(state.snap);
+    }
+  })()`),
+    "ok",
+    label,
+  );
+}
+
+async function checkLayouts(b) {
+  // Freeze polling for the visual fixtures. Replace paths in the snapshot
+  // itself so overview, workspace and diagnostics all omit the host profile.
+  await b.js(`
+    clearTimeout(state.timer);
+    ++state.seq;
+    const layoutOriginal = state.snap;
+    const showFixture = connected => {
+      const s = state.snap = structuredClone(layoutOriginal);
+      s.config.workspace = s.defaultWorkspace = "~/.codex/im";
+      if (connected) {
+        for (const ch of ["qq", "weixin"])
+          Object.assign(s.channels[ch], { bound: true, state: "running" });
+        s.config.weixin.engine = "dot";
+        const id = "A870B3CE20FF1122A3F0D99F508C7AC4";
+        s.config.qq.groups = [{ id, alias: "项目组" }];
+        s.recentGroups = [{ id, member: "example-member", at: new Date(2026, 0, 1, 14, 35).getTime() }];
+        s.dot = {
+          configured: true, grants: ["qq", "weixin"], push: "both",
+          status: "subscribed", tunnelId: "tunnel_example0123456789"
+        };
+      }
+      setFields(s);
+      resetDot();
+      render();
+    };
+    showFixture(false); true`);
+  try {
+    for (const key of ["moon", "sun", "system"]) {
+      assert.equal(
+        await b.js(`document.querySelector('[data-theme-choice="${key}"]').click();
+         document.documentElement.dataset.theme`),
+        key,
+      );
+    }
+    for (const width of [820, 821]) {
+      await b.resize(width, 820);
+      await openView(b, "overview", String(width));
+    }
+    for (const [width, height, theme, language, suffix] of [
+      [1300, 850, "light", "zh-CN", ""],
+      [375, 790, "light", "zh-CN", "-compact"],
+      [360, 780, "dark", "zh-CN"],
+      [1300, 850, "dark", "en"],
+      [340, 760, "dark", "en"],
+      [360, 780, "light", "en"],
+    ]) {
+      const label = [width, theme, language].join(" ");
+      await b.resize(width, height);
+      await b.color(theme);
+      if ((await b.js("document.documentElement.lang")) !== language)
+        await b.js("document.querySelector('#lang').click();true");
+      assert.equal(await b.js("document.documentElement.lang"), language);
+      for (const view of views) {
+        await openView(b, view, label);
+        if (view === "dot")
+          assert.ok(
+            await b.js(`document.querySelector("#dotEmpty [data-go=overview]").getClientRects().length > 0 &&
+              !document.querySelector("#dotSummary").getClientRects().length`),
+            "Expected Dot pairing instructions at " + label,
+          );
+        if (captures && suffix !== undefined) await b.capture(view + suffix);
+      }
+      if (width === 1300 || width === 360) {
+        await checkCommands(b);
+        await checkDraft(b, label);
+        await b.js("showFixture(true);true");
+        await openView(b, "overview", label);
+        assert.equal(
+          await b.js(
+            "document.querySelectorAll('[data-channel] [data-main][data-action=stop]').length",
+          ),
+          2,
+        );
+        const connected = captures && language === "zh-CN";
+        const mode = width === 360 ? "-360-dark" : "";
+        if (connected) await b.capture("overview-connected" + mode);
+        await openView(b, "groups", label);
+        if (connected) await b.capture("groups-connected" + mode);
+        await checkGroupDirectory(b, label);
+        await openView(b, "dot", label);
+        assert.ok(
+          await b.js(`!document.querySelector("#dotEmpty").getClientRects().length &&
+            document.querySelector("#dotSummary").getClientRects().length > 0 &&
+            document.querySelector("#dotChip").dataset.mode === "good" &&
+            !document.querySelector("#copyDot").disabled`),
+          "Expected a subscribed Dot summary at " + label,
+        );
+        const [accounts, push, schedule] = await b.js(
+          `["#dotAccounts", "#dotPushStatus", "#dotSchedule"].map(id => document.querySelector(id).innerText.trim())`,
+        );
+        assert.match(accounts, /QQ/);
+        assert.match(accounts, /微信|WeChat/);
+        assert.ok(push && schedule, "Missing Dot delivery policy at " + label);
+        if (connected) await b.capture("dot-subscribed" + mode);
+        await checkShortcuts(b, label);
+        await openView(b, "dot", label);
+        await b.js(`showFixture(false);
+          Object.assign(state.snap.channels.qq,{bound:true,state:"stopped"});
+          resetDot();render(); true`);
+        assert.ok(
+          await b.js(`document.querySelector("#dotSetup").open &&
+          !document.querySelector("#dotSetup").hidden && document.querySelector("#dotSubscribe").hidden &&
+          !document.querySelector("#dotForm [name=qq]").disabled`),
+        );
+        if (connected) await b.capture("dot-setup" + mode);
+        await b.js("showFixture(false);true");
+      }
+    }
+  } finally {
+    await b.color("light");
+    await b.resize(1300, 850);
+    await b.js(`state.snap = layoutOriginal;
+      if (document.documentElement.lang !== "zh-CN") document.querySelector("#lang").click();
+      setFields(state.snap); resetDot(); render(); schedule(); true`);
   }
 }
 
@@ -329,34 +654,7 @@ try {
       await b.js("document.querySelectorAll('[data-channel]').length"),
       2,
     );
-    for (const [width, height] of [
-      [1300, 850],
-      [375, 790],
-    ]) {
-      await b.resize(width, height);
-      for (const view of [
-        "overview",
-        "settings",
-        "dot",
-        "groups",
-        "runtime",
-        "diagnostics",
-      ]) {
-        await b.js(
-          `document.querySelector('[data-view="${view}"]').click();true`,
-        );
-        assert.equal(
-          await b.js("document.documentElement.scrollWidth<=innerWidth"),
-          true,
-          view + " overflow",
-        );
-        if (
-          captures &&
-          ["overview", "settings", "groups", "dot"].includes(view)
-        )
-          await b.capture(view + (width < 400 ? "-compact" : ""));
-      }
-    }
+    await checkLayouts(b);
     // Dot uses a separate credential flow. Unpaired channels are never eligible.
     await b.js(`document.querySelector('[data-view=dot]').click();true`);
     assert.equal(
@@ -476,25 +774,7 @@ try {
     );
     await b.js(`document.querySelector('[data-switch=weixin]').click();
       document.querySelector('#lang').click();true`);
-    await b.resize(340, 760);
-    await b.color("dark");
-    for (const view of [
-      "overview",
-      "settings",
-      "dot",
-      "groups",
-      "runtime",
-      "diagnostics",
-    ]) {
-      await b.js(
-        `document.querySelector('[data-view="${view}"]').click();true`,
-      );
-      assert.equal(
-        await b.js("document.documentElement.scrollWidth<=innerWidth"),
-        true,
-        view + " overflow in English",
-      );
-    }
+    await openView(b, "dot");
     assert.match(
       await b.js("document.querySelector('#pushHelp').textContent"),
       /QQ.*24 hours.*\/status/,
@@ -510,24 +790,17 @@ try {
       await b.js("document.querySelector('[name=workspace]').value"),
       path.join(root, ".codex", "im"),
     );
-    await b.js(`document.querySelector('[data-view="groups"]').click();document.querySelector('#addGroup').click();
-document.querySelector('[data-group=id]').value='group-test';
-document.querySelector('[data-group=members]').value='member-a\\nmember-b';
-document.querySelector('[data-group=notify]').click();document.querySelector('#save').click();true;`);
+    await openView(b, "groups");
+    await b.js(`document.querySelector('#addGroup').click();
+      document.querySelector('[data-group=id]').value='group-test';
+      document.querySelector('[data-group=alias]').value='fixture';
+      document.querySelector('[data-group=alias]').dispatchEvent(new Event('input',{bubbles:true}));
+      document.querySelector('#save').click();true;`);
     assert.equal(
-      await b.js(
-        "document.querySelector('[data-group=alias]').validity.valueMissing",
-      ),
-      true,
+      await b.js("document.querySelector('#askDialog').open"),
+      false,
+      "Saving an alias should not require a permission grant",
     );
-    await b.js(`document.querySelector('[data-group=alias]').value='fixture';
-document.querySelector('#save').click();true;`);
-    await until(() => b.js("document.querySelector('#askDialog').open"));
-    assert.match(
-      await b.js("document.querySelector('#askBody').textContent"),
-      /fixture/,
-    );
-    await b.js("document.querySelector('#askYes').click();true");
     await until(() =>
       b.js(
         "document.querySelector('#save').disabled && !document.querySelector('#addGroup').disabled",
@@ -535,14 +808,7 @@ document.querySelector('#save').click();true;`);
     );
     assert.deepEqual(
       (await api(origin, "state", {}, cookie)).data.config.qq.groups,
-      [
-        {
-          id: "group-test",
-          members: ["member-a", "member-b"],
-          alias: "fixture",
-          notify: true,
-        },
-      ],
+      [{ id: "group-test", alias: "fixture" }],
     );
     await b.js(`document.querySelector('[data-view="settings"]').click();
 const permission=document.querySelector('[name="weixin-permission"]');

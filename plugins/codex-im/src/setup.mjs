@@ -157,6 +157,39 @@ function terminalUI(signal) {
   return { print, ask, qr };
 }
 
+// Stage private state without reading it. Restore it if the corresponding config
+// update fails; a newly bound owner never inherits old cursors, replies or threads.
+export async function changeBinding(args, remove, commit = persistSetup) {
+  const staged = [];
+  let saved = false;
+  try {
+    for (const suffix of remove
+      ? [".auth.json", ".state.json"]
+      : [".state.json"]) {
+      const src = file(args.channel + suffix),
+        bak = src + "." + randomUUID() + ".tmp";
+      try {
+        await rename(src, bak);
+        staged.push([src, bak]);
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+      }
+    }
+    await commit(args);
+    saved = true;
+  } finally {
+    for (const [dst, bak] of staged.reverse()) {
+      if (saved) await unlink(bak);
+      else await rename(bak, dst);
+    }
+  }
+}
+
+// The CLI and desktop share the same state reset and rollback on re-pairing.
+export function persistPairing(args) {
+  return args.auth ? changeBinding(args, false) : persistSetup(args);
+}
+
 // Commit the encrypted/account-local credential and config together as far as the
 // filesystem permits. The wizard never parses or decrypts an existing credential.
 // The short write lock prevents two simultaneous wizard commits from losing edits.
@@ -235,7 +268,7 @@ const defaultOps = {
       throw error;
     }
   },
-  persist: persistSetup,
+  persist: persistPairing,
   paired: async (name, c) =>
     name === "qq"
       ? !!c.qq?.owner
@@ -425,7 +458,7 @@ export async function runSetup({
       codexPath,
       fileRoot,
       filesEnabled,
-      fileMaxMiB: prior.fileMaxMiB ?? 20,
+      fileMaxMiB: prior.fileMaxMiB ?? defaults.fileMaxMiB,
       [chan]: { ...old, permission, prompt },
     };
     if (old.permission !== permission || old.prompt !== prompt)

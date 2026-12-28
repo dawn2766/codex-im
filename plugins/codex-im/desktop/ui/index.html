@@ -13,11 +13,10 @@
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
-        <symbol id="i-pencil" viewBox="0 0 24 24">
-          <path d="m15 5 4 4M4 20l1-5L17 3a2 2 0 0 1 3 3L8 19Z" />
-        </symbol>
         <symbol id="i-dot" viewBox="0 0 24 24">
-          <path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.1A8.5 8.5 0 1 1 20.5 12Z" />
+          <path
+            d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.1A8.5 8.5 0 1 1 20.5 12Z"
+          />
           <circle cx="12" cy="12" r="2.4" fill="currentColor" />
         </symbol>
         <symbol id="i-radio" viewBox="0 0 24 24">
@@ -101,54 +100,146 @@
             d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m0-15a3 3 0 0 1 0 6m2 2a5 5 0 0 1 4 5v2"
           />
         </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M3 6h18M3 12h18M3 18h18" />
+        </symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24">
+          <path d="M4 6l6 6-6 6m9-1h7" />
+        </symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24">
+          <path d="M9 9h11v12H9zM5 15H3V3h12v2" />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24">
+          <path d="M17 17l4 4M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" />
+        </symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24">
+          <path
+            d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+          />
+        </symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24">
+          <path d="M20.9 13.1A9.2 9.2 0 0 1 10.8 3 9.2 9.2 0 1 0 20.9 13.1Z" />
+        </symbol>
+        <symbol id="i-system" viewBox="0 0 24 24">
+          <path d="M3 4h18v13H3zM12 17v3m-4 0h8" />
+        </symbol>
+        <symbol id="i-right" viewBox="0 0 24 24">
+          <path d="M9 5l7 7-7 7" />
+        </symbol>
+        <symbol id="i-dots" viewBox="0 0 24 24">
+          <path d="M4 12h.1m7.9 0h.1m7.9 0h.1" stroke-width="4" />
+        </symbol>
+        <symbol id="i-key" viewBox="0 0 24 24">
+          <path d="M14 15a6 6 0 1 0-5-5l-6 6v5h5v-3h3l3-3" />
+        </symbol>
       </defs>
     </svg>
     <a class="skip" href="#content" data-i="skip">跳到主要内容</a>
 
-    <header>
-      <div class="top wrap">
+    <div class="mobile-top">
+      <button
+        type="button"
+        id="navToggle"
+        aria-expanded="false"
+        aria-controls="navigation"
+        aria-label="菜单 / Menu"
+      >
+        <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+      </button>
+      <span id="mobileTitle">Codex IM</span
+      ><span class="mobile-status" aria-hidden="true"></span>
+    </div>
+    <div id="navShade" hidden></div>
+    <header id="navigation">
+      <div class="brand">
         <div class="identity">
-          <img src="/codex-im.svg" width="35" height="35" alt="" />
-          <b>Codex IM</b><small id="version">…</small>
+          <img src="/codex-im.svg" width="34" height="34" alt="" /><b
+            >Codex IM</b
+          >
         </div>
-        <button type="button" id="connection" data-go="diagnostics">
-          <i></i><span data-i="connecting">正在连接…</span>
-        </button>
-        <button id="lang" type="button">
-          <svg class="icon" aria-hidden="true"><use href="#i-globe"></use></svg
-          ><span>English</span>
+        <button type="button" id="closeNav" aria-label="关闭菜单 / Close menu">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
       </div>
-      <nav class="views wrap" aria-label="插件设置 / Plugin settings">
+      <nav class="views" aria-label="插件设置 / Plugin settings">
+        <span data-i="chatSection">消息与对话</span>
         <button type="button" data-view="overview" aria-current="page">
           <svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg
-          ><span data-i="overview">连接</span>
+          ><span data-i="overview">消息连接</span>
         </button>
         <button type="button" data-view="settings">
           <svg class="icon" aria-hidden="true">
             <use href="#i-sliders"></use></svg
-          ><span data-i="settings">私聊</span>
-        </button>
-        <button type="button" data-view="dot">
-          <svg class="icon" aria-hidden="true"><use href="#i-dot"></use></svg
-          ><span>Dot</span>
+          ><span data-i="settings">私聊设置</span>
         </button>
         <button type="button" data-view="groups">
           <svg class="icon" aria-hidden="true"><use href="#i-groups"></use></svg
-          ><span data-i="groupNav">群聊</span>
+          ><span data-i="groupNav">QQ 群聊</span>
         </button>
+        <button type="button" data-view="dot">
+          <svg class="icon" aria-hidden="true"><use href="#i-dot"></use></svg
+          ><span data-i="dotTitle">Dot 主会话</span>
+        </button>
+        <span data-i="systemSection">本机</span>
         <button type="button" data-view="runtime">
           <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg
-          ><span data-i="workspace">工作区</span>
+          ><span data-i="runtime">工作区与文件</span>
         </button>
         <button type="button" data-view="diagnostics">
           <svg class="icon" aria-hidden="true"><use href="#i-pulse"></use></svg
-          ><span data-i="diagnostics">后台</span>
+          ><span data-i="health">后台与诊断</span>
+        </button>
+        <span data-i="reference">使用帮助</span>
+        <button type="button" data-view="commands">
+          <svg class="icon" aria-hidden="true">
+            <use href="#i-terminal"></use></svg
+          ><span data-i="commands">指令速查</span>
         </button>
       </nav>
+      <div class="navFoot">
+        <button type="button" id="connection" data-go="diagnostics">
+          <i></i><span data-i="connecting">正在连接…</span
+          ><small id="version">…</small>
+        </button>
+        <div class="tools">
+          <button id="lang" type="button">
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-globe"></use></svg
+            ><span>English</span>
+          </button>
+          <div class="themes" role="group" aria-label="外观 / Theme">
+            <button
+              type="button"
+              data-theme-choice="system"
+              aria-label="跟随系统 / System"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-system"></use>
+              </svg></button
+            ><button
+              type="button"
+              data-theme-choice="sun"
+              aria-label="浅色 / Light"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-sun"></use>
+              </svg></button
+            ><button
+              type="button"
+              data-theme-choice="moon"
+              aria-label="深色 / Dark"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-moon"></use>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
     </header>
     <main class="wrap" id="content" tabindex="-1">
       <h1 class="sr-only" data-i="title">插件设置</h1>
+      <span id="copyStatus" class="sr-only" role="status"></span>
       <div id="feedback" role="status" aria-live="polite" hidden>
         <span></span>
         <button type="button" id="dismiss" aria-label="关闭 / Close">
@@ -156,37 +247,136 @@
         </button>
       </div>
       <section data-panel="overview">
-        <div class="section-title">
-          <h2 data-i="yourChannels">消息连接</h2>
+        <div class="hero">
+          <div>
+            <h2 data-i="yourChannels">消息连接</h2>
+            <p class="intro" id="subtitle" data-i="subtitle">
+              绑定微信或 QQ，启动接收后即可私聊 Codex。
+            </p>
+          </div>
+          <svg
+            class="signal-art"
+            aria-hidden="true"
+            width="355"
+            height="140"
+            viewBox="0 0 355 140"
+          >
+            <defs>
+              <linearGradient id="fade">
+                <stop stop-color="#fff" stop-opacity="0" />
+                <stop offset=".4" stop-color="#fff" />
+                <stop offset=".93" stop-color="#fff" />
+                <stop offset="1" stop-color="#fff" stop-opacity="0" />
+              </linearGradient>
+              <mask id="art-mask">
+                <rect width="355" height="140" fill="url(#fade)" />
+              </mask>
+              <linearGradient id="bubble" x1="0" y1="0" x2="1" y2="1">
+                <stop stop-color="#4ce2bc" />
+                <stop offset="1" stop-color="#008678" />
+              </linearGradient>
+              <linearGradient id="paper" x2=".3" y2="1">
+                <stop stop-color="#fff" />
+                <stop offset="1" stop-color="#dffbf3" />
+              </linearGradient>
+              <pattern
+                id="dots"
+                width="12"
+                height="12"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="3" cy="3" r="1" fill="currentColor" opacity=".28" />
+              </pattern>
+            </defs>
+            <g mask="url(#art-mask)">
+              <path fill="url(#dots)" d="M72 14h232v100H72z" />
+              <g fill="none" stroke="currentColor" opacity=".43">
+                <path
+                  d="M4 99C95 127 103 24 180 51S254 133 352 65"
+                  stroke-dasharray="4 5"
+                />
+                <ellipse
+                  cx="202"
+                  cy="75"
+                  rx="142"
+                  ry="38"
+                  transform="rotate(-11 202 75)"
+                  stroke-width=".85"
+                />
+                <circle cx="92" cy="67" r="4" fill="currentColor" />
+                <circle cx="308" cy="83" r="3" fill="currentColor" />
+              </g>
+              <path
+                d="M262 12l2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM122 89l1.7 5.2L129 96l-5.3 1.8L122 103l-1.7-5.2L115 96l5.3-1.8Z"
+                fill="currentColor"
+              />
+              <g transform="translate(133 38) rotate(-10)" class="float-art">
+                <path
+                  d="M19 0H60Q79 0 79 19V37Q79 56 60 56H35L14 69V55Q0 52 0 37V19Q0 0 19 0"
+                  fill="url(#paper)"
+                  stroke="#98dbcc"
+                />
+                <path
+                  d="M18 20h41M18 31h24"
+                  stroke="#4ab29d"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                />
+              </g>
+              <g transform="translate(199 44) rotate(10)" class="float-art">
+                <path
+                  d="M21 0H63Q84 0 84 21V39Q84 58 68 60V73L46 60H21Q0 60 0 39V21Q0 0 21 0"
+                  fill="url(#bubble)"
+                  stroke="#36b5a0"
+                />
+                <path
+                  d="M24 30h.1m17.9 0h.1m17.9 0h.1"
+                  fill="none"
+                  stroke="white"
+                  stroke-width="9"
+                  stroke-linecap="round"
+                />
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div class="line subhead">
+          <h3 data-i="accounts">聊天账号</h3>
           <span id="tally">— / 2</span>
         </div>
-        <p class="intro" id="subtitle" data-i="subtitle">
-          用本人账号扫码绑定，启动接收后，私聊发送 /status 检查连接。
-        </p>
-        <div class="surface channels">
-          <article data-channel="weixin">
-            <span class="ch-icon"
-              ><svg class="icon" aria-hidden="true">
-                <use href="#i-weixin"></use></svg
-            ></span>
-            <div class="ch-body">
-              <div class="ch-head">
-                <h3 data-i="weixin">微信</h3>
-                <span class="chip" data-chip><i></i><span>…</span></span>
-              </div>
-              <p class="hint" data-detail>…</p>
-              <button
-                type="button"
-                class="profile-link"
-                data-go="settings"
-                data-profile="weixin"
-              >
-                <span data-roleline></span
+        <div class="channels">
+          <article class="surface channel" data-channel="weixin">
+            <div class="ch-head">
+              <span class="ch-icon"
                 ><svg class="icon" aria-hidden="true">
-                  <use href="#i-pencil"></use>
-                </svg>
-              </button>
+                  <use href="#i-weixin"></use></svg
+              ></span>
+              <h3 data-i="weixin">微信</h3>
+              <span class="chip" data-chip><i></i><span>…</span></span>
+              <details class="more" hidden>
+                <summary>
+                  <span class="sr-only" data-i="manage">管理</span
+                  ><svg class="icon" aria-hidden="true">
+                    <use href="#i-dots"></use>
+                  </svg>
+                </summary>
+                <div>
+                  <button type="button" data-pairagain data-i="rebind">
+                    重新绑定
+                  </button>
+
+                  <button
+                    type="button"
+                    class="danger-text"
+                    data-unbind
+                    data-i="unbind"
+                  >
+                    解除绑定
+                  </button>
+                </div>
+              </details>
             </div>
+            <p class="hint" data-detail>…</p>
             <div class="ch-actions">
               <button type="button" class="primary" data-main disabled>
                 <svg class="icon" aria-hidden="true">
@@ -194,50 +384,62 @@
                 ><span>…</span>
               </button>
 
+              <button
+                type="button"
+                class="text-action"
+                data-go="settings"
+                data-profile="weixin"
+                data-edit
+              >
+                <span data-i="settings">私聊设置</span
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-right"></use>
+                </svg>
+              </button>
+            </div>
+          </article>
+          <article class="surface channel" data-channel="qq">
+            <div class="ch-head">
+              <span class="ch-icon"
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-qq"></use></svg
+              ></span>
+              <h3 data-i="qq">QQ</h3>
+              <span class="chip" data-chip><i></i><span>…</span></span>
               <details class="more" hidden>
                 <summary>
-                  <span data-i="manage">管理</span
+                  <span class="sr-only" data-i="manage">管理</span
                   ><svg class="icon" aria-hidden="true">
-                    <use href="#i-chevron"></use>
+                    <use href="#i-dots"></use>
                   </svg>
                 </summary>
                 <div>
-                  <button type="button" data-pairagain>
-                    <span data-i="rebind">重新绑定</span>
+                  <button type="button" data-pairagain data-i="rebind">
+                    重新绑定
                   </button>
-
-                  <button type="button" class="danger-text" data-unbind>
-                    <span data-i="unbind">解除绑定</span>
+                  <button type="button" data-manual data-i="manualTitle">
+                    绑定已有 QQ 机器人
+                  </button>
+                  <button
+                    type="button"
+                    class="danger-text"
+                    data-unbind
+                    data-i="unbind"
+                  >
+                    解除绑定
                   </button>
                 </div>
               </details>
             </div>
-          </article>
-          <article data-channel="qq">
-            <span class="ch-icon"
-              ><svg class="icon" aria-hidden="true">
-                <use href="#i-qq"></use></svg
-            ></span>
-            <div class="ch-body">
-              <div class="ch-head">
-                <h3 data-i="qq">QQ</h3>
-                <span class="chip" data-chip><i></i><span>…</span></span>
-              </div>
-              <p class="hint" data-detail>…</p>
+            <p class="hint" data-detail>…</p>
+            <div class="ch-actions">
               <button
                 type="button"
-                class="profile-link"
-                data-go="settings"
-                data-profile="qq"
+                class="primary"
+                id="qqMain"
+                data-main
+                disabled
               >
-                <span data-roleline></span
-                ><svg class="icon" aria-hidden="true">
-                  <use href="#i-pencil"></use>
-                </svg>
-              </button>
-            </div>
-            <div class="ch-actions">
-              <button type="button" class="primary" data-main disabled>
                 <svg class="icon" aria-hidden="true">
                   <use href="#i-qr"></use></svg
                 ><span>…</span>
@@ -251,65 +453,119 @@
               >
                 接入已有机器人
               </button>
-              <details class="more" hidden>
-                <summary>
-                  <span data-i="manage">管理</span
-                  ><svg class="icon" aria-hidden="true">
-                    <use href="#i-chevron"></use>
-                  </svg>
-                </summary>
-                <div>
-                  <button type="button" data-pairagain>
-                    <span data-i="rebind">重新绑定</span>
-                  </button>
-                  <button type="button" data-manual data-i="manualTitle">
-                    绑定已有 QQ 机器人
-                  </button>
-                  <button type="button" class="danger-text" data-unbind>
-                    <span data-i="unbind">解除绑定</span>
-                  </button>
-                </div>
-              </details>
+              <button
+                type="button"
+                class="text-action"
+                data-go="settings"
+                data-profile="qq"
+                data-edit
+              >
+                <span data-i="settings">私聊设置</span
+                ><svg class="icon" aria-hidden="true">
+                  <use href="#i-right"></use>
+                </svg>
+              </button>
             </div>
           </article>
-          <button type="button" class="workspace-strip" data-go="runtime">
-            <svg class="icon" aria-hidden="true">
-              <use href="#i-folder"></use>
+        </div>
+        <div class="line subhead"><h3 data-i="related">对话与文件</h3></div>
+        <div class="surface shortcuts">
+          <button class="jump" type="button" data-go="dot">
+            <span class="mini-icon"
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-dot"></use></svg></span
+            ><span data-i="dotTitle">Dot 主会话</span
+            ><bdi id="dotPreview">…</bdi
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-right"></use>
             </svg>
-            <span data-i="currentWork">工作区</span>
-            <bdi id="currentWork">…</bdi>
-            <svg class="icon" aria-hidden="true">
-              <use href="#i-arrow"></use>
+          </button>
+          <button
+            class="jump"
+            type="button"
+            data-go="runtime"
+            data-target="workspace"
+          >
+            <span class="mini-icon"
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-folder"></use></svg></span
+            ><span data-i="currentWork">工作区</span
+            ><bdi id="currentWork">…</bdi
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-right"></use>
+            </svg>
+          </button>
+          <button
+            class="jump"
+            type="button"
+            data-go="runtime"
+            data-target="filesEnabled"
+          >
+            <span class="mini-icon"
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-arrow"></use></svg></span
+            ><span data-i="export">文件发送</span><bdi id="filePreview">…</bdi
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-right"></use>
             </svg>
           </button>
         </div>
-        <p class="notice">
-          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg
-          ><span data-i="life"
-            >关闭此页后仍可接收消息。请保持电脑开机、联网且不休眠。</span
-          >
-        </p>
         <section class="tips">
-          <h3 data-i="quickStart">常用私聊指令</h3>
-          <dl class="commands">
-            <div>
-              <dt>/status</dt>
-              <dd data-i="checkStatus">检查连接</dd>
-            </div>
-            <div>
-              <dt>/new</dt>
-              <dd data-i="newThread">新建对话</dd>
-            </div>
-            <div>
-              <dt>/config</dt>
-              <dd data-i="checkConfig">查看配置</dd>
-            </div>
-            <div>
-              <dt>/help</dt>
-              <dd data-i="help">全部指令</dd>
-            </div>
-          </dl>
+          <div class="line subhead">
+            <h3 data-i="quickStart">常用指令</h3>
+            <button class="text-action" type="button" data-go="commands">
+              <span data-i="help">全部指令</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-right"></use>
+              </svg>
+            </button>
+          </div>
+          <div class="commands">
+            <button type="button" data-copy-command="/status">
+              <code>/status</code><span data-i="checkStatus">检查状态</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg></button
+            ><button type="button" data-copy-command="/new">
+              <code>/new</code><span data-i="newThread">新建对话</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg></button
+            ><button type="button" data-copy-command="/config">
+              <code>/config</code><span data-i="checkConfig">查看配置</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg></button
+            ><button type="button" data-copy-command="/more">
+              <code>/more</code><span data-i="readMore">继续阅读</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg>
+            </button>
+          </div>
         </section>
+      </section>
+      <section data-panel="commands" hidden>
+        <div class="section-title"><h2 data-i="commands">指令速查</h2></div>
+        <p class="intro" data-i="commandIntro">
+          点击复制，在微信或 QQ 私聊中发送。
+        </p>
+        <div class="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg
+          ><input
+            type="search"
+            id="commandSearch"
+            data-ph="findCommand"
+            placeholder="搜索指令或用途"
+            aria-label="搜索指令 / Find commands"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <div id="commandList"></div>
+        <p class="empty" id="noMatches" role="status" data-i="noMatches" hidden>
+          没有匹配的指令，试试其他关键词。
+        </p>
       </section>
       <form id="settingsForm" autocomplete="off" novalidate>
         <section data-panel="settings" hidden>
@@ -333,78 +589,87 @@
             </div>
           </div>
           <p class="intro" data-i="profileHint">
-            微信与 QQ 分别设置。保存更改后，对应通道的私聊指令偏好会重置。
+            保存会重置该账号通过指令修改的设置。
           </p>
-          <datalist id="models"></datalist>
-          <template id="profileTemplate">
-            <section class="surface profile">
-              <div class="row">
-                <div>
-                  <h3 data-i="engine">对话对象</h3>
-                  <p class="hint" data-engine-hint></p>
-                </div>
-                <div
-                  class="engine"
-                  role="group"
-                  aria-label="对话对象 / Chat with"
-                >
-                  <label
-                    ><input
-                      type="radio"
-                      data-field="engine"
-                      value="codex"
-                      checked
-                    /><span>Codex</span></label
-                  >
-                  <label
-                    ><input type="radio" data-field="engine" value="dot" /><span
-                      >Dot</span
-                    ></label
-                  >
-                </div>
-              </div>
-              <button
-                type="button"
-                class="text-action"
-                data-go="dot"
-                data-i="setDot"
-                hidden
-              >
-                先为此私聊授权 Dot
-              </button>
-              <div data-local>
+          <template id="profileTemplate"
+            ><section class="profile">
+              <div class="surface">
                 <div class="row">
                   <div>
+                    <h3 data-i="engine">默认对话</h3>
+                    <p class="hint" data-engine-hint></p>
+                    <button
+                      type="button"
+                      class="text-action"
+                      data-go="dot"
+                      data-i="setDot"
+                      hidden
+                    >
+                      连接 Dot →
+                    </button>
+                  </div>
+                  <div
+                    class="engine"
+                    role="group"
+                    aria-label="对话对象 / Chat with"
+                  >
+                    <label
+                      ><input
+                        type="radio"
+                        data-field="engine"
+                        value="codex"
+                        checked
+                      /><svg class="icon" aria-hidden="true">
+                        <use href="#i-terminal"></use></svg
+                      ><span>Codex</span></label
+                    >
+                    <label
+                      ><input
+                        type="radio"
+                        data-field="engine"
+                        value="dot"
+                      /><svg class="icon" aria-hidden="true">
+                        <use href="#i-dot"></use></svg
+                      ><span>Dot</span></label
+                    >
+                  </div>
+                </div>
+                <div data-local class="model-grid">
+                  <div>
                     <label data-for="model" data-i="model">模型</label>
+                    <div class="input-btn">
+                      <input
+                        data-field="model"
+                        maxlength="128"
+                        data-ph="modelPh"
+                        placeholder="使用 Codex 默认模型"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                      <select
+                        data-pick-model
+                        hidden
+                        aria-label="可用模型 / Available models"
+                      ></select>
+                      <button type="button" data-load data-i="loadModels">
+                        选择模型
+                      </button>
+                    </div>
                     <p
                       class="hint"
                       data-model-status
                       role="status"
                       data-i="modelHelp"
                     >
-                      使用默认模型，或选择、输入模型 ID。
+                      也可直接输入模型 ID。
                     </p>
                   </div>
-                  <div class="input-btn">
-                    <input
-                      data-field="model"
-                      list="models"
-                      maxlength="128"
-                      data-ph="modelPh"
-                      placeholder="沿用 Codex 默认模型"
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
-                    <button type="button" data-load data-i="loadModels">
-                      读取列表
-                    </button>
+                  <div>
+                    <label data-for="effort" data-i="effort">推理强度</label
+                    ><select data-field="effort"></select>
                   </div>
                 </div>
-                <div class="row">
-                  <label data-for="effort" data-i="effort">推理强度</label
-                  ><select data-field="effort"></select>
-                </div>
-                <div class="row">
+                <div data-local class="row permission">
                   <div>
                     <label data-for="permission" data-i="permissions"
                       >权限上限</label
@@ -422,128 +687,122 @@
                   </select>
                 </div>
               </div>
-              <div class="prompt" data-local>
+              <div class="surface prompt" data-local>
                 <div class="line">
                   <label data-for="prompt" data-i="prompt">身份提示词</label
                   ><small data-counter></small>
                 </div>
                 <p class="hint" data-i="promptHelp">
-                  仅用于该通道的私聊，内容会发送给模型。请勿填写密钥或敏感信息。
+                  仅用于此私聊。内容会发给模型，请勿填写密钥。
                 </p>
                 <textarea
                   data-field="prompt"
-                  rows="3"
+                  rows="4"
                   data-ph="promptPh"
                   placeholder="例如，先用中文概括结论，再列出验证步骤。"
                   maxlength="4000"
                   dir="auto"
                 ></textarea>
               </div>
-            </section>
-          </template>
+              <div class="surface dot-profile" data-remote hidden>
+                <div class="line">
+                  <h3 data-i="dotTitle">Dot 主会话</h3>
+                  <button type="button" class="text-action" data-go="dot">
+                    <span data-i="showDot">管理连接</span
+                    ><svg class="icon" aria-hidden="true">
+                      <use href="#i-right"></use>
+                    </svg>
+                  </button>
+                </div>
+                <p class="hint" data-i="dotProfile">
+                  本机设置仍会保留。私聊发送 /engine codex 即可切回。
+                </p>
+              </div>
+            </section></template
+          >
         </section>
         <section data-panel="groups" hidden>
-          <div class="section-title">
-            <h2 data-i="groups">QQ 群聊</h2>
-            <button type="button" class="quiet" id="addGroup" data-i="addGroup">
-              手动添加群
-            </button>
-          </div>
+          <div class="section-title"><h2 data-i="groups">QQ 群聊</h2></div>
           <p class="intro" data-i="groupIntro">
-            仅已授权的成员可在群里 @ 机器人。群聊使用隔离的
-            Codex，无法访问私聊、身份提示词、Dot 或本机文件。
+            启动 QQ 接收，邀请机器人进群，@ 它即可提问。
           </p>
           <div class="surface">
             <div class="line">
-              <h3 data-i="linkGroup">邀请群成员</h3>
+              <label class="checkline"
+                ><input name="groupReplies" type="checkbox" /><span
+                  data-i="groupReplies"
+                  >回复群里的 @ 消息</span
+                ></label
+              >
               <button
                 type="button"
                 class="text-action"
                 data-go="overview"
                 id="goQQ"
+                data-target="qqMain"
               ></button>
             </div>
-            <ol>
-              <li data-i="groupStep1">
-                开启 QQ 接收，将支持群聊的机器人邀请入群。
-              </li>
-              <li data-i="groupStep2">
-                让成员在群里发送「@机器人 /id 8810」，把 8810 换成你们约定的 4
-                到 8 位数字。
-              </li>
-              <li data-i="groupStep3">
-                核对下方请求中的数字与成员，添加后保存。群内所有人都能看到回复。
-              </li>
-            </ol>
+            <p class="hint" data-i="replyHint">
+              所有群成员均可提问，回复全群可见。群聊仅支持文字，无法访问私聊、Dot
+              或本机文件。
+            </p>
             <section class="requests">
-              <h3 data-i="requests">近 30 分钟的授权请求</h3>
+              <div class="line">
+                <h3 data-i="requests">最近互动</h3>
+                <small data-i="recentHint">近 24 小时</small>
+              </div>
               <div id="candidates"></div>
             </section>
           </div>
+          <div class="line subhead">
+            <h3 data-i="groupDirectory">群通讯录</h3>
+            <button type="button" class="quiet" id="addGroup" data-i="addGroup">
+              按 OpenID 添加
+            </button>
+          </div>
+          <p class="hint" data-i="addressHint">
+            请本机 Codex 给群发消息时，指定一个群 OpenID
+            或已保存的别名即可。群主需在 QQ 里允许机器人主动发言。
+          </p>
           <div id="groupList"></div>
           <template id="groupTemplate">
-            <fieldset class="surface group">
-              <legend data-i="allowedGroup">授权群</legend>
-              <div class="formgrid">
-                <label
-                  ><span data-i="groupId">群 OpenID</span
-                  ><input
-                    data-group="id"
-                    required
-                    maxlength="64"
-                    pattern="[a-zA-Z0-9_\-]{1,64}"
-                    spellcheck="false"
-                /></label>
-                <label
-                  ><span data-i="alias">群别名</span
-                  ><input
-                    data-group="alias"
-                    maxlength="32"
-                    spellcheck="false"
-                    data-ph="aliasPh"
-                    placeholder="启用主动推送时必填"
-                /></label>
-                <label class="wide"
-                  ><span data-i="members">成员 OpenID</span
-                  ><textarea
-                    data-group="members"
-                    required
-                    rows="2"
-                    maxlength="2200"
-                    spellcheck="false"
-                    data-ph="memberPh"
-                    placeholder="每行一位成员，最多 32 位"
-                  ></textarea>
-                </label>
-              </div>
-              <div class="group-controls">
-                <label class="checkline"
-                  ><input data-group="notify" type="checkbox" /><span
-                    data-i="notify"
-                    >允许 Codex 向该群主动推送</span
-                  ></label
-                >
-                <button
-                  type="button"
-                  class="quiet danger-text"
-                  data-remove
-                  data-i="remove"
-                >
-                  移除群
-                </button>
-              </div>
-              <p class="hint" data-i="notifyHint">
-                按群别名推送，全群可见。请群主先允许机器人主动发言。每次可 @ 一位已授权成员。
-              </p>
-            </fieldset></template
-          >
+            <div class="surface group formgrid">
+              <label
+                ><span data-i="groupId">群 OpenID</span
+                ><input
+                  data-group="id"
+                  required
+                  maxlength="64"
+                  pattern="[a-zA-Z0-9_\-]{1,64}"
+                  spellcheck="false"
+              /></label>
+              <label
+                ><span data-i="alias">群别名</span
+                ><input
+                  data-group="alias"
+                  maxlength="32"
+                  pattern="[a-zA-Z0-9_\p{Script=Han}\-]{1,32}"
+                  spellcheck="false"
+                  data-ph="aliasPh"
+                  placeholder="选填，例如项目组"
+              /></label>
+              <button
+                type="button"
+                class="quiet danger-text"
+                data-remove
+                data-i="remove"
+              >
+                移除
+              </button>
+            </div>
+          </template>
         </section>
         <section data-panel="runtime" hidden>
           <div class="section-title">
             <h2 data-i="runtime">工作区与文件</h2>
           </div>
           <p class="intro" data-i="scope">
-            两个通道共用本机运行环境和文件发送设置。Dot 不使用本机工作区。
+            微信与 QQ 共用这些设置，仅本机 Codex 生效。
           </p>
           <fieldset class="surface">
             <legend>
@@ -577,8 +836,7 @@
                     恢复默认
                   </button></span
                 ><small data-i="workspaceHelp"
-                  >默认使用独立的 IM
-                  目录。也可选择现有项目，留空则仅发送通知。</small
+                  >默认使用专用 IM 目录。留空仅发送通知。</small
                 >
               </div>
               <div class="path-field wide">
@@ -619,14 +877,15 @@
               ><span data-i="export">文件发送</span>
             </legend>
             <label class="checkline"
-              ><input type="checkbox" name="filesEnabled" /><span
-                data-i="allowFiles"
-                >允许从指定目录发送文件</span
-              ></label
+              ><input
+                type="checkbox"
+                id="filesEnabled"
+                name="filesEnabled"
+              /><span data-i="allowFiles">允许向本人私聊发送文件</span></label
             >
             <p class="hint" data-i="fileHint">
-              仅向已绑定的私聊发送指定文件。请选用专用导出目录。QQ 上限为 20
-              MiB。
+              建议使用专用目录。单文件最高 100
+              MiB，平台可能另有限制。接收附件无需开启。
             </p>
             <div class="formgrid" id="fileFields" hidden>
               <div class="path-field">
@@ -658,7 +917,7 @@
             </div>
           </fieldset>
         </section>
-        <div class="formfoot" hidden>
+        <div class="formfoot" id="saveBar" hidden>
           <span id="dirtyBadge" role="status"></span
           ><button type="button" class="quiet" id="discard" data-i="discard">
             放弃更改</button
@@ -672,113 +931,303 @@
       <section data-panel="dot" hidden>
         <div class="section-title">
           <h2 data-i="dotTitle">Dot 主会话</h2>
-          <span class="chip" id="dotChip" role="status"><i></i><span>…</span></span>
+          <span class="chip" id="dotChip" role="status"
+            ><i></i><span>…</span></span
+          >
         </div>
         <p class="intro" data-i="dotIntro">
-          在 QQ 或微信私聊发送「/dot 消息」，通过 OpenAI 隧道联系 Dot。回复会回到原私聊。
+          微信和 QQ 共享上下文，Dot 会在原私聊回复。
         </p>
+        <div class="surface" id="dotEmpty" hidden>
+          <span class="empty-icon"
+            ><svg class="icon" aria-hidden="true"><use href="#i-dot"></use></svg
+          ></span>
+          <h3 data-i="pairFirst">先绑定微信或 QQ</h3>
+          <button type="button" class="primary" data-go="overview">
+            <span data-i="pairNow">前往绑定</span
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-arrow"></use>
+            </svg>
+          </button>
+        </div>
+        <div id="dotSummary" class="surface" hidden>
+          <div class="dot-grid">
+            <div>
+              <span data-i="dotScopeTitle">已授权私聊</span
+              ><strong id="dotAccounts"></strong>
+            </div>
+            <div>
+              <span data-i="dotNotifyTitle">主动通知</span
+              ><strong id="dotPushStatus"></strong>
+            </div>
+            <div>
+              <span data-i="scheduled">定时提醒</span
+              ><strong id="dotSchedule"></strong>
+            </div>
+          </div>
+          <p class="hint" id="dotWindow" data-i="window">
+            微信通知仅限你上次给机器人发消息后的 24 小时内。
+          </p>
+        </div>
         <div id="dotNext" class="notice">
           <svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg>
           <span role="status" id="dotAction"></span>
-          <button type="button" data-go="overview" class="text-action" hidden></button>
+          <button
+            type="button"
+            data-go="overview"
+            class="text-action"
+            hidden
+          ></button>
         </div>
-        <details id="dotSetup" class="surface" open>
+        <details id="dotSetup" class="surface">
           <summary>
-            <span data-i="dotSetupTitle">隧道与私聊授权</span>
-            <span class="hint" id="dotScope"></span>
-            <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            <span data-i="dotSetupTitle">隧道与授权</span>
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-chevron"></use>
+            </svg>
           </summary>
           <div class="notice" id="dotLock" hidden>
             <span></span>
-            <button type="button" data-go="overview" class="text-action" data-i="showConnection">查看连接</button>
+            <button
+              type="button"
+              data-go="overview"
+              class="text-action"
+              data-i="showConnection"
+            >
+              查看连接
+            </button>
           </div>
           <form id="dotForm" autocomplete="off">
-            <h3 class="dot-step"><b>1</b><span data-i="dotTunnel">连接 OpenAI 隧道</span></h3>
+            <h3 class="dot-step">
+              <b>1</b><span data-i="dotTunnel">连接 OpenAI 隧道</span>
+            </h3>
             <div class="formgrid">
               <div>
                 <div class="line">
                   <label for="tunnelId" data-i="tunnelId">隧道 ID</label>
-                  <a href="https://platform.openai.com/settings/organization/tunnels" target="_blank" rel="noopener noreferrer" data-i="openTunnels">创建隧道 ↗</a>
+                  <a
+                    href="https://platform.openai.com/settings/organization/tunnels"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i="openTunnels"
+                    >创建隧道 ↗</a
+                  >
                 </div>
-                <input id="tunnelId" name="tunnelId" required autocomplete="off" spellcheck="false"
-                  placeholder="tunnel_…" maxlength="117" aria-describedby="tunnelHelp" />
-                <p class="hint" id="tunnelHelp" data-i="tunnelHelp">在关联个人 ChatGPT 工作区的组织中创建隧道，复制其 ID。</p>
+                <input
+                  id="tunnelId"
+                  name="tunnelId"
+                  required
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="tunnel_…"
+                  maxlength="117"
+                  aria-describedby="tunnelHelp"
+                />
+                <p class="hint" id="tunnelHelp" data-i="tunnelHelp">
+                  粘贴与个人 ChatGPT 工作区关联的隧道 ID。
+                </p>
               </div>
               <div>
                 <div class="line">
                   <label for="dotKey" data-i="dotKey">受限 API 密钥</label>
-                  <a href="https://platform.openai.com/settings/organization/api-keys" target="_blank" rel="noopener noreferrer" data-i="openKeys">创建密钥 ↗</a>
+                  <a
+                    href="https://platform.openai.com/settings/organization/api-keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i="openKeys"
+                    >创建密钥 ↗</a
+                  >
                 </div>
-                <input type="password" id="dotKey" name="key" required autocomplete="new-password"
-                  spellcheck="false" maxlength="515" aria-describedby="keyHelp" />
-                <p class="hint" id="keyHelp" data-i="keyHelp">在同一组织新建受限密钥，只授予隧道的读取和使用权限（Tunnels Read / Use）。请勿把密钥发给 Dot。</p>
+                <input
+                  type="password"
+                  id="dotKey"
+                  name="key"
+                  required
+                  autocomplete="new-password"
+                  spellcheck="false"
+                  maxlength="515"
+                  aria-describedby="keyHelp"
+                />
+                <p class="hint" id="keyHelp" data-i="keyHelp">
+                  仅授予 Tunnels Read 和 Use。请勿分享密钥。
+                </p>
               </div>
             </div>
             <details class="guide" id="dotProxy">
-              <summary><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <summary>
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-info"></use>
+                </svg>
                 <span data-i="proxyTitle">使用代理时遇到 DNS 问题？</span>
               </summary>
               <label class="checkline">
-                <input type="checkbox" name="allowCloudflareDns" aria-describedby="dnsHelp" />
+                <input
+                  type="checkbox"
+                  name="allowCloudflareDns"
+                  aria-describedby="dnsHelp"
+                />
                 <span data-i="dnsFallback">允许使用 Cloudflare DNS 回退</span>
               </label>
               <p id="dnsHelp" class="hint" data-i="dnsHelp">
-                仅在本机代理返回 198.18.0.0/15 虚拟地址时启用。通过 HTTPS 向 Cloudflare 查询回调的公共主机名，不发送消息、路径或密钥。
+                仅当代理返回虚拟地址时，向 Cloudflare
+                查询回调主机名。不会发送消息或密钥。
               </p>
             </details>
-            <h3 class="dot-step"><b>2</b><span id="dotChoices" data-i="dotGrant">选择可联系 Dot 的本人私聊</span></h3>
+            <h3 class="dot-step">
+              <b>2</b
+              ><span id="dotChoices" data-i="dotGrant">私聊与主动通知</span>
+            </h3>
             <div class="formgrid">
               <div>
-                <div class="dot-choices" role="group" aria-labelledby="dotChoices">
+                <div
+                  class="dot-choices"
+                  role="group"
+                  aria-labelledby="dotChoices"
+                >
                   <label class="checkline">
                     <input type="checkbox" name="weixin" />
-                    <svg class="icon" aria-hidden="true"><use href="#i-weixin"></use></svg>
+                    <svg class="icon" aria-hidden="true">
+                      <use href="#i-weixin"></use>
+                    </svg>
                     <span data-i="weixin">微信</span>
                     <small id="grant-weixin"></small>
                   </label>
                   <label class="checkline">
                     <input type="checkbox" name="qq" />
-                    <svg class="icon" aria-hidden="true"><use href="#i-qq"></use></svg>
+                    <svg class="icon" aria-hidden="true">
+                      <use href="#i-qq"></use>
+                    </svg>
                     <span data-i="qq">QQ</span>
                     <small id="grant-qq"></small>
                   </label>
                 </div>
-                <p class="hint" data-i="grantHelp">仅支持已绑定的本人私聊。换绑后请重新授权。关闭主动通知后，QQ 和微信仍能与 Dot 对话。</p>
+                <p class="hint" data-i="grantHelp">
+                  仅本人已绑定账号可选。换绑后需重新授权。
+                </p>
               </div>
               <div>
-                <label for="push" data-i="dotPush">允许 Dot 主动通知我</label>
-                <select id="push" name="push" aria-describedby="pushHelp pushRouting">
+                <label for="push" data-i="dotPush">主动通知渠道</label>
+                <select
+                  id="push"
+                  name="push"
+                  aria-describedby="pushHelp pushRouting"
+                >
                   <option value="off" data-i="pushOff">关闭</option>
                   <option value="qq" data-i="pushQQ">仅 QQ</option>
                   <option value="weixin" data-i="pushWeixin">仅微信</option>
-                  <option value="both" data-i="pushBoth" disabled>QQ 和微信（默认 QQ）</option>
+                  <option value="both" data-i="pushBoth" disabled>
+                    QQ 和微信（默认 QQ）
+                  </option>
                 </select>
-                <p id="pushRouting" class="hint" data-i="pushRouting" hidden>每次只发一处。主会话按指定渠道发送，未指定用 QQ。私聊预约的提醒只回原渠道。</p>
-                <p id="pushHelp" class="hint" data-i="pushHelp">推荐用 QQ，请先允许机器人主动发消息。微信通知请安排在你最后一次私聊机器人后的 24 小时内，超时先发 /status。</p>
+                <p id="pushRouting" class="hint" data-i="pushRouting" hidden>
+                  每次只发一处。主会话按指定渠道发送，未指定用
+                  QQ。私聊预约的提醒只回原渠道。
+                </p>
+                <p id="pushHelp" class="hint" data-i="pushHelp">
+                  QQ 需允许主动消息。微信限你上次发消息后 24 小时内，超时先发
+                  /status。
+                </p>
               </div>
             </div>
             <div class="formfoot">
               <span id="dotNote" role="status"></span>
-              <button type="button" class="danger-text" id="disconnectDot" data-i="disconnect" hidden>断开连接</button>
-              <button type="button" class="quiet" id="resetDot" data-i="discard" hidden>放弃更改</button>
-              <button type="submit" class="primary" id="saveDot" data-i="saveDot">保存连接</button>
+              <button
+                type="button"
+                class="danger-text"
+                id="disconnectDot"
+                data-i="disconnect"
+                hidden
+              >
+                断开连接
+              </button>
+              <button
+                type="button"
+                class="quiet"
+                id="resetDot"
+                data-i="discard"
+                hidden
+              >
+                放弃更改
+              </button>
+              <button
+                type="submit"
+                class="primary"
+                id="saveDot"
+                data-i="saveDot"
+              >
+                保存连接
+              </button>
             </div>
           </form>
         </details>
-        <div class="surface" id="dotSubscribe">
+        <details id="dotSubscribe" class="surface">
+          <summary>
+            <span data-i="dotConnectTitle">ChatGPT 插件与订阅</span
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-chevron"></use>
+            </svg>
+          </summary>
           <div class="line">
-            <h3 class="dot-step"><b>3</b><span data-i="dotAdd">在 ChatGPT 中添加插件</span></h3>
-            <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer" data-i="openPlugins">打开 ChatGPT 插件 ↗</a>
+            <h3 class="dot-step">
+              <b>3</b><span data-i="dotAdd">在 ChatGPT 中添加插件</span>
+            </h3>
+            <a
+              href="https://chatgpt.com/plugins"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i="openPlugins"
+              >打开插件页 ↗</a
+            >
           </div>
           <p class="hint" data-i="dotPluginHelp">
-            保存后到「连接」启动已授权私聊的接收。隧道在线后，在个人工作区添加自定义 MCP 插件，命名为 Codex IM，选择同一个隧道和「无需身份验证」。仅供自己使用，请勿共享。
+            启动接收后，在个人工作区创建名为 Codex IM 的自定义 MCP
+            插件。选择同一隧道和「无需身份验证」，仅限本人使用。
           </p>
           <div class="line">
-            <h3 class="dot-step"><b>4</b><span data-i="dotSubscribe">将订阅指令发给 Dot 主会话</span></h3>
-            <button type="button" id="copyDot" class="quiet" data-i="copyDot" disabled>复制指令</button>
+            <h3 class="dot-step">
+              <b>4</b><span data-i="dotSubscribe">将指令发给 Dot 主会话</span>
+            </h3>
+            <button
+              type="button"
+              id="copyDot"
+              class="quiet"
+              data-i="copyDot"
+              disabled
+            >
+              复制指令
+            </button>
           </div>
           <p id="dotInstruction" tabindex="0"></p>
-          <p class="hint" id="dotTest" data-i="dotTest">显示「已订阅」后，在已授权的私聊发送「/dot 你好」。发送 /engine dot 可持续对话，/engine codex 可返回本机。</p>
+        </details>
+        <div id="dotExamples" hidden>
+          <h3 class="subhead" data-i="testDot">在私聊中使用</h3>
+          <div class="surface cmdGroup">
+            <button type="button" data-copy-command="/dot 你好" class="cmdRow">
+              <code>/dot 你好</code><span data-i="askDot">仅这条发给 Dot</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg></button
+            ><button
+              type="button"
+              data-copy-command="/engine dot"
+              class="cmdRow"
+            >
+              <code>/engine dot</code><span data-i="switchDot">切换到 Dot</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg></button
+            ><button
+              type="button"
+              data-copy-command="/engine codex"
+              class="cmdRow"
+            >
+              <code>/engine codex</code
+              ><span data-i="switchLocal">返回本机 Codex</span
+              ><svg class="icon" aria-hidden="true">
+                <use href="#i-copy"></use>
+              </svg>
+            </button>
+          </div>
         </div>
       </section>
       <section data-panel="diagnostics" hidden>
@@ -786,7 +1235,8 @@
           <div><h2 data-i="health">后台与诊断</h2></div>
         </div>
         <p class="intro" data-i="life">
-          关闭此页后仍可接收消息。请保持电脑开机、联网且不休眠。
+          打开 Codex 会加载插件工具。请在「消息连接」启动接收，关闭设置页或
+          Codex 后仍可接收。
         </p>
         <div class="surface diagnostic">
           <h3 data-i="signals">运行状态</h3>
@@ -799,7 +1249,7 @@
         <div class="surface">
           <div class="line" id="startup" hidden>
             <div>
-              <h3 data-i="startupTitle">Windows 登录启动</h3>
+              <h3 data-i="startupTitle">登录 Windows 时自动接收</h3>
               <p class="hint" id="startupSummary"></p>
             </div>
             <button class="quiet" type="button" id="startupToggle"></button>
@@ -808,7 +1258,7 @@
             <div>
               <h3 data-i="shutdown">停止后台服务</h3>
               <p class="hint" data-i="shutdownHint">
-                同时停止两个通道的接收。可在 Codex 中重新打开设置。
+                两个账号都将停止接收。可重新打开设置，手动启动接收。
               </p>
             </div>
             <button
@@ -817,7 +1267,7 @@
               id="quit"
               data-i="quit"
             >
-              退出整个后台
+              退出后台
             </button>
           </div>
         </div>
@@ -826,7 +1276,7 @@
             <use href="#i-shield"></use>
           </svg>
           <p data-i="private">
-            此控制台仅用于本机管理。不要分享配对二维码、一次性短语或验证码。
+            仅限本机管理。请勿分享二维码、配对短语或验证码。
           </p>
         </div>
       </section>
@@ -875,8 +1325,7 @@
         <h2 id="manualTitle" data-i="manualTitle">绑定已有 QQ 机器人</h2>
       </div>
       <p class="hint" data-i="manualHint">
-        仅适用于你在 QQ
-        开放平台管理的机器人。接下来需要从本人账号发送一次性私聊短语。
+        使用你管理的 QQ 机器人，随后在私聊中验证身份。
       </p>
       <form id="manualForm" autocomplete="off">
         <label

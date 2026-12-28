@@ -9,12 +9,14 @@ import {
   credential,
   save,
   saveCredential,
+  readJSON,
   acquire,
 } from "../plugins/codex-im/src/config.mjs";
 import {
   runSetup,
   detectCodex,
   persistSetup,
+  persistPairing,
 } from "../plugins/codex-im/src/setup.mjs";
 
 const fakeConfig = () => ({
@@ -334,9 +336,10 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
     }),
     /其他进程/,
   );
+  await save("weixin.state.json", { cursor: "old" });
   // Non-serializable fixture intentionally fails the second half of the write.
   await assert.rejects(
-    persistSetup({
+    persistPairing({
       prior,
       next: { ...prior, invalid: 1n },
       channel: "weixin",
@@ -346,6 +349,15 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
   );
   assert.equal((await credential("weixin")).owner, "prior");
   assert.deepEqual(await config(), prior);
+  assert.deepEqual(await readJSON("weixin.state.json"), { cursor: "old" });
+  await save("qq.state.json", { recentGroups: [{ id: "old-group" }] });
+  await persistPairing({
+    prior,
+    next: prior,
+    channel: "qq",
+    auth: { secret: "fixture" },
+  });
+  assert.equal(await readJSON("qq.state.json", null), null);
 });
 test("default setup is stopped before any provider call while either listener holds its lock", async (t) => {
   const previous = process.env.CODEX_IM_HOME;

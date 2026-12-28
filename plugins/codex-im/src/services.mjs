@@ -64,9 +64,9 @@ export async function notify(name, text, options = {}) {
   await service.send(text, context, undefined, { proactive: true });
   return accepted;
 }
-export async function notifyGroup(alias, text, member, options = {}) {
+export async function notifyGroup(target, text, member, options = {}) {
   const { service } = await destination("qq", options);
-  await service.sendGroup(alias, text, member);
+  await service.sendGroup(target, text, member);
   return accepted;
 }
 export async function notifyFile(name, request, options = {}) {
@@ -113,9 +113,10 @@ export async function status() {
     dotNotificationChannel: dot.defaultChannel,
     dotNotificationChannels: dot.notificationChannels,
     defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
+    qqGroupReplies: c.qq.groupReplies,
     qqNotificationGroups: groupList(c.qq.groups)
-      .filter((g) => g.notify)
-      .map((g) => g.alias),
+      .map((g) => g.alias)
+      .filter(Boolean),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
     turnTimeoutMinutes: c.turnTimeoutMinutes,
     identityPromptConfigured: {

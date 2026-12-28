@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { qqChannel, provisionQQ } from "../plugins/codex-im/src/qq.mjs";
 
 const creds = {
@@ -162,7 +163,7 @@ test("QQ refuses invalid filename, empty/oversized or non-buffer data before pro
     { name: "../foo", bytes: Buffer.from("x") },
     { name: "..\\foo", bytes: Buffer.from("x") },
     { name: "f", bytes: Buffer.alloc(0) },
-    { name: "f", bytes: Buffer.alloc(20 * 1024 * 1024 + 1) },
+    { name: "f", bytes: Buffer.alloc(100 * 1024 * 1024 + 1) },
     { name: "f", bytes: "https://example.invalid/" },
     { name: "x".repeat(256), bytes: Buffer.from("x") },
   ])
@@ -216,4 +217,124 @@ test("QQ cancellation after upload does not send an attachment message", async (
     { name: "AbortError" },
   );
   assert.equal(calls, 1);
+});
+
+const MiB = 1024 * 1024;
+const partUrl = (i) =>
+  "https://fixture-123.cos.accelerate.myqcloud.com/dm?ticket=private&part=" + i;
+const part = (index) => ({ index, presigned_url: partUrl(index) });
+function multipart(prepare, upload) {
+  const posted = [];
+  const service = qqChannel(
+    { owner: "owner", appId: "app" },
+    {
+      secret: "fixture",
+      fetcher: async (url, init) => {
+        if (url.endsWith("/getAppAccessToken"))
+          return Response.json({ access_token: "fixture", expires_in: 1200 });
+        if (init.method === "PUT") return upload(url, init);
+        assert.ok(url.startsWith("https://api.bot.qq.com/v2/users/owner/"));
+        const endpoint = url.split("/").at(-1);
+        posted.push({ endpoint, body: JSON.parse(init.body) });
+        return Response.json({
+          upload_prepare: prepare,
+          upload_part_finish: { code: 0 },
+          files: { file_info: "media" },
+          messages: { id: "msg" },
+        }[endpoint]);
+      },
+    },
+  );
+  return { service, posted };
+}
+
+test("QQ uploads 100 MiB in bounded COS parts, verifies hashes and sends exactly one owner DM", async () => {
+  const bytes = Buffer.alloc(100 * MiB);
+  const block_size = 9 * MiB;
+  const count = Math.ceil(bytes.length / block_size);
+  const parts = Array.from({ length: count }, (_, n) => part(count - n));
+  const upload_id = "session";
+  const hashes = [];
+  const { posted, service } = multipart(
+    { upload_id, block_size, parts },
+    async (url, init) => {
+      assert.equal(url, partUrl(hashes.length + 1));
+      assert.equal(init.credentials, "omit");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.duplex, "half");
+      const hash = createHash("md5");
+      let size = 0;
+      for await (const chunk of init.body) {
+        assert.ok(chunk.length <= 256 * 1024);
+        hash.update(chunk);
+        size += chunk.length;
+      }
+      assert.deepEqual(init.headers, { "Content-Length": String(size) });
+      hashes.push({ size, md5: hash.digest("hex") });
+      return new Response(null);
+    },
+  );
+  bytes[bytes.length - 1] = 1;
+  await service.sendFile({ name: "report.pdf", bytes }, "source");
+  assert.equal(hashes.length, count);
+  assert.equal(posted.length, count + 3);
+  const hash = (kind, data) => createHash(kind).update(data).digest("hex");
+  assert.deepEqual(posted[0].body, {
+    file_type: 4,
+    file_name: "report.pdf",
+    file_size: bytes.length,
+    md5: hash("md5", bytes),
+    sha1: hash("sha1", bytes),
+    md5_10m: hash("md5", bytes.subarray(0, 10_002_432)),
+  });
+  for (const [i, { size, md5 }] of hashes.entries()) {
+    assert.equal(size, Math.min(block_size, bytes.length - i * block_size));
+    assert.deepEqual(posted[i + 1], {
+      endpoint: "upload_part_finish",
+      body: { upload_id, part_index: i + 1, block_size: size, md5 },
+    });
+  }
+  assert.deepEqual(posted.at(-2), {
+    endpoint: "files",
+    body: { file_type: 4, upload_id },
+  });
+  assert.equal(posted.at(-1).endpoint, "messages");
+  assert.equal(posted.at(-1).body.msg_id, "source");
+  assert.equal(posted.at(-1).body.media.file_info, "media");
+});
+
+test("QQ rejects invalid plans before the first PUT and never falls back after failed or cancelled parts", async () => {
+  const file = { name: "a.pdf", bytes: Buffer.alloc(5 * MiB + 1) };
+  const plan = { upload_id: "a", block_size: 5 * MiB, parts: [part(1), part(2)] };
+  for (const bad of [
+    { block_size: 0 },
+    { parts: [part(1)] },
+    { parts: [part(1), part(1)] },
+    { parts: [part(1), part(3)] },
+    { parts: [part(1), { index: 2, presigned_url: "https://invalid.example/?ticket=private" }] },
+  ]) {
+    let calls = 0;
+    const { posted, service } = multipart({ ...plan, ...bad }, () => calls++);
+    await assert.rejects(service.sendFile(file), /invalid file upload plan/);
+    assert.equal(calls, 0);
+    assert.equal(posted.length, 1);
+  }
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const { posted, service } = multipart(plan, async () => {
+      calls++;
+      if (cancel) controller.abort();
+      throw Error("private ticket " + partUrl(1));
+    });
+    await assert.rejects(
+      service.sendFile(file, undefined, controller.signal),
+      (err) => {
+        assert.doesNotMatch(err.message, /private/);
+        return cancel ? err.name === "AbortError" : /part upload failed/.test(err.message);
+      },
+    );
+    assert.equal(calls, 1);
+    assert.equal(posted.length, 1);
+  }
 });

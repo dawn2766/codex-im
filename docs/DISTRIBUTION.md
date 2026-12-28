@@ -10,13 +10,13 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.9.0`。
+这些命令跟踪默认分支。如需固定在 **0.10.0**，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.10.0`。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
 
 Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
 ## 迁移旧版
 
-0.5.0 的插件 ID 为 `codex-im@codex-im-labs`。旧市场无法直接升级到这个 ID。以下步骤适用于在原电脑、原系统账户下迁移 0.4.0。更早的版本也请先停用旧入口并备份，未确认凭据格式时请重新扫码。
+自 0.5.0 起，插件 ID 为 `codex-im@codex-im-labs`。旧市场无法直接升级到这个 ID。以下步骤适用于在原电脑、原系统账户下迁移 0.4.0。更早的版本也请先停用旧入口并备份，未确认凭据格式时请重新扫码。
 
 1. **退出旧后台。** 等待当前任务完成，关闭已启用的 Windows 登录恢复，在「后台与诊断」退出后台。独立监听在原终端停止。若安装过 Windows 版，先从快捷方式属性记下旧安装路径，再取消任务栏和开始菜单的固定，仅删除指向旧安装的桌面与开始菜单快捷方式。
 2. **确认来源。** 运行下方两条命令。按 Codex IM 的显示名、发行版本和仓库或本地市场路径核对，记下旧插件完整 ID 和旧市场名称。已安装的新 ID 应保留。只用独立控制台的用户可跳过插件卸载。
@@ -30,7 +30,7 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
 
    | 内容 | 保留的文件 |
    | --- | --- |
-   | 工作区、对话设置、群授权 | `config.json` |
+   | 工作区、对话设置、群别名 | `config.json` |
    | 微信绑定及会话状态 | `weixin.auth.json`、`weixin.state.json` |
    | QQ 绑定及会话状态 | `qq.auth.json`、`qq.state.json` |
 
@@ -43,21 +43,32 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
    codex plugin marketplace remove "旧市场名称"
    ```
 
-5. **安装并核对。** 按[安装步骤](#从-codex-安装)添加新市场及插件，按需重装 [Windows 入口](windows-install.md)。重开 Codex 并新建对话，输入「打开 Codex IM 设置」。检查账号、工作区、权限、群授权和文件导出目录，再启动接收。私聊发送 `/status` 和 `/config` 验证，必要时重新扫码、开启登录恢复并重新固定新版快捷方式。保留备份直至验证完成。
+5. **安装并核对。** 按[安装步骤](#从-codex-安装)添加新市场及插件，按需重装 [Windows 入口](windows-install.md)。重开 Codex 并新建对话，输入「打开 Codex IM 设置」。检查账号、工作区、权限、群回复和文件导出目录，再启动接收。私聊发送 `/status` 和 `/config` 验证，必要时重新扫码、开启登录恢复并重新固定新版快捷方式。保留备份直至验证完成。
 
 ## 后续更新
 
-**从 0.7.x 或 0.8.x 更新**　保留原绑定和隧道，已有主动通知授权不会扩大。更新后启动接收，在 ChatGPT 的个人插件中选择「刷新工具」，再把「Dot」页最新指令交给原主会话。确认 `reply` 工具显示 4,800 个字符的上限，`notify` 仍为 1,800。要在两个私聊都收定时提醒，请先[允许两个渠道主动通知](DOT.md#主动通知与定时提醒)。
+0.4.0 或更早版本请先[迁移旧版](#迁移旧版)。其他版本可保留本人账号绑定和工作区。等待当前任务结束，在「后台与诊断」停止后台服务。仅退出 Codex 不会停止接收。使用过 Windows 登录恢复的用户，先关闭自动接收，更新后再开启。
 
-**从 0.5 或 0.6 升到 0.9**　插件 ID、私有目录和本人 IM 绑定保持不变。旧版 Dot 的授权不会转移。原先使用 Dot 的用户请先在原服务撤销不再使用的授权，升级后核对「私聊」默认对话对象，并按[主会话指南](DOT.md)重新连接。普通 Codex 用户可以直接跳过 Dot。
+**跟踪默认分支**　刷新市场后重新安装插件。
 
-先等待任务完成，在「后台」退出后台服务。若跟踪默认分支，执行 `codex plugin marketplace upgrade codex-im-labs` 后重新运行 `codex plugin add codex-im@codex-im-labs`。若市场固定在某个标签，普通刷新会保留原标签。可移除该市场后按目标标签重新添加。
+```sh
+codex plugin marketplace upgrade codex-im-labs
+codex plugin add codex-im@codex-im-labs
+```
+
+**切换固定版本**　刷新市场会保留原标签。要切换到 0.10.0，改用下列命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.9.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.10.0
 codex plugin add codex-im@codex-im-labs
 ```
+
+如已安装 [Windows 桌面入口](windows-install.md)，请同步更新。新建本地 Codex 对话，重新打开设置并启动所需账号。核对以下内容。
+
+- **QQ 群聊**　已绑定且从未设置过群回复的账号默认关闭群回复。主动通知可直接指定群 OpenID，原有别名仍可用。旧版的群推送开关不再生效。需要禁止主动发言时，请群主在 QQ 中关闭权限。
+- **文件**　升级保留已保存的单文件上限。需要发送大文件时，在「工作区与文件」调高到 100 MiB。
+- **Dot**　从 0.7 或 0.8 升级时，在 ChatGPT 的个人插件中刷新工具，再把新的[订阅指令](DOT.md#连接步骤)交给原主会话。从 0.5 或 0.6 升级时，请先撤销不再使用的旧授权，再[连接 Dot](DOT.md)。
 
 ## 可下载的安装包
 
@@ -65,8 +76,8 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.9.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.9.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.10.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.10.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 

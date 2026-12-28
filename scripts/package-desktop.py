@@ -20,7 +20,7 @@ WANTED = [
     "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
 ] + [f"plugins/codex-im/src/{module}.mjs" for module in
      ("bridge cli codex config dot dot-callback dot-mcp dot-events files format inbound mcp net permissions replies typing "
-      "qq-qr qq qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
+      "qq-qr qq qq-files qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
      "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]

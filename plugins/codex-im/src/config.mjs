@@ -107,6 +107,8 @@ const channelDefaults = {
   effort: "",
   prompt: "",
 };
+export const MAX_FILE_MIB = 100;
+export const MAX_FILE_BYTES = MAX_FILE_MIB * 1024 * 1024;
 export const defaults = {
   get workspace() {
     return defaultWorkspace();
@@ -114,16 +116,22 @@ export const defaults = {
   codexPath: "",
   filesEnabled: false,
   fileRoot: "",
-  fileMaxMiB: 20,
+  fileMaxMiB: MAX_FILE_MIB,
   turnTimeoutMinutes: 30,
   qq: {
     appId: "",
     owner: "",
+    groupReplies: true,
     groups: [],
     ...channelDefaults,
   },
   weixin: { ...channelDefaults },
 };
+// Group addresses are looked up on demand for each outgoing notification.
+// They do not change listener behavior or invalidate Windows login restore.
+export function listenerProfile(cfg, name) {
+  return name === "qq" ? { ...cfg.qq, groups: [] } : cfg[name];
+}
 export async function config() {
   const c = await readJSON("config.json", {});
   if (!c || typeof c !== "object" || Array.isArray(c))
@@ -141,7 +149,15 @@ export async function config() {
   return {
     ...defaults,
     ...c,
-    qq: { ...defaults.qq, groups: [], ...c.qq },
+    qq: {
+      ...defaults.qq,
+      groups: [],
+      ...c.qq,
+      // An existing binding must not start serving every member on upgrade.
+      groupReplies:
+        c.qq?.groupReplies === true ||
+        (c.qq?.groupReplies === undefined && !c.qq?.owner),
+    },
     weixin: { ...defaults.weixin, ...c.weixin },
   };
 }
@@ -164,6 +180,7 @@ export async function readState(c, identity) {
   const s = await readJSON(stateFile(c), {});
   if (s.identity !== identity) return { identity, seen: [] };
   delete s.dot;
+  delete s.groupCandidates;
   delete s.preset;
   delete s.presetBase;
   delete s.overrides?.values?.preset;

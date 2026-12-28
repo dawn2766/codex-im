@@ -25,6 +25,7 @@ import {
 import { modelName } from "../plugins/codex-im/src/permissions.mjs";
 import { Codex } from "../plugins/codex-im/src/codex.mjs";
 import { EventEmitter } from "node:events";
+import { createStartup } from "../plugins/codex-im/desktop/startup.mjs";
 import { makeStore } from "../plugins/codex-im/src/bridge.mjs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -221,6 +222,8 @@ test("new install uses its own IM directory and loads the catalog only on reques
   const s = await api.snapshot();
   assert.equal(s.defaultWorkspace, path.join(root, ".codex", "im"));
   assert.equal(s.config.workspace, s.defaultWorkspace);
+  assert.equal(s.config.qq.groupReplies, true);
+  assert.deepEqual(s.config.qq.groups, []);
   assert.equal(calls, 0);
   const results = await Promise.all([api.models(), api.models()]);
   assert.equal(calls, 1);
@@ -310,31 +313,108 @@ test("failed save restores the confirmed listener, notification-only mode keeps 
   assert.equal((await config()).workspace, "");
 });
 
-test("QQ discovery is local-only, group edits require explicit IDs, unbind drops all grants", async (t) => {
+test("QQ recent groups are local only, group aliases are optional and unbind clears them", async (t) => {
   const { api } = await fixture(t);
   const c = await config();
   Object.assign(c.qq, { owner: "private-owner", appId: "bot1" });
   await save("config.json", c);
-  const candidate = { id: "grp", member: "mem", code: "8810" };
+  const latest = { id: "grp", member: "mem", at: Date.now() };
   await save("qq.state.json", {
     identity: "qq:bot1:private-owner",
-    groupCandidates: [{ ...candidate, at: Date.now() }],
+    recentGroups: [latest],
+    groupCandidates: [{ ...latest, code: "legacy-code" }],
   });
   const s = await api.snapshot();
-  assert.deepEqual(s.groupCandidates, [candidate]);
+  assert.deepEqual(s.recentGroups, [latest]);
   assert.deepEqual(s.config.qq.groups, []);
-  assert.doesNotMatch(JSON.stringify(s), /private-owner/);
+  assert.doesNotMatch(
+    JSON.stringify(s),
+    /private-owner|legacy-code|groupCandidates/,
+  );
   const body = { config: s.config, revision: s.revision };
-  body.config.qq.groups = [
-    { id: "grp", members: ["*"], alias: "研发", notify: true },
-  ];
+  body.config.qq.groups = [{ id: "grp", alias: "invalid!" }];
   await assert.rejects(api.configure(body), { statusCode: 400 });
-  body.config.qq.groups[0].members = ["mem"];
+  body.config.qq.groups[0].alias = "研发";
+  body.config.qq.groupReplies = "false";
+  await assert.rejects(api.configure(body), { statusCode: 400 });
+  body.config.qq.groupReplies = false;
   await api.configure(body);
+  assert.equal((await config()).qq.groupReplies, false);
   assert.deepEqual((await config()).qq.groups, body.config.qq.groups);
   await api.unbind({ channel: "qq" });
   assert.deepEqual((await config()).qq.groups, []);
-  assert.deepEqual((await api.snapshot()).groupCandidates, []);
+  assert.deepEqual((await api.snapshot()).recentGroups, []);
+});
+
+test("editing just QQ aliases keeps live listeners, threads and login settings intact", async (t) => {
+  const { api, dir } = await fixture(t);
+  const c = await config();
+  c.workspace = dir;
+  Object.assign(c.qq, {
+    owner: "owner",
+    appId: "app",
+    permission: "danger-full-access",
+  });
+  await save("config.json", c);
+  const snap = await api.snapshot();
+  const groups = [{ id: "grp", alias: "研发" }];
+  snap.config.qq.groups = groups;
+  await save("qq.auth.json", { fixture: true });
+  const startup = createStartup(
+    {
+      status: async (name) => ({
+        state: name === "qq" ? "running" : "stopped",
+      }),
+    },
+    { platform: "win32", edit: async () => {} },
+  );
+  await startup.set({ enabled: true });
+  const supervisor = {
+    status: () => assert.fail("listener restart not needed"),
+  };
+  const body = { config: snap.config, revision: snap.revision };
+  const unlock = await acquire("qq");
+  try {
+    await api.configure(body, supervisor);
+  } finally {
+    await unlock();
+  }
+  assert.deepEqual((await config()).qq, { ...c.qq, groups });
+  assert.deepEqual((await startup.snapshot()).channels, ["qq"]);
+  await assert.rejects(api.configure(body, supervisor), { statusCode: 409 });
+});
+
+test("old bound QQ bots stay private on upgrade until the group switch is explicitly enabled", async (t) => {
+  const { api, dir } = await fixture(t);
+  const address = { id: "old-group", alias: "旧通知" };
+  const legacy = {
+    workspace: dir,
+    qq: {
+      owner: "owner",
+      appId: "bot",
+      groups: [{ ...address, members: ["oldMember"], notify: true }],
+    },
+  };
+  await save("config.json", legacy);
+  const snap = await api.snapshot();
+  assert.equal(snap.config.qq.groupReplies, false);
+  assert.deepEqual(snap.config.qq.groups, [address]);
+  const log = [];
+  const supervisor = {
+    status: async () => ({ state: "retrying" }),
+    stop: async (name) => log.push("stop " + name),
+    start: async (name) => log.push("start " + name),
+  };
+  const body = { config: snap.config, revision: snap.revision };
+  body.config.qq.groupReplies = true;
+  await assert.rejects(api.configure(body, supervisor), { statusCode: 409 });
+  assert.equal((await config()).qq.groupReplies, false);
+  await api.configure({ ...body, restart: ["qq"] }, supervisor);
+  assert.deepEqual(log, ["stop qq", "start qq"]);
+  assert.equal((await api.snapshot()).config.qq.groupReplies, true);
+  assert.deepEqual((await config()).qq.groups, [address]);
+  await save("config.json", { workspace: dir, qq: { owner: "", appId: "" } });
+  assert.equal((await api.snapshot()).config.qq.groupReplies, true);
 });
 
 test("desktop reads v0.2, guards revisions, validates complete settings and preserves non-editable fields", async (t) => {
@@ -348,6 +428,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
   const blank = await api.snapshot();
   assert.equal(blank.config.qq.model, "");
   assert.equal(blank.config.filesEnabled, false);
+  assert.equal(blank.config.fileMaxMiB, 100);
   assert.doesNotMatch(
     JSON.stringify(blank),
     /untouched-private-owner|local-pinned-id|opaque metadata/,
@@ -374,6 +455,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
     { ...edits, qq: { ...edits.qq, model: "invalid model" } },
     { ...edits, turnTimeoutMinutes: 181 },
     { ...edits, fileMaxMiB: 0 },
+    { ...edits, fileMaxMiB: 101 },
     { ...edits, filesEnabled: "true" },
     { ...edits, workspace: "relative" },
     { ...edits, workspace: path.parse(dir).root },

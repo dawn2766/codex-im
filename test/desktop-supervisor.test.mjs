@@ -71,7 +71,8 @@ async function fixture(dir) {
       "const unlock=await acquire(name,{managedId:id});",
       "process.on('disconnect',async()=>{await unlock();process.exit(0);});",
       "process.on('message',async m=>{if(m?.type==='stop' && mode!=='stall'){await unlock();process.disconnect();process.exit(0);}});",
-      "process.send({type:'ready'});",
+      "if(mode==='gateway')process.on('message',m=>{if(['ready','retrying'].includes(m.type))process.send({type:m.type});});",
+      "else process.send({type:'ready'});",
       "if(mode==='crash')setTimeout(()=>process.exit(17),90);",
       "if(mode==='stall')setInterval(()=>{},10000);",
     ].join("\n"),
@@ -134,6 +135,35 @@ test("legacy locks are reported, never reclaimed or stopped, and unbound channel
     await assert.rejects(m.start("qq"), /Pair this channel/);
   } finally {
     await m.close();
+    await tmp.close();
+  }
+});
+test("QQ stays starting until gateway READY and recovers from disconnection in the same worker", async (t) => {
+  const tmp = await temp(t),
+    f = await fixture(tmp.dir),
+    kids = [];
+  const manager = createSupervisor({
+    spawnWorker: startMock(f, "gateway", kids),
+    check: configured,
+  });
+  try {
+    await manager.start("qq");
+    await waitFor(async () => access(file("qq.lock")).then(() => true, () => false));
+    assert.equal((await manager.status("qq")).state, "starting");
+    for (const [type, state] of [
+      ["ready", "running"],
+      ["retrying", "retrying"],
+      ["ready", "running"],
+    ]) {
+      kids[0].send({ type });
+      await waitFor(async () => (await manager.status("qq")).state === state);
+    }
+    assert.equal(kids.length, 1);
+    await manager.stop("qq");
+    assert.equal((await manager.status("qq")).state, "stopped");
+    await assert.rejects(access(file("qq.lock")));
+  } finally {
+    await manager.close();
     await tmp.close();
   }
 });

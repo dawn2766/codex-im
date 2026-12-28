@@ -10,18 +10,21 @@ import { notifyGroup, status } from "../plugins/codex-im/src/services.mjs";
 import { pairQQ, qqChannel } from "../plugins/codex-im/src/qq.mjs";
 import {
   groupList,
-  groupCandidates,
+  recentGroups,
   createGroupRouter,
 } from "../plugins/codex-im/src/qq-groups.mjs";
 
 const group = {
   id: "g1",
-  members: ["m1", "m2"],
   alias: "测试群",
-  notify: true,
 };
-const second = { id: "g2", members: ["m1"], alias: "NoPush" };
-const qq = { appId: "app", owner: "owner", groups: [group, second] };
+const second = { id: "g2", alias: "Office", notify: false };
+const qq = {
+  appId: "app",
+  owner: "owner",
+  groupReplies: true,
+  groups: [group, second],
+};
 const message = (id, text = "hi", sender = "m1", group = "g1") => ({
   id,
   reply: id,
@@ -30,27 +33,23 @@ const message = (id, text = "hi", sender = "m1", group = "g1") => ({
   group,
 });
 
-test("QQ groups default off and require unique, bounded, explicit local grants", () => {
+test("QQ notification addresses keep unique aliases while retiring notification switches and enrollments", () => {
   assert.deepEqual(groupList(), []);
-  assert.deepEqual(groupList([{ id: "x", members: ["y"] }]), [
-    { id: "x", members: ["y"], alias: "", notify: false },
-  ]);
+  assert.deepEqual(
+    groupList([{ id: "x" }, { ...group, members: ["y"], notify: true }]),
+    [{ id: "x", alias: "" }, group],
+  );
   for (const invalid of [
     null,
     "g1",
     [group, group],
     [group, { ...second, alias: group.alias }],
+    [second, { ...group, alias: "office" }],
     [{ ...group, id: ".." }],
     [{ ...group, id: "g1/path" }],
-    [{ ...group, alias: "" }],
     [{ ...group, alias: "<alias>" }],
     [{ ...group, notify: "true" }],
-    [{ ...group, members: [] }],
-    [{ ...group, members: ["*"] }],
-    [{ ...group, members: ["m1", "m1"] }],
-    [{ ...group, members: ['m1" />'] }],
-    [{ ...group, members: Array.from({ length: 33 }, (_, i) => "m" + i) }],
-    Array.from({ length: 17 }, (_, i) => ({ id: "g" + i, members: ["m"] })),
+    [{ ...group, alias: "a".repeat(33) }],
     [{ ...group, permission: "danger-full-access" }],
   ])
     assert.throws(() => groupList(invalid));
@@ -59,7 +58,7 @@ test("QQ groups default off and require unique, bounded, explicit local grants",
 test("QQ SDK accepts fresh human group mentions only, never pairs a group member or mixes in owner DMs", async () => {
   const data = {
     id: "received",
-    content: " /id 1234",
+    content: " /status",
     group_openid: "g1",
     timestamp: new Date().toISOString(),
     author: { member_openid: "m1" },
@@ -131,13 +130,16 @@ function provider(settings = qq) {
 
 test("QQ reply anchor, explicit proactive alias and single-member Markdown @ use distinct payloads", async () => {
   const { service, sent } = provider();
-  await service.replyGroup(message("mid", "ok", "m1", "g2"), "reply");
+  await service.replyGroup(
+    message("mid", "ok", "newSender", "newGroup"),
+    "reply",
+  );
   await service.sendGroup("测试群", "hello");
   await service.sendGroup("测试群", "done", "m2");
   const base = "https://api.bot.qq.com/v2/groups/";
   assert.deepEqual(sent, [
     {
-      url: base + "g2/messages",
+      url: base + "newGroup/messages",
       body: { msg_type: 0, content: "reply", msg_id: "mid", msg_seq: 1 },
     },
     { url: base + "g1/messages", body: { msg_type: 0, content: "hello" } },
@@ -156,8 +158,12 @@ test("QQ reply anchor, explicit proactive alias and single-member Markdown @ use
   assert.doesNotMatch(sent[3].body.content, /<|@everyone/i);
   for (const args of [
     ["g1", "hi"],
-    ["NoPush", "hi"],
-    ["测试群", "hi", "m3"],
+    ["", "hi"],
+    [{ groupOpenid: "g1", alias: "测试群" }, "hi"],
+    [{ groupOpenid: "../g1" }, "hi"],
+    [undefined, "hi"],
+    ["测试群", "hi", 'm3" />'],
+    ["测试群", "hi", "x".repeat(65)],
     ["测试群", "hi", null],
     ["测试群", "hi", "*"],
     ["测试群", "x".repeat(1801)],
@@ -166,13 +172,43 @@ test("QQ reply anchor, explicit proactive alias and single-member Markdown @ use
   await assert.rejects(
     service.replyGroup({ ...message("1"), reply: "" }, "text"),
   );
+  await assert.rejects(service.replyGroup(message("2", "hey", "*"), "text"));
   await assert.rejects(
-    service.replyGroup(message("2", "hey", "intruder"), "text"),
+    service.replyGroup(message("3", "hey", "new", "../"), "text"),
+  );
+  await assert.rejects(
+    service.replyGroup({ ...message("4"), reply: "wrong" }, "text"),
   );
   assert.equal(sent.length, 4);
 });
 
-test("MCP only lists enabled aliases, never resolves raw group IDs, and does not retry ambiguous delivery", async (t) => {
+test("direct group posts need no recent event, registration, reply switch or legacy opt-in", async () => {
+  const { service, sent } = provider({
+    ...qq,
+    groupReplies: false,
+    groups: [],
+  });
+  await service.sendGroup({ groupOpenid: "new_Group-1" }, "done");
+  assert.deepEqual(sent, [
+    {
+      url: "https://api.bot.qq.com/v2/groups/new_Group-1/messages",
+      body: { msg_type: 0, content: "done" },
+    },
+  ]);
+  const legacy = provider({
+    ...qq,
+    groups: [second, { id: "Office", alias: "" }],
+  });
+  await legacy.service.sendGroup("Office", "alias");
+  await legacy.service.sendGroup({ groupOpenid: "Office" }, "id");
+  await assert.rejects(legacy.service.sendGroup("", "wrong"));
+  assert.deepEqual(
+    legacy.sent.map((m) => m.url.split("/").at(-2)),
+    ["g2", "Office"],
+  );
+});
+
+test("MCP lists aliases, requires an unambiguous group target and never retries uncertain delivery", async (t) => {
   const old = process.env.CODEX_IM_HOME;
   const home = await mkdtemp(join(tmpdir(), "codex-im-group-tool-"));
   process.env.CODEX_IM_HOME = home;
@@ -184,8 +220,8 @@ test("MCP only lists enabled aliases, never resolves raw group IDs, and does not
   });
   await save("config.json", { workspace: home, qq });
   const readiness = await status();
-  assert.deepEqual(readiness.qqNotificationGroups, ["测试群"]);
-  assert.doesNotMatch(JSON.stringify(readiness), /"g1"|"m1"|"NoPush"/);
+  assert.deepEqual(readiness.qqNotificationGroups, ["测试群", "Office"]);
+  assert.doesNotMatch(JSON.stringify(readiness), /"g1"|"m1"|"g2"/);
   let posted = 0;
   const api = {
     notifyGroup: (alias, text, member) =>
@@ -222,13 +258,26 @@ test("MCP only lists enabled aliases, never resolves raw group IDs, and does not
     );
   assert.ok((await invoke({ alias: "测试群", recipient: "owner" })).error);
   assert.ok((await invoke({ alias: "g1" })).result.isError);
-  assert.ok((await invoke({ alias: "NoPush" })).result.isError);
-  assert.ok((await invoke({ alias: "测试群", member: "m3" })).result.isError);
+  assert.match(
+    (await invoke({ alias: "unknown" })).result.content[0].text,
+    /别名/,
+  );
+  for (const invalid of [
+    {},
+    { alias: "测试群", groupOpenid: "g1" },
+    { groupOpenid: "a/b" },
+    { alias: "测试群", member: "*" },
+    { groupOpenid: "g1", member: 'm1" />' },
+  ])
+    assert.equal((await invoke(invalid)).error.code, -32602);
   assert.equal(posted, 0);
-  const ambiguous = await invoke({ alias: "测试群", member: "m1" });
+  const ambiguous = await invoke({ alias: "测试群", member: "newMember" });
   assert.ok(ambiguous.result.isError);
   assert.doesNotMatch(JSON.stringify(ambiguous), /private|fixture|unit/);
   assert.equal(posted, 1);
+  const direct = await invoke({ groupOpenid: "other", member: "user" });
+  assert.ok(direct.result.isError);
+  assert.equal(posted, 2);
 });
 
 function harness(
@@ -288,14 +337,53 @@ function harness(
   return { router, dispatch, calls, forgotten, starts, store, sent, stop };
 }
 
-test("QQ discovery is local only, expires from settings and is scoped to bot and owner", async (t) => {
-  const { dispatch, sent, store, calls } = harness(t);
-  await dispatch("foreign", "hello", "intruder");
-  await dispatch("elsewhere", "hello", "owner", "other");
-  assert.deepEqual(Object.keys(store.data), ["thread", "seen"]);
-  await dispatch("request", "/id 0031", "intruder", "other");
-  assert.equal(sent.length, 0);
-  assert.equal(calls.length, 0);
+test("QQ group replies can be disabled independently of explicit proactive posts", async (t) => {
+  const settings = { ...qq, groupReplies: false };
+  const off = harness(t, { settings });
+  await off.dispatch("question", "hello", "anyMember", "anyGroup");
+  await off.dispatch("status", "/status");
+  assert.deepEqual(off.sent, []);
+  assert.deepEqual(off.calls, []);
+  assert.deepEqual(Object.keys(off.store.data), ["thread", "seen"]);
+  const { service, sent } = provider(settings);
+  await assert.rejects(service.replyGroup(message("mid"), "reply"));
+  await service.sendGroup("测试群", "hello", "newMember");
+  assert.equal(sent.length, 1);
+  assert.equal(
+    sent[0].body.markdown.content,
+    '<qqbot-at-user id="newMember" /> hello',
+  );
+  assert.equal(sent[0].body.msg_id, undefined);
+});
+
+test("QQ mentions need no enrollment and store only the latest member per group for 24 hours", async (t) => {
+  const { dispatch, sent, store, calls } = harness(t, {
+    settings: { ...qq, groups: [] },
+  });
+  const before = Date.now();
+  await dispatch("question", "private-question", "first", "other");
+  await dispatch("next", "/status", "nextMember", "other");
+  await dispatch("replay", "/help", "another", "anotherGroup");
+  await dispatch("replay", "/help", "another", "anotherGroup");
+  assert.equal(sent.length, 3);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].text, "private-question");
+  const recent = store.data.recentGroups;
+  assert.deepEqual(
+    recent.map(({ id, member }) => [id, member]),
+    [
+      ["anotherGroup", "another"],
+      ["other", "nextMember"],
+    ],
+  );
+  for (const row of recent) {
+    assert.deepEqual(Object.keys(row).sort(), ["at", "id", "member"]);
+    assert.ok(row.at >= before && row.at <= Date.now());
+  }
+  assert.doesNotMatch(
+    JSON.stringify(store.data),
+    /private-question|answer|first|\/status|\/help/,
+  );
   const old = process.env.CODEX_IM_HOME;
   const home = await mkdtemp(join(tmpdir(), "codex-im-qq-fixture-"));
   process.env.CODEX_IM_HOME = home;
@@ -305,51 +393,44 @@ test("QQ discovery is local only, expires from settings and is scoped to bot and
     await unlink(join(home, "qq.state.json"));
     await rmdir(home);
   });
-  store.data.groupCandidates.push({
-    id: "stale",
-    member: "x",
-    code: "",
-    at: Date.now() - 1801000,
+  const hour = 3600000;
+  const yesterday = {
+    id: "prior",
+    member: "member",
+    at: Date.now() - 23 * hour,
+  };
+  await save("qq.state.json", {
+    ...store.data,
+    identity: "qq:app:owner",
+    recentGroups: [
+      ...recent,
+      yesterday,
+      { id: "stale", member: "m", at: Date.now() - 24 * hour },
+      { id: "future", member: "m", at: Date.now() + hour },
+      { id: "bad", member: "*", at: Date.now() },
+      { id: "bad", member: "m", at: "today" },
+    ],
   });
-  await save("qq.state.json", { ...store.data, identity: "qq:app:owner" });
-  assert.deepEqual(await groupCandidates(qq), [
-    { id: "other", member: "intruder", code: "0031" },
-  ]);
-  assert.deepEqual(await groupCandidates({ ...qq, owner: "replacement" }), []);
+  assert.deepEqual(await recentGroups(qq), [...recent, yesterday]);
+  assert.deepEqual(await recentGroups({ ...qq, owner: "replacement" }), []);
+  assert.deepEqual(await recentGroups({ ...qq, appId: "replacement" }), []);
+  assert.deepEqual(await recentGroups({ ...qq, owner: "" }), []);
 });
 
-test("QQ commands strip only this bot's leading SDK mention", async (t) => {
-  const { dispatch, sent, store, calls } = harness(t);
-  const incoming = dispatchEvent(
-    "GROUP_AT_MESSAGE_CREATE",
-    {
-      id: "request",
-      content: "  <@!app>  /id 0071 ",
-      group_openid: "g1",
-      timestamp: new Date().toISOString(),
-      author: { member_openid: "m2" },
-    },
-    qq.appId,
-  ).msg;
-  await dispatch(
-    incoming.messageId,
-    incoming.content,
-    incoming.senderId,
-    incoming.groupOpenid,
-  );
-  assert.equal(store.data.groupCandidates[0].code, "0071");
-  assert.equal(store.data.groupCandidates[0].member, "m2");
-  assert.equal(sent.length, 0);
-  await dispatch("status", "<@app>/status");
-  assert.match(sent[0].body.content, /新对话/);
-  await dispatch("ask", "<@!app> 请解释 <@other> 的提问");
-  await dispatch("mention", "<@other> /new");
-  await dispatch("reset", "<@!app> /new");
-  assert.deepEqual(
-    calls.map((c) => c.text),
-    ["请解释 <@other> 的提问", "<@other> /new"],
-  );
-  assert.match(sent.at(-1).body.content, /新对话/);
+test("QQ recent groups stay bounded to 32, refreshing moves a group to the front", async (t) => {
+  const { dispatch, store } = harness(t);
+  for (let i = 0; i < 32; i++)
+    await dispatch("m" + i, "/status", "member", "g" + i);
+  await dispatch("refresh", "/help", "newMember", "g0");
+  await dispatch("next", "/status", "member", "g32");
+  const rows = store.data.recentGroups;
+  assert.equal(rows.length, 32);
+  assert.equal(new Set(rows.map((r) => r.id)).size, 32);
+  assert.equal(rows[0].id, "g32");
+  assert.equal(rows[1].id, "g0");
+  assert.equal(rows[1].member, "newMember");
+  assert.equal(rows.at(-1).id, "g2");
+  assert.ok(!rows.some((r) => r.id === "g1"));
 });
 
 test("QQ /more follows the member and group, clears on reset, follow-up, and eviction", async (t) => {
@@ -364,7 +445,7 @@ test("QQ /more follows the member and group, clears on reset, follow-up, and evi
   await dispatch("wrong-group", "/more", "m1", "g2");
   assert.match(sent.at(-1).body.content, /没有待续/);
   await dispatch("status", "/status");
-  await dispatch("next", "<@app> /more");
+  await dispatch("next", "/more");
   assert.match(sent.at(-1).body.content, /private-marker/);
   const count = sent.length;
   await dispatch("next", "/more");
@@ -382,10 +463,7 @@ test("QQ /more follows the member and group, clears on reset, follow-up, and evi
   assert.match(sent.at(-1).body.content, /没有待续/);
   assert.doesNotMatch(JSON.stringify(store.data), /private-marker/);
   const members = Array.from({ length: 17 }, (_, i) => "m" + i);
-  const lru = harness(t, {
-    settings: { ...qq, groups: [{ ...group, members }] },
-    run: () => long,
-  });
+  const lru = harness(t, { run: () => long });
   for (const member of members) await lru.dispatch(member, "问", member);
   await lru.dispatch("evicted", "/more", members[0]);
   assert.match(lru.sent.at(-1).body.content, /没有待续/);
@@ -399,7 +477,7 @@ test(
   async (t) => {
     const started = Promise.withResolvers();
     const unblock = Promise.withResolvers();
-    const { router, calls, sent } = harness(t, {
+    const { router, calls, sent, store } = harness(t, {
       run: () => {
         started.resolve();
         return unblock.promise;
@@ -412,7 +490,7 @@ test(
       await router.accept(message("other", "/status", "m2"));
       await router.accept(message("other", "/status", "m2"));
       await router.accept(message("help", "/help"));
-      await router.accept(message("overflow"));
+      await router.accept(message("overflow", "hello", "lastMember"));
       // The fake provider and control handlers use only promises. Yield once
       // without waiting for the blocked model queue.
       await new Promise((resolve) => setImmediate(resolve));
@@ -429,6 +507,7 @@ test(
     }
     await router.pending;
     assert.equal(calls.length, 8);
+    assert.equal(store.data.recentGroups[0].member, "lastMember");
   },
 );
 
@@ -476,9 +555,7 @@ test("QQ conversations separate sender + group, deduplicate independently and ca
 
 test("QQ isolated thread count stays bounded and evicts the least recently used first", async (t) => {
   const members = Array.from({ length: 17 }, (_, i) => "m" + i);
-  const { dispatch, forgotten } = harness(t, {
-    settings: { ...qq, groups: [{ ...group, members }] },
-  });
+  const { dispatch, forgotten } = harness(t);
   for (let i = 0; i < 16; i++) await dispatch(String(i), "hi", members[i]);
   await dispatch("recent", "hi", members[0]);
   await dispatch("new", "hi", members[16]);

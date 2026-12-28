@@ -329,7 +329,8 @@ test("all metadata is checked before any download, including channel-specific UR
   for (const filename of ["a.exe", "run.cmd", "a.svg", "a.docm", "a.zip"])
     await rejects([{ ...document, filename }], /仅支持/);
   await rejects(Array(5).fill(image), /最多/);
-  await rejects(Array(2).fill({ ...image, size: 11 * 1024 * 1024 }), /最多/);
+  await rejects(Array(2).fill({ ...image, size: 51 * 1024 * 1024 }), /最多/);
+  await rejects([{ ...document, size: 100 * 1024 * 1024 + 1 }], /100 MiB/);
 });
 
 test("response limits and malformed content fail with safe errors", async () => {
@@ -337,7 +338,7 @@ test("response limits and malformed content fail with safe errors", async () => 
     [document],
     /最多/,
     async () =>
-      new Response(pdf, { headers: { "Content-Length": "25000000" } }),
+      new Response(pdf, { headers: { "Content-Length": "104857601" } }),
   );
   await rejects([document], /附件格式/, async () => new Response("not a PDF"));
   await rejects(
@@ -359,6 +360,44 @@ test("response limits and malformed content fail with safe errors", async () => 
   huge.writeUInt32BE(8000, 16);
   huge.writeUInt32BE(8000, 20);
   await rejects([image], /图片尺寸过大/, async () => new Response(huge));
+});
+
+test("the receiver allows exactly 100 MiB of plaintext and excludes WeChat padding", async (t) => {
+  const size = 100 * 1024 * 1024;
+  const msg = structuredClone(fileItem);
+  msg.file_item.file_name = "notes.txt";
+  msg.file_item.len = String(size);
+  delete msg.file_item.md5;
+  async function* stream() {
+    const cipher = createCipheriv("aes-128-ecb", key, null);
+    const block = Buffer.alloc(256 * 1024, 65);
+    for (let n = 0; n < size; n += block.length) yield cipher.update(block);
+    yield cipher.final();
+  }
+  const { files, cleanup } = await loadAttachments(
+    "weixin", [msg], undefined, async () =>
+      new Response(stream(), { headers: { "content-length": String(size + 16) } }),
+  );
+  t.after(cleanup);
+  assert.equal((await lstat(files[0].path)).size, size);
+  assert.equal(files[0].text, undefined);
+});
+
+test("declared sizes reserve the remaining message budget before any oversized body is consumed", async () => {
+  let downloads = 0;
+  let reads = 0;
+  const get = async () => {
+    downloads++;
+    return {
+      status: 200,
+      headers: new Headers({ "content-length": "8192" }),
+      body: { async *[Symbol.asyncIterator]() { reads++; yield pdf; } },
+    };
+  };
+  await rejects([image, { ...document, size: 100 * 1024 * 1024 - 1 }], /100 MiB/, get);
+  await rejects([{ ...document, size: pdf.length }], /附件格式/, get);
+  assert.equal(downloads, 2);
+  assert.equal(reads, 0);
 });
 
 test("text has a combined 16 KiB inline limit, disk file stays complete", async (t) => {
@@ -412,7 +451,7 @@ test("streamed limits cover unknown lengths and failed batches leave no earlier 
   await rejects([image, document], /最多/, async () =>
     ++count === 1
       ? new Response(png)
-      : new Response(Readable.from(Array(20).fill(megabyte))),
+      : new Response(Readable.from(Array(100).fill(megabyte))),
   );
   assert.equal(count, 2);
   assert.deepEqual(await readdir(root), []);

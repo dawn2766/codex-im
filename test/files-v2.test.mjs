@@ -55,6 +55,7 @@ test("v0.1 config upgrades without granting file export or changing owner/thread
   });
   const c = await config();
   assert.equal(c.filesEnabled, false);
+  assert.equal(c.fileMaxMiB, 100);
   assert.equal(c.qq.permission, "read-only");
   assert.equal(c.weixin.prompt, "");
   assert.ok(!("preset" in c.qq));
@@ -72,6 +73,34 @@ test("v0.1 config upgrades without granting file export or changing owner/thread
   assert.equal(c.qq.threadId, "old");
   assert.deepEqual(c.extra, { x: 1 });
   await assert.rejects(readExport(c, "qq", "report.pdf"), /not enabled/);
+});
+test("MCP reports the new default for both chats and preserves explicit export limits", async (t) => {
+  const { base, root } = await make(t);
+  const old = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = path.join(base, "state");
+  t.after(() =>
+    old === undefined
+      ? delete process.env.CODEX_IM_HOME
+      : (process.env.CODEX_IM_HOME = old),
+  );
+  for (const cap of [undefined, 20, 3, 100]) {
+    const expected = cap ?? 100;
+    await save("config.json", {
+      workspace: root,
+      filesEnabled: true,
+      fileMaxMiB: cap,
+    });
+    assert.equal((await config()).fileMaxMiB, expected);
+    const { result } = await handle({
+      id: 1,
+      method: "tools/call",
+      params: { name: "status", arguments: {} },
+    });
+    assert.deepEqual(JSON.parse(result.content[0].text).fileLimitMiB, {
+      qq: expected,
+      weixin: expected,
+    });
+  }
 });
 test("approved relative and absolute export paths return exact original filename and bytes", async (t) => {
   const { root, cfg } = await make(t);
@@ -122,7 +151,8 @@ test("rejects traversal, outside paths, directories, secret names, hard links an
 });
 test("limits enforce local consent, zero-length, per-platform cap and invalid config before transfer", async (t) => {
   const { root, cfg } = await make(t);
-  assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "qq"), 20);
+  assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "qq"), 100);
+  assert.equal(fileLimitMiB({}, "qq"), 100);
   assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "weixin"), 100);
   await writeFile(path.join(root, "empty"), Buffer.alloc(0));
   await assert.rejects(readExport(cfg, "qq", "empty"), /1 byte/);
@@ -133,6 +163,12 @@ test("limits enforce local consent, zero-length, per-platform cap and invalid co
     readExport({ ...cfg, fileMaxMiB: 1 }, "qq", "big.dat"),
     /1 MiB/,
   );
+  await truncate(big, 100 * 1024 * 1024 + 1);
+  for (const channel of ["qq", "weixin"])
+    await assert.rejects(
+      readExport({ ...cfg, fileMaxMiB: 100 }, channel, "big.dat"),
+      /100 MiB/,
+    );
   await assert.rejects(
     readExport({ ...cfg, fileMaxMiB: 250 }, "weixin", "report.pdf"),
     /fileMaxMiB/,

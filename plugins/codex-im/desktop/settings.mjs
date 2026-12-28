@@ -1,5 +1,5 @@
 // Local control-room domain. Never exposes provider responses, credentials, or owner IDs.
-import { access, realpath, rename, unlink } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { qrRequire as require } from "../src/runtime.mjs";
@@ -14,6 +14,7 @@ import {
   validId,
   acquire,
   channels,
+  listenerProfile,
 } from "../src/config.mjs";
 import {
   permissionName,
@@ -29,8 +30,8 @@ import {
   exportDirectory,
 } from "../src/files.mjs";
 import { listModels, turnBudget } from "../src/codex.mjs";
-import { groupList, groupCandidates } from "../src/qq-groups.mjs";
-import { detectCodex, persistSetup } from "../src/setup.mjs";
+import { groupList, recentGroups } from "../src/qq-groups.mjs";
+import { changeBinding, detectCodex, persistSetup } from "../src/setup.mjs";
 import { provisionQQ, pairQQ } from "../src/qq.mjs";
 import { login } from "../src/weixin.mjs";
 import { reapDeadDesktopLock } from "./supervisor.mjs";
@@ -84,7 +85,9 @@ function publicConfig(c) {
     model: c[n].model || "",
     effort: c[n].effort || "",
     prompt: c[n].prompt || "",
-    ...(n === "qq" ? { groups: groupList(c.qq.groups) } : {}),
+    ...(n === "qq"
+      ? { groups: groupList(c.qq.groups), groupReplies: c.qq.groupReplies }
+      : {}),
   });
   return {
     workspace: c.workspace,
@@ -125,7 +128,12 @@ async function validate(input, prior, detect) {
     record(
       input[n],
       ["permission", "model"],
-      ["prompt", "effort", "engine", ...(n === "qq" ? ["groups"] : [])],
+      [
+        "prompt",
+        "effort",
+        "engine",
+        ...(n === "qq" ? ["groups", "groupReplies"] : []),
+      ],
     );
   if (typeof input.filesEnabled !== "boolean")
     bad("Choose whether file export is enabled.");
@@ -237,12 +245,16 @@ async function validate(input, prior, detect) {
     );
   }
   try {
+    if (input.qq.groupReplies !== undefined) {
+      if (typeof input.qq.groupReplies !== "boolean") throw Error();
+      next.qq.groupReplies = input.qq.groupReplies;
+    }
     next.qq.groups = groupList(
       input.qq.groups === undefined ? prior.qq.groups : input.qq.groups,
     );
   } catch {
     bad(
-      "请核对群与成员 OpenID、唯一别名和推送设置。Check group/member IDs, unique aliases and notification settings.",
+      "请核对群 OpenID 和别名，确保没有重复。Check group IDs and unique aliases.",
     );
   }
   return next;
@@ -319,33 +331,6 @@ export function qrImage(raw, channel) {
   return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
 }
 
-// Stage private state without reading it. Restore it if the corresponding config
-// update fails; a newly bound owner never inherits old cursors, replies or threads.
-async function changeBinding(args, remove, commit) {
-  const staged = [];
-  let saved = false;
-  try {
-    for (const suffix of remove
-      ? [".auth.json", ".state.json"]
-      : [".state.json"]) {
-      const src = file(args.channel + suffix),
-        bak = src + "." + randomUUID() + ".tmp";
-      try {
-        await rename(src, bak);
-        staged.push([src, bak]);
-      } catch (e) {
-        if (e.code !== "ENOENT") throw e;
-      }
-    }
-    await commit(args);
-    saved = true;
-  } finally {
-    for (const [dst, bak] of staged.reverse()) {
-      if (saved) await unlink(bak);
-      else await rename(bak, dst);
-    }
-  }
-}
 export function createSettings(overrides = {}) {
   // Dependencies are a programmatic test seam, never accepted from a browser.
   const ops = {
@@ -379,7 +364,9 @@ export function createSettings(overrides = {}) {
     });
     let release;
     try {
-      release = await ops.lock(beforeLock ? await beforeLock() : channel);
+      const scope = beforeLock ? await beforeLock() : channel;
+      // Address-book edits still use the setup commit lock and revision check.
+      if (scope !== null) release = await ops.lock(scope);
       if (closed) bad("The manager is closing.", 409);
       const result = await fn();
       if (!background) return result;
@@ -521,7 +508,7 @@ export function createSettings(overrides = {}) {
         },
         config: publicConfig(c),
         defaultWorkspace: defaultWorkspace(),
-        groupCandidates: await groupCandidates(c.qq).catch(() => []),
+        recentGroups: await recentGroups(c.qq).catch(() => []),
         revision: revision(c),
         bound: {
           qq:
@@ -696,9 +683,18 @@ export function createSettings(overrides = {}) {
           (k) => !channels.includes(k) && old[k] !== updated[k],
         );
         const affected = channels.filter(
-          (n) => shared || !isDeepStrictEqual(updated[n], old[n]),
+          (n) =>
+            shared ||
+            !isDeepStrictEqual(
+              listenerProfile(updated, n),
+              listenerProfile(old, n),
+            ),
         );
-        for (const n of channels) if (!affected.includes(n)) next[n] = prior[n];
+        for (const n of channels) {
+          if (affected.includes(n)) continue;
+          next[n] =
+            n === "qq" ? { ...prior[n], groups: updated.qq.groups } : prior[n];
+        }
         if (
           !body.allowFull &&
           affected.some((n) => next[n].permission === "danger-full-access")
@@ -728,6 +724,11 @@ export function createSettings(overrides = {}) {
             stopped.push(n);
           }
         }
+        if (
+          !affected.length &&
+          !isDeepStrictEqual(updated.qq.groups, old.qq.groups)
+        )
+          return null;
         return affected.length === 1 ? affected[0] : undefined;
       };
       try {

@@ -1,6 +1,7 @@
 import { version } from "./version.mjs";
 import { createInterface } from "node:readline";
 import { boundedText, channelName } from "./config.mjs";
+import { GroupAddressError, openId } from "./qq-groups.mjs";
 import { FileSelectionError } from "./files.mjs";
 import { notify, notifyFile, notifyGroup, status } from "./services.mjs";
 import { openSettings } from "./runtime.mjs";
@@ -42,7 +43,7 @@ const specs = [
   {
     name: "notify_file",
     description:
-      "Send one explicitly requested local attachment to the owner's DM. Defaults to QQ. Requires an authorized file inside the enabled export directory. No URLs or folders.",
+      "Send one explicitly requested file from the enabled export directory to the owner's DM. Defaults to QQ. Check status for the configured limit (up to 100 MiB). No URLs, folders or automatic retries.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,7 +64,7 @@ const specs = [
   {
     name: "notify_group",
     description:
-      "Post one explicitly authorized text to a QQ group. All group members can read it. Do not share private data or files.",
+      "Post one requested public QQ group message. Specify exactly one saved alias or explicit groupOpenid. Never guess a destination, send private data or files, or retry an uncertain post.",
     inputSchema: {
       type: "object",
       properties: {
@@ -71,7 +72,14 @@ const specs = [
           type: "string",
           minLength: 1,
           maxLength: 32,
-          description: "Enabled alias from status.qqNotificationGroups.",
+          description: "Exact alias from status.qqNotificationGroups.",
+        },
+        groupOpenid: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Group OpenID for this bot, not a QQ group number. No saved alias required.",
         },
         text,
         member: {
@@ -79,10 +87,10 @@ const specs = [
           minLength: 1,
           maxLength: 64,
           description:
-            "Only for an explicit @mention. One approved member OpenID in this group.",
+            "Only for an explicit @mention. One member OpenID in this group.",
         },
       },
-      required: ["alias", "text"],
+      required: ["text"],
       additionalProperties: false,
     },
     annotations: outbound,
@@ -98,7 +106,8 @@ const specs = [
 function errorMessage(e, name) {
   if (name === "open_settings")
     return "无法打开本机配置。请检查 Node.js 22.16+、npm 与浏览器，或安装 GitHub Release 中的 Windows 控制台。";
-  if (e instanceof FileSelectionError) return e.message;
+  if (e instanceof FileSelectionError || e instanceof GroupAddressError)
+    return e.message;
   if (e instanceof ApiError) {
     const hint = deliveryHint(e);
     if (hint) return e.message + "。" + hint + "请勿自动重发或改发其他渠道。";
@@ -160,6 +169,16 @@ export async function handle(
     )
       return err(-32602, "Invalid tool or arguments");
   }
+  if (name === "notify_group") {
+    const direct = Object.hasOwn(a, "groupOpenid");
+    if (
+      direct === Object.hasOwn(a, "alias") ||
+      (direct && !openId(a.groupOpenid))
+    )
+      return err(-32602, "Specify exactly one QQ group alias or groupOpenid.");
+    if (Object.hasOwn(a, "member") && !openId(a.member))
+      return err(-32602, "Invalid QQ member OpenID.");
+  }
   try {
     const dm = () =>
       channelName(Object.hasOwn(a, "channel") ? a.channel : channel.default);
@@ -168,7 +187,11 @@ export async function handle(
       open_settings: () => api.openSettings(),
       notify: () => api.notify(dm(), boundedText(a.text)),
       notify_group: () =>
-        api.notifyGroup(a.alias, boundedText(a.text), a.member),
+        api.notifyGroup(
+          a.alias ?? { groupOpenid: a.groupOpenid },
+          boundedText(a.text),
+          a.member,
+        ),
       notify_file: () => api.notifyFile(dm(), a.path),
     };
     const text = await call[name]();

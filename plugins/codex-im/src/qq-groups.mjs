@@ -11,8 +11,7 @@ export const openId = (s) =>
   typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s);
 
 export function groupList(groups = []) {
-  if (!Array.isArray(groups) || groups.length > 16)
-    throw Error("Configure up to 16 QQ groups.");
+  if (!Array.isArray(groups)) throw Error("Expected QQ group addresses.");
   const ids = new Set(),
     names = new Set();
   return groups.map((group) => {
@@ -24,27 +23,41 @@ export function groupList(groups = []) {
       )
     )
       throw Error("Choose unique QQ group OpenIDs.");
-    const { id, members, alias = "", notify = false } = group;
+    // Keep aliases from old address books, discard the former allowlists.
+    const { id, alias = "" } = group;
     if (
-      !Array.isArray(members) ||
-      !members.length ||
-      members.length > 32 ||
-      !members.every(openId) ||
-      new Set(members).size !== members.length
-    )
-      throw Error("Choose 1–32 unique member OpenIDs for each QQ group.");
-    if (
-      typeof notify !== "boolean" ||
+      (Object.hasOwn(group, "notify") && typeof group.notify !== "boolean") ||
       typeof alias !== "string" ||
       !/^[a-zA-Z0-9_\p{Script=Han}-]{0,32}$/u.test(alias) ||
-      (notify && !alias) ||
       names.has(alias.toLowerCase())
     )
       throw Error("Use a unique group alias for notifications.");
     ids.add(id);
     if (alias) names.add(alias.toLowerCase());
-    return { id, members: [...members], alias, notify };
+    return { id, alias };
   });
+}
+
+export class GroupAddressError extends Error {}
+
+// An unknown alias must never be interpreted as a real destination ID.
+export function groupAddress(groups, target) {
+  if (typeof target === "string" && target) {
+    const group = groups.find((g) => g.alias === target);
+    if (group) return group.id;
+    throw new GroupAddressError(
+      "未找到该群别名。请用 status 核对别名，或直接指定群 OpenID。",
+    );
+  }
+  if (
+    target &&
+    typeof target === "object" &&
+    Object.keys(target).length === 1 &&
+    Object.hasOwn(target, "groupOpenid") &&
+    openId(target.groupOpenid)
+  )
+    return target.groupOpenid;
+  throw new GroupAddressError("请指定一个群别名或群 OpenID。");
 }
 
 // The sole place allowed to create an interactive tag. Untrusted model text
@@ -56,32 +69,34 @@ export function groupContent(text, member) {
   return qqBody(boundedText(text), tag);
 }
 
-const recent = (rows = [], now = Date.now()) =>
-  rows.filter(
-    (r) =>
-      openId(r?.id) &&
-      openId(r.member) &&
-      /^\d{4,8}$|^$/.test(r.code) &&
-      r.at <= now &&
-      now - r.at < 30 * 60_000,
-  );
+// Bounded local address book for optional proactive posts. An incoming
+// mention is sufficient for discovery. Never persist the question or answer.
+function recent(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter(
+      (r) =>
+        openId(r?.id) &&
+        openId(r.member) &&
+        Number.isSafeInteger(r.at) &&
+        r.at <= now &&
+        now - r.at < 24 * 60 * 60_000,
+    )
+    .slice(0, 32);
+}
 
-export async function groupCandidates(qq) {
+export async function recentGroups(qq) {
   if (!validId(qq?.appId) || !validId(qq.owner)) return [];
   const state = await readState("qq", "qq:" + qq.appId + ":" + qq.owner);
-  return recent(state.groupCandidates).map(({ id, member, code }) => ({
-    id,
-    member,
-    code,
-  }));
+  return recent(state.recentGroups);
 }
 
 const help =
   "@机器人 提问或发送指令。/more 继续阅读，/new 新对话，/status 查看状态。仅文字，回复全群可见。";
 
 // The SDK serializes callbacks. A slow model turn must not block private DMs,
-// pairing discovery or shutdown. Only the bounded group queue touches the
-// isolated client. The listener store contains receipts, never chat history.
+// other listeners or shutdown. Only the bounded group queue touches the
+// isolated client. The listener store contains routing metadata, never chat history.
 export function createGroupRouter({
   cfg,
   service,
@@ -91,18 +106,17 @@ export function createGroupRouter({
   factory = async (options) =>
     new (await import("./codex.mjs")).GroupCodex(options),
 }) {
-  const groups = groupList(cfg.qq.groups);
   const threads = new Map();
   const pages = new ReplyPages(1);
   const pending = new Set();
   let work,
     client,
     running,
-    lastDiscovery = 0,
     queued = 0,
     quick = 0,
     closed = false;
-  let tail = Promise.resolve(),
+  let inbox = Promise.resolve(),
+    tail = Promise.resolve(),
     controls = Promise.resolve();
   const valid = async () =>
     !closed &&
@@ -151,12 +165,25 @@ export function createGroupRouter({
     return pages.start(key, output)[0];
   }
 
-  async function handle(m, text, key, receipt, fast) {
-    if (store.data.groupSeen?.includes(receipt) || !(await valid())) return;
+  // Persist in arrival order. Fast /status can overtake a queued question,
+  // but finishing the question later must not replace the last sender.
+  async function record(m, receipt, at) {
+    if (store.data.groupSeen?.includes(receipt) || !(await valid()))
+      return false;
     await store.update((s) => ({
       groupSeen: [...(s.groupSeen || []).slice(-511), receipt],
+      recentGroups: [
+        { id: m.group, member: m.sender, at },
+        ...recent(s.recentGroups)
+          .filter((r) => r.id !== m.group)
+          .slice(0, 31),
+      ],
     }));
-    if (!(await valid())) return;
+    return true;
+  }
+
+  async function handle(m, text, key, fast, recorded) {
+    if (!(await recorded) || !(await valid())) return;
     let answer;
     if (fast) {
       if (text === "/status") {
@@ -195,41 +222,9 @@ export function createGroupRouter({
         typeof m.text !== "string"
       )
         return;
-      // Only a validated GROUP_AT_MESSAGE_CREATE reaches this route. Some
-      // clients retain our leading mention. Preserve other mentions as text.
-      const text = m.text
-        .trim()
-        .replace(/^<@!?([a-zA-Z0-9_-]{1,128})>\s*/u, (prefix, id) =>
-          id === cfg.qq.appId ? "" : prefix,
-        );
-      const request = /^\/id(?:\s+(\d{4,8}))?$/.exec(text);
-      if (request) {
-        // Discovery is a local hint only, never an enrollment or a reply.
-        const at = Date.now();
-        if (at - lastDiscovery < 1000) return;
-        lastDiscovery = at;
-        if (!(await valid())) return;
-        const row = {
-          id: m.group,
-          member: m.sender,
-          code: request[1] || "",
-          at,
-        };
-        await store.update((s) => ({
-          groupCandidates: [
-            row,
-            ...recent(s.groupCandidates, at)
-              .filter((r) => r.id !== row.id || r.member !== row.member)
-              .slice(0, 15),
-          ],
-        }));
-        return;
-      }
-      if (
-        !text ||
-        !groups.some((g) => g.id === m.group && g.members.includes(m.sender))
-      )
-        return;
+      if (cfg.qq.groupReplies === false) return;
+      const text = m.text.trim();
+      if (!text) return;
       const key = m.group + ":" + m.sender;
       const receipt = createHash("sha256")
         .update(key + ":" + m.id)
@@ -243,8 +238,11 @@ export function createGroupRouter({
       pending.add(receipt);
       if (fast) quick++;
       else queued++;
+      const at = Date.now();
+      const recorded = inbox.then(() => record(m, receipt, at));
+      inbox = recorded.catch(() => {});
       const next = (fast ? controls : tail)
-        .then(() => handle(m, text, key, receipt, fast))
+        .then(() => handle(m, text, key, fast, recorded))
         .catch(() => {
           if (!signal.aborted)
             console.error(

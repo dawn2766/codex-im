@@ -109,7 +109,7 @@ const descriptions = {
   stopping: "Waiting for the listener to release the channel.",
   external:
     "This channel is locked outside this manager. Stop the other listener or setup first.",
-  retrying: "Connection worker exited. Retrying with bounded backoff.",
+  retrying: "Connection interrupted. Reconnecting.",
   error:
     "Listener stopped. Check binding, permissions, network and installation before restarting.",
 };
@@ -232,6 +232,8 @@ export function createSupervisor({
           readyAt = Date.now();
           mark(r, name, "running");
         }
+        if (m?.type === "retrying" && name === "qq" && r.state !== "retrying")
+          mark(r, name, "retrying");
         if (m?.type === "external") external = true;
         if (m?.type === "repair") r.repair = true;
         if (

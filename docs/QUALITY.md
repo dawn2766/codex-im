@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.9.0
+# Verification · Codex IM 0.10.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -7,13 +7,23 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Unit and integration tests | Binding and PIN flows, prompt and model choices, mobile permission migration, duplicate and busy behavior, interruption, stale settings, file restrictions, rebind during selection, provider errors, group isolation, aliases, optional mentions, upgrade and rollback |
 | Native Codex | A clean marketplace installation discovers all five tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. Two group turns have no tools or private identity. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
 | Dot | Synthetic HTTP MCP traffic, signed callback verification, restricted DNS fallback, channel filters, key rotation, expiry, cancellation, restart recovery, reply context isolation, write-ahead duplicate suppression and ambiguous delivery |
-| Browser | Edge at desktop and compact widths. Configuration, risk confirmation, saved preferences, listener restart, one-time sign-in, background receipt of a simulated WeChat `/status` while the browser is closed and clean shutdown |
+| Background service | Disposable profiles exercise sign-in, configuration, risk confirmation, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
+| Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
+| File transfers | Offline fixtures exercise a 100 MiB QQ multipart upload, a 100 MiB WeChat streaming upload and encrypted download, byte limits, cancellation and temporary file cleanup. Saved export limits survive upgrades |
 | Windows installer | ZIP extraction, pinned npm packages, generated shortcuts, Unicode and short paths, upgrading a running disposable manager and preserving unrelated files |
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
+
+**Listener lifecycle.** The desktop manager runs independently of Codex. Closing and reopening Codex leaves active listeners running. Loading the plugin starts the MCP tools only. Restart stopped listeners in **Connections**. The browser test exercises closing the settings page and reopening it against the same manager. It does not automate a full Codex desktop restart.
 
 ## Live checks
 
 Each heading identifies the version actually exercised. Offline adapters can verify multipart boundaries, temporary file cleanup and typing requests. They cannot prove that a particular client renders the indicator, that all reply parts reach a phone or that a local model can read a given document.
+
+### 0.10.0 development build · QQ group reply on Windows
+
+With group replies on and no notification groups configured, an owner selected the bot from QQ’s mention menu and sent one short test prompt. The bot returned the requested answer in that same group exactly once. The settings page recorded the interaction.
+
+Proactive group posts and outgoing member mentions were checked offline only. A caller must supply either a saved `alias` or an explicit `groupOpenid`. The group reply switch applies only to incoming mentions. The plugin requires no local enrollment, separate posting switch or recent group interaction for a proactive post. QQ permissions and quotas still apply. No live 100 MiB transfer was attempted.
 
 ### 0.9.0 · Private chat tests on Windows
 
@@ -68,7 +78,7 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.9.0
+node scripts/smoke-codex-plugin.mjs codex 0.10.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -77,11 +87,11 @@ The plugin discovery check requires the installed native plugin. The engine chec
 
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.9.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.10.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.
 
-For a 0.9.0 check, send a small, non-sensitive UTF-8 file containing a unique marker to a local Codex DM. Check the returned marker, then test an image with a vision-capable model. Request a long answer and compare the numbered parts with the original answer. Verify that `/more` continues in the same chat. For Dot, check that a long answer used one `reply` tool call. Record the client, channel, observed parts and whether an indicator appeared separately.
+To check files, send a small, non-sensitive UTF-8 file containing a unique marker to a local Codex DM. Check the returned marker, then test an image with a vision-capable model. Request a long answer and compare the numbered parts with the original answer. Verify that `/more` continues in the same chat. For Dot, check that a long answer used one `reply` tool call. Record the client, channel, observed parts and whether an indicator appeared separately.
 
 For an optional reminder check, first confirm that your account can schedule the task. Request a harmless reminder in one authorized DM, inspect the saved schedule in Dot and verify which chat receives it. A reply confirming the request and a notification delivered at the intended time are separate checks. Revoke the test schedule when finished.

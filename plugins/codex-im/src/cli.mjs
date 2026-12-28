@@ -9,6 +9,7 @@ import {
   channelName,
   acquire,
   ensureWorkspace,
+  listenerProfile,
 } from "./config.mjs";
 import {
   notify,
@@ -18,7 +19,7 @@ import {
   channel,
 } from "./services.mjs";
 import { createGroupRouter } from "./qq-groups.mjs";
-import { detectCodex, runSetup, persistSetup } from "./setup.mjs";
+import { detectCodex, runSetup, persistPairing } from "./setup.mjs";
 import { pairQQ } from "./qq.mjs";
 import { login } from "./weixin.mjs";
 import { serve } from "./mcp.mjs";
@@ -81,7 +82,7 @@ async function listen(name) {
     fileRoot: cfg.fileRoot,
     fileMaxMiB: cfg.fileMaxMiB,
     turnTimeoutMinutes: cfg.turnTimeoutMinutes,
-    channel: cfg[name],
+    channel: listenerProfile(cfg, name),
     dot: cfg.dot,
   });
   const verifyConfig = async () =>
@@ -146,12 +147,13 @@ async function listen(name) {
       ". Ctrl+C stops.",
   );
   ac.signal.throwIfAborted();
-  tell("ready");
+  if (name !== "qq") tell("ready");
   try {
     await s.listen(
       (m) => (m.group ? groups?.accept(m) : bridge.accept(m)),
       ac.signal,
       store,
+      tell,
     );
   } finally {
     ac.abort();
@@ -185,7 +187,7 @@ try {
       );
     const c = await config(),
       auth = await login({ signal: ac.signal });
-    await persistSetup({
+    await persistPairing({
       prior: c,
       next: {
         ...c,
@@ -213,7 +215,7 @@ try {
         "For QR setup use setup. For manual pairing supply CODEX_IM_QQ_SECRET locally.",
       );
     const owner = await pairQQ(c.qq?.appId, secret, { signal: ac.signal });
-    await persistSetup({
+    await persistPairing({
       prior: c,
       next: {
         ...c,
@@ -233,8 +235,18 @@ try {
   } else if (cmd === "notify")
     console.log(await notify(channelName(name), args.join(" ")));
   else if (cmd === "notify-group") {
+    const target = name === "--openid" ? { groupOpenid: args.shift() } : name;
     const member = args[0] === "--mention" ? args.splice(0, 2)[1] : undefined;
-    console.log(await notifyGroup(name, args.join(" "), member));
+    if (
+      !target ||
+      !args.length ||
+      args[0] === "--openid" ||
+      args[0] === "--mention"
+    )
+      throw Error(
+        "Use notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT",
+      );
+    console.log(await notifyGroup(target, args.join(" "), member));
   } else if (cmd === "notify-file") {
     if (args.length !== 1)
       throw Error('Use notify-file qq|weixin "path/to/file" (one path).');
@@ -242,7 +254,7 @@ try {
   } else if (cmd === "listen") await listen(name);
   else {
     console.log(
-      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group ALIAS [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
+      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }

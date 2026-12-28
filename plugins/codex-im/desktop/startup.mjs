@@ -4,7 +4,14 @@ import { stat, lstat, unlink, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { config, file, readJSON, save, channels } from "../src/config.mjs";
+import {
+  config,
+  file,
+  readJSON,
+  save,
+  channels,
+  listenerProfile,
+} from "../src/config.mjs";
 const pref = "desktop-login.json";
 function message(publicMessage) {
   return Object.assign(Error(publicMessage), { publicMessage });
@@ -97,7 +104,7 @@ async function footprint(channel) {
         c.fileRoot,
         c.fileMaxMiB,
         c.turnTimeoutMinutes,
-        c[channel],
+        listenerProfile(c, channel),
         ...(c.dot?.id ? [c.dot.id] : []),
       ]),
     )

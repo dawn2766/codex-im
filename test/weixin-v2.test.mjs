@@ -64,12 +64,17 @@ test("iLink securely uploads the original file bytes and messages a native file 
     upload.u.searchParams.get("encrypted_query_param"),
     "signed+slot=/=",
   );
-  assert.deepEqual(Object.keys(upload.init.headers), ["Content-Type"]);
+  assert.deepEqual(upload.init.headers, {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": String(r.filesize),
+  });
+  assert.equal(upload.init.duplex, "half");
   assert.ok(upload.init.signal instanceof AbortSignal);
   const d = createDecipheriv("aes-128-ecb", Buffer.from(r.aeskey, "hex"), null);
-  assert.equal(upload.init.body.length, r.filesize);
+  const body = Buffer.from(await new Response(upload.init.body).arrayBuffer());
+  assert.equal(body.length, r.filesize);
   assert.deepEqual(
-    Buffer.concat([d.update(upload.init.body), d.final()]),
+    Buffer.concat([d.update(body), d.final()]),
     attachment.bytes,
   );
   const { msg } = JSON.parse(send.init.body);
@@ -92,6 +97,37 @@ test("iLink securely uploads the original file bytes and messages a native file 
       },
     },
   ]);
+});
+test("WeChat streams a 100 MiB snapshot, including the final padding block", async () => {
+  const bytes = Buffer.alloc(100 * 1024 * 1024);
+  let reserve, uploaded = 0, sent = 0;
+  const channel = weixinChannel(auth, {
+    fetcher: async (url, init) => {
+      if (url.endsWith("/getuploadurl")) {
+        reserve = JSON.parse(init.body);
+        return ok({ upload_param: "ticket" });
+      }
+      if (url.endsWith("/sendmessage")) {
+        assert.equal(uploaded, bytes.length + 16);
+        sent++;
+        return ok({ ret: 0 });
+      }
+      const request = new Request(url, init);
+      assert.equal(request.headers.get("content-length"), String(reserve.filesize));
+      const key = Buffer.from(reserve.aeskey, "hex");
+      const decrypt = createDecipheriv("aes-128-ecb", key, null);
+      const hash = createHash("md5");
+      for await (const chunk of request.body) {
+        assert.ok(chunk.length <= 256 * 1024);
+        uploaded += chunk.length;
+        hash.update(decrypt.update(chunk));
+      }
+      assert.equal(hash.update(decrypt.final()).digest("hex"), reserve.rawfilemd5);
+      return new Response(null, { headers: { "x-encrypted-param": "receipt" } });
+    },
+  });
+  await channel.sendFile({ name: "archive.zip", bytes }, "ctx");
+  assert.equal(sent, 1);
 });
 test("full trusted upload URL takes precedence and unsafe/redirect/credentialed hosts never receive bytes", async () => {
   const good = "https://novac2c.cdn.weixin.qq.com/new/upload?token=volatile";
@@ -122,6 +158,7 @@ test("file sends require a reply context, safe filename and bytes; no path or UR
     { name: "../sample.pdf", bytes: attachment.bytes },
     { name: "..\\evil", bytes: attachment.bytes },
     { name: "ok", bytes: Buffer.alloc(0) },
+    { name: "big", bytes: Buffer.alloc(100 * 1024 * 1024 + 1) },
     { name: ".", bytes: attachment.bytes },
     { name: "ok", bytes: "https://invalid.test/secret" },
   ])

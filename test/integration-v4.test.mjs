@@ -205,12 +205,20 @@ test("MCP opens settings only on explicit invocation, validates group arguments 
   assert.doesNotMatch(JSON.stringify(bad), /private-ticket/);
   const args = { alias: "team", text: "ok" };
   assert.ok((await call("notify_group", { ...args, member: null }, {})).error);
-  const blocked = await call("notify_group", args, {
-    notifyGroup: async () => {
-      throw new ApiError("QQ", 400, 40034105);
-    },
-  });
-  assert.match(blocked.result.content[0].text, /群主/);
+  for (const [code, hint] of [
+    [40034101, /不在目标群/],
+    [40054003, /不在目标群/],
+    [40054002, /禁言/],
+    [40034105, /群主/],
+    [40034100, /上限/],
+  ]) {
+    const blocked = await call("notify_group", args, {
+      notifyGroup: async () => {
+        throw new ApiError("QQ", 400, code);
+      },
+    });
+    assert.match(blocked.result.content[0].text, hint);
+  }
 });
 test("MCP distinguishes QQ send restrictions and the WeChat reply window without redirecting or retrying", async () => {
   for (const [channel, code, hint] of [
