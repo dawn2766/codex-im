@@ -1,0 +1,21 @@
+{
+  "name": "ternpost-im",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Owner-bound WeChat & QQ messaging for Codex",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "test": "node --test",
+    "bench": "node scripts/bench.mjs",
+    "check": "node scripts/check.mjs",
+    "im": "node plugins/ternpost/src/cli.mjs"
+  },
+  "dependencies": {
+    "@tencent-connect/qqbot-nodejs": "1.1.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}

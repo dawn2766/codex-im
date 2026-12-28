@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "ternpost": {
+      "command": "node",
+      "cwd": ".",
+      "args": ["./src/cli.mjs", "mcp"],
+      "env_vars": ["TERNPOST_HOME", "LOCALAPPDATA", "XDG_CONFIG_HOME"]
+    }
+  }
+}

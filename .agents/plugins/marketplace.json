@@ -1,0 +1,20 @@
+{
+  "name": "ternpost-labs",
+  "interface": {
+    "displayName": "Ternpost · 燕邮"
+  },
+  "plugins": [
+    {
+      "name": "ternpost",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ternpost"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Communication"
+    }
+  ]
+}

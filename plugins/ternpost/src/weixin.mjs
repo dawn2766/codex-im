@@ -1,0 +1,256 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
+import { createRequire } from "node:module";
+import { boundedText, validId } from "./config.mjs";
+import { ApiError, jsonRequest, pause, retryDelay } from "./net.mjs";
+
+const BASE = "https://ilinkai.weixin.qq.com";
+export function origin(s = BASE) {
+  const u = new URL(s);
+  if (
+    u.protocol !== "https:" ||
+    !/(^|\.)weixin\.qq\.com$/i.test(u.hostname) ||
+    u.username ||
+    u.password ||
+    u.port ||
+    u.pathname !== "/" ||
+    u.search ||
+    u.hash
+  )
+    throw Error("Unexpected iLink API origin.");
+  return u.origin;
+}
+const base_info = { channel_version: "0.1.0", bot_agent: "Ternpost/0.1.0" };
+function headers(token) {
+  return {
+    "Content-Type": "application/json",
+    "iLink-App-Id": "bot",
+    "iLink-App-ClientVersion": "256",
+    AuthorizationType: "ilink_bot_token",
+    "X-WECHAT-UIN": Buffer.from(String(randomBytes(4).readUInt32BE())).toString(
+      "base64",
+    ),
+    ...(token ? { Authorization: "Bearer " + token } : {}),
+  };
+}
+async function promptPin(signal) {
+  if (!process.stdin.isTTY)
+    throw Error("Phone verification requires a local interactive terminal.");
+  process.stderr.write("Enter the digits shown by your WeChat app (hidden): ");
+  const rl = createInterface({
+    input: process.stdin,
+    output: new Writable({
+      write(_c, _e, cb) {
+        cb();
+      },
+    }),
+    terminal: true,
+  });
+  try {
+    return (await rl.question("", { signal })).trim();
+  } finally {
+    rl.close();
+    process.stderr.write("\n");
+  }
+}
+export async function login({
+  print = console.log,
+  fetcher = fetch,
+  signal,
+  qrDisplay,
+  readPin = promptPin,
+  wait = pause,
+} = {}) {
+  const q = await jsonRequest(
+    "iLink",
+    BASE + "/ilink/bot/get_bot_qrcode?bot_type=3",
+    {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ local_token_list: [] }),
+      signal,
+    },
+    fetcher,
+  );
+  if (!q.qrcode || !q.qrcode_img_content)
+    throw Error("iLink did not issue a QR code.");
+  if (qrDisplay) qrDisplay(q.qrcode_img_content);
+  else {
+    try {
+      createRequire(import.meta.url)("qrcode-terminal").generate(
+        q.qrcode_img_content,
+        { small: true },
+      );
+    } catch {}
+    print("Pair using this temporary QR link: " + q.qrcode_img_content);
+  }
+  let host = BASE,
+    pin,
+    attempts = 0,
+    failures = 0;
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const deadlineSignal = AbortSignal.timeout(
+      Math.max(1, deadline - Date.now()),
+    );
+    const pollSignal = signal
+      ? AbortSignal.any([signal, deadlineSignal])
+      : deadlineSignal;
+    let r;
+    try {
+      const u = new URL("/ilink/bot/get_qrcode_status", host);
+      u.searchParams.set("qrcode", q.qrcode);
+      if (pin) u.searchParams.set("verify_code", pin);
+      r = await jsonRequest(
+        "iLink",
+        u.toString(),
+        { headers: headers(), signal: pollSignal },
+        fetcher,
+        40000,
+      );
+      failures = 0;
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (
+        e instanceof TypeError ||
+        e?.name === "TimeoutError" ||
+        (e instanceof ApiError && (e.status >= 500 || e.status === 429))
+      ) {
+        await wait(
+          Math.min(retryDelay(failures++), Math.max(0, deadline - Date.now())),
+          signal,
+        );
+        continue;
+      }
+      throw e;
+    }
+    if (
+      ["need_verifycode", "confirmed_but_need_verifycode"].includes(r.status)
+    ) {
+      if (++attempts > 3)
+        throw Error("Phone verification was not accepted; pairing stopped.");
+      pin = await readPin(pollSignal);
+      if (!/^\d{2,12}$/.test(pin))
+        throw Error("Invalid phone verification code; no credentials saved.");
+      continue;
+    }
+    if (r.status === "scaned" || r.status === "scaned_but_redirect")
+      pin = undefined;
+    if (r.status === "confirmed") {
+      if (!r.bot_token || !validId(r.ilink_user_id))
+        throw Error("Binding did not return an owner and token.");
+      return {
+        token: r.bot_token,
+        owner: r.ilink_user_id,
+        base: origin(r.baseurl || BASE),
+        bot: r.ilink_bot_id || "",
+      };
+    }
+    if (r.status === "scaned_but_redirect" && r.redirect_host) {
+      host = origin("https://" + r.redirect_host);
+    } else if (!["wait", "scaned"].includes(r.status))
+      throw Error(
+        "Binding needs attention (" +
+          String(r.status).replace(/[^a-z_]/gi, "") +
+          "). This pairing attempt cannot complete; no credentials were saved.",
+      );
+    await wait(1500, signal);
+  }
+  throw Error("QR expired; run pairing again.");
+}
+export function weixinChannel(auth, { fetcher = fetch } = {}) {
+  const base = origin(auth.base);
+  if (!validId(auth.owner) || !auth.token)
+    throw Error("Invalid iLink binding.");
+  const call = (name, body, signal, ms) =>
+    jsonRequest(
+      "iLink",
+      base + "/ilink/bot/" + name,
+      {
+        method: "POST",
+        headers: headers(auth.token),
+        body: JSON.stringify({ ...body, base_info }),
+        signal,
+      },
+      fetcher,
+      ms,
+    );
+  async function send(text, ctx) {
+    if (!ctx)
+      throw Error("No reply context. Send the bot a private message first.");
+    await call("sendmessage", {
+      msg: {
+        from_user_id: "",
+        to_user_id: auth.owner,
+        client_id: randomUUID(),
+        message_type: 2,
+        message_state: 2,
+        item_list: [{ type: 1, text_item: { text: boundedText(text) } }],
+        context_token: ctx,
+      },
+    });
+  }
+  async function listen(accept, signal, store) {
+    let n = 0;
+    while (!signal.aborted) {
+      let batch;
+      try {
+        batch = await call(
+          "getupdates",
+          { get_updates_buf: store.data.cursor || "" },
+          signal,
+          42000,
+        );
+        n = 0;
+      } catch (e) {
+        if (signal.aborted) break;
+        if (
+          e instanceof ApiError &&
+          (e.code === -14 || e.status === 401 || e.status === 403)
+        )
+          throw Error("iLink login invalid. Pair again.");
+        await pause(retryDelay(n++), signal);
+        continue;
+      }
+      const messages = Array.isArray(batch.msgs) ? batch.msgs : [];
+      for (const m of messages) {
+        if (m.message_type !== 1 || m.from_user_id !== auth.owner || m.group_id)
+          continue;
+        const text = (m.item_list || [])
+          .filter((i) => i.type === 1)
+          .map((i) => i.text_item?.text ?? "")
+          .join("\n");
+        const id = m.message_id ?? m.client_id;
+        const time = Number(m.create_time_ms);
+        if (
+          !id ||
+          !text.trim() ||
+          !m.context_token ||
+          !Number.isFinite(time) ||
+          Date.now() - time > 300000
+        )
+          continue;
+        await accept({
+          id: String(id),
+          sender: m.from_user_id,
+          text,
+          reply: m.context_token,
+        });
+      }
+      if (
+        typeof batch.get_updates_buf === "string" &&
+        store.data.cursor !== batch.get_updates_buf
+      )
+        await store.update({ cursor: batch.get_updates_buf });
+      if (!messages.length) await pause(300, signal);
+    }
+  }
+  return {
+    identity: "weixin:" + auth.bot + ":" + auth.owner,
+    owner: auth.owner,
+    send,
+    listen,
+  };
+}

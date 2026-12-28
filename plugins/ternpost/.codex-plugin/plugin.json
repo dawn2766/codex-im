@@ -1,0 +1,23 @@
+{
+  "name": "ternpost",
+  "version": "0.1.0",
+  "description": "Private WeChat and QQ notifications and owner-bound Codex conversations.",
+  "author": {
+    "name": "dawn2766"
+  },
+  "homepage": "https://github.com/dawn2766/ternpost",
+  "repository": "https://github.com/dawn2766/ternpost",
+  "license": "MIT",
+  "keywords": ["messaging", "wechat", "qq", "codex"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Ternpost · 燕邮",
+    "shortDescription": "Your Codex, a message away.",
+    "longDescription": "Send a deliberate note to your own bound QQ or WeChat bot conversation. Pair a private companion to talk back to Codex.",
+    "developerName": "dawn2766",
+    "category": "Communication",
+    "brandColor": "#097D78",
+    "logo": "./assets/icon.png"
+  }
+}

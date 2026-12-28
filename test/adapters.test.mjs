@@ -1,0 +1,237 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { qqChannel, gateway, pairQQ } from "../plugins/ternpost/src/qq.mjs";
+import {
+  origin,
+  weixinChannel,
+  login,
+} from "../plugins/ternpost/src/weixin.mjs";
+import {
+  retryDelay,
+  jsonRequest,
+  truncate,
+} from "../plugins/ternpost/src/net.mjs";
+const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
+test("QQ auth refresh is singleflight; proactive and passive use different official payloads", async () => {
+  const requests = [];
+  let tokens = 0;
+  const svc = qqChannel(
+    { owner: "owner-1", appId: "app" },
+    {
+      secret: "test-only",
+      fetcher: async (u, o) => {
+        if (u.includes("bots.qq.com")) {
+          tokens++;
+          assert.equal(JSON.parse(o.body).clientSecret, "test-only");
+          return json({ access_token: "fake", expires_in: 7200 });
+        }
+        requests.push([u, o]);
+        return json({ id: "ok" });
+      },
+    },
+  );
+  await Promise.all([svc.send("A", "mid1"), svc.send("B")]);
+  assert.equal(tokens, 1);
+  assert.equal(
+    requests[0][0],
+    "https://api.sgroup.qq.com/v2/users/owner-1/messages",
+  );
+  assert.equal(requests[0][1].headers.Authorization, "QQBot fake");
+  assert.deepEqual(JSON.parse(requests[0][1].body), {
+    msg_type: 0,
+    content: "A",
+    msg_id: "mid1",
+    msg_seq: 1,
+  });
+  assert.equal(JSON.parse(requests[1][1].body).msg_id, undefined);
+});
+test("QQ send failure does not retry or expose upstream body", async () => {
+  let n = 0;
+  const svc = qqChannel(
+    { owner: "self", appId: "app" },
+    {
+      secret: "x",
+      fetcher: async () =>
+        ++n === 1
+          ? json({ access_token: "a", expires_in: 500 })
+          : json({ code: 123, message: "NEVER_ECHO_THIS" }, 403),
+    },
+  );
+  await assert.rejects(
+    svc.send("x"),
+    (e) => !e.message.includes("NEVER") && e.message.includes("403"),
+  );
+  assert.equal(n, 2);
+});
+test("SDK uses second message argument, permits only fresh human C2C and no other event shapes", async () => {
+  let cb,
+    stops = 0;
+  const accepted = [];
+  const m = {
+    kind: "c2c",
+    senderId: "owner",
+    content: "hey",
+    messageId: "1",
+    timestamp: new Date().toISOString(),
+  };
+  await gateway(
+    "app",
+    "secret",
+    async (x) => accepted.push(x),
+    new AbortController().signal,
+    () => ({
+      on(k, f) {
+        if (k === "message") cb = f;
+      },
+      async start() {
+        for (const z of [
+          { ...m, kind: "group" },
+          { ...m, kind: "guild" },
+          { ...m, senderIsBot: true },
+          { ...m, timestamp: "2000-12-01T00:00:00Z" },
+          m,
+        ])
+          await cb({ data: "middleware" }, z);
+      },
+      stop() {
+        stops++;
+      },
+    }),
+  );
+  assert.deepEqual(accepted, [
+    { sender: "owner", id: "1", text: "hey", reply: "1" },
+  ]);
+  assert.equal(stops, 1);
+});
+test("QQ enrollment requires full local nonce, never first-contact binding", async () => {
+  let code;
+  const id = await pairQQ("app", "secret", {
+    print: (x) => {
+      code = x.slice(x.lastIndexOf("bind "));
+    },
+    gatewayFn: async (_a, _s, accept, signal) => {
+      await accept({ text: "bind 000", sender: "other" });
+      assert.equal(signal.aborted, false);
+      await accept({ text: code, sender: "owner" });
+      assert.equal(signal.aborted, true);
+    },
+  });
+  assert.equal(id, "owner");
+  await assert.rejects(
+    pairQQ("app", "test", { print() {}, gatewayFn: async () => {} }),
+    /without a matching/,
+  );
+});
+test("iLink QR rejects unexpected status/origins and binds platform-confirmed userid only", async () => {
+  for (const bad of [
+    "http://ilinkai.weixin.qq.com",
+    "https://weixin.qq.com.example.org",
+    "https://a@weixin.qq.com",
+    "https://weixin.qq.com/extra",
+  ])
+    assert.throws(() => origin(bad));
+  const opts = {
+    qrDisplay() {},
+    fetcher: async (u) =>
+      u.includes("get_bot_qrcode")
+        ? json({ qrcode: "q", qrcode_img_content: "example" })
+        : json({
+            status: "confirmed",
+            ilink_user_id: "owner",
+            bot_token: "fake",
+            baseurl: "https://ilinkai.weixin.qq.com",
+          }),
+  };
+  assert.equal((await login(opts)).owner, "owner");
+  await assert.rejects(
+    login({
+      ...opts,
+      fetcher: async (u) =>
+        u.includes("get_bot_qrcode")
+          ? json({ qrcode: "q", qrcode_img_content: "example" })
+          : json({ status: "need_verifycode" }),
+    }),
+    /verification/,
+  );
+});
+test("iLink preserves int64 message ID, rejects groups/strangers/stale and attaches reply context", async () => {
+  const now = Date.now(),
+    m = {
+      message_type: 1,
+      message_id: 123,
+      from_user_id: "owner",
+      context_token: "ctx",
+      create_time_ms: now,
+      item_list: [{ type: 1, text_item: { text: "你好" } }],
+    };
+  let sent,
+    accepted = [],
+    store = {
+      data: {},
+      async update(x) {
+        Object.assign(this.data, x);
+        ac.abort();
+      },
+    },
+    ac = new AbortController();
+  const svc = weixinChannel(
+    { owner: "owner", token: "fake", bot: "bot" },
+    {
+      fetcher: async (u, o) => {
+        assert.equal(o.redirect, "error");
+        assert.equal(o.headers.Authorization, "Bearer fake");
+        if (u.endsWith("getupdates"))
+          return new Response(
+            JSON.stringify({
+              msgs: [
+                { ...m, from_user_id: "other" },
+                { ...m, group_id: "g" },
+                { ...m, create_time_ms: 1 },
+                m,
+              ],
+              get_updates_buf: "next",
+            }).replaceAll(
+              '"message_id":123',
+              '"message_id":9233372036854775811',
+            ),
+          );
+        sent = JSON.parse(o.body);
+        return json({ ret: 0 });
+      },
+    },
+  );
+  await svc.listen(async (x) => accepted.push(x), ac.signal, store);
+  assert.equal(store.data.cursor, "next");
+  assert.deepEqual(accepted, [
+    { id: "9233372036854775811", sender: "owner", text: "你好", reply: "ctx" },
+  ]);
+  await assert.rejects(svc.send("hello"), /No reply context/);
+  await svc.send("reply", "ctx");
+  assert.equal(sent.msg.to_user_id, "owner");
+  assert.equal(sent.msg.context_token, "ctx");
+  assert.equal(sent.msg.item_list[0].text_item.text, "reply");
+});
+test("iLink revoked credentials stop polling instead of request storm", async () => {
+  const s = weixinChannel(
+    { owner: "owner", token: "fake" },
+    { fetcher: async () => json({ ret: -14 }) },
+  );
+  await assert.rejects(
+    s.listen(() => {}, new AbortController().signal, { data: {} }),
+    /Pair again/,
+  );
+});
+test("backoff is bounded; Unicode truncation keeps code points intact", () => {
+  assert.ok(retryDelay(100) < 30300);
+  assert.ok(retryDelay(0) >= 500);
+  assert.ok([...truncate("🚀".repeat(2000))].length <= 1750);
+  assert.ok(!truncate("🚀".repeat(2000)).includes("�"));
+});
+test("HTTP errors never leak raw bodies", async () => {
+  await assert.rejects(
+    jsonRequest("QQ", "https://invalid.example", {}, async () =>
+      json({ code: 42, message: "private" }, 401),
+    ),
+    (e) => e.message.includes("401") && !e.message.includes("private"),
+  );
+});
