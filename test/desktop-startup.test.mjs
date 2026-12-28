@@ -80,7 +80,14 @@ test(
     const { tmpdir } = await import("node:os");
     const path = (await import("node:path")).default;
     const temp = await mkdtemp(path.join(tmpdir(), "ternpost-login-optin-"));
-    t.after(() => rm(temp, { recursive: true, force: true }));
+    t.after(() =>
+      rm(temp, {
+        recursive: true,
+        force: true,
+        maxRetries: 8,
+        retryDelay: 125,
+      }),
+    );
     const startup = path.join(temp, "启动 测试"),
       launcher = path.join(temp, "燕邮 Launch.vbs"),
       shortcut = path.join(startup, "Ternpost Listener.vbs");
