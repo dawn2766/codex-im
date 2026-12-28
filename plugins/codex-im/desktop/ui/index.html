@@ -548,7 +548,7 @@
       <section data-panel="commands" hidden>
         <div class="section-title"><h2 data-i="commands">指令速查</h2></div>
         <p class="intro" data-i="commandIntro">
-          点击复制，在微信或 QQ 私聊中发送。
+          点击复制。除 QQ 群聊指令外，请在微信或 QQ 私聊中发送。
         </p>
         <div class="search">
           <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg
@@ -743,9 +743,46 @@
               ></button>
             </div>
             <p class="hint" data-i="replyHint">
-              所有群成员均可提问，回复全群可见。群聊仅支持文字，无法访问私聊、Dot
-              或本机文件。
+              所有群成员都可以提问和安排定时任务。回复和任务结果全群可见。
             </p>
+            <div class="row permission">
+              <div>
+                <label for="groupPermission" data-i="groupPermission"
+                  >群聊权限</label
+                >
+                <p class="hint" id="groupAccessHint"></p>
+              </div>
+              <select
+                name="groupPermission"
+                id="groupPermission"
+                aria-describedby="groupAccessHint"
+              >
+                <option value="read-only" data-i="readonly">只读</option>
+                <option value="workspace-write" data-i="groupWrite">
+                  工作区读写
+                </option>
+                <option value="danger-full-access" data-i="full">
+                  完全权限
+                </option>
+              </select>
+            </div>
+            <div class="row permission">
+              <div>
+                <h3 data-i="groupJobs">定时任务</h3>
+                <p class="hint" data-i="jobsHint">
+                  @ 机器人后发送 /schedule 10m 总结进度。QQ
+                  需保持接收并允许群主动发言。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="text-action"
+                data-go="commands"
+                data-i="jobsExamples"
+              >
+                查看指令
+              </button>
+            </div>
             <section class="requests">
               <div class="line">
                 <h3 data-i="requests">最近互动</h3>

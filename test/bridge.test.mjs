@@ -206,6 +206,14 @@ test("local state initialization, serial updates, restart identity partition and
   await unlock();
   const s = await makeStore("qq", "identity");
   await Promise.all([s.update({ thread: id }), s.update({ seen: ["m1"] })]);
+  const route = { engine: "codex", epoch: "current" };
+  await s.update({ route });
+  const saved = s.data;
+  await s.update({ route: { ...route } });
+  assert.equal(s.data, saved);
+  // A queued reset may look redundant until the preceding update commits.
+  await Promise.all([s.update({ route: null }), s.update({ route })]);
+  assert.deepEqual((await makeStore("qq", "identity")).data.route, route);
   assert.deepEqual((await makeStore("qq", "identity")).data.seen, ["m1"]);
   assert.equal((await makeStore("qq", "other")).data.thread, undefined);
 });

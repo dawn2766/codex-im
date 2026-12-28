@@ -114,6 +114,7 @@ export async function status() {
     dotNotificationChannels: dot.notificationChannels,
     defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
     qqGroupReplies: c.qq.groupReplies,
+    qqGroupPermission: c.qq.groupPermission,
     qqNotificationGroups: groupList(c.qq.groups)
       .map((g) => g.alias)
       .filter(Boolean),

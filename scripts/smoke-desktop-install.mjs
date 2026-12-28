@@ -13,7 +13,7 @@ const zip=await realpath(process.argv[2]);
 const temp=await mkdtemp(path.join(os.tmpdir(),"codex-im-desktop-verify-"));
 const local=path.join(temp,"local"), extracted=path.join(temp,"Codex IM 安装"), setup=path.join(extracted,"setup");
 const menu=path.join(temp,"menu"), desktop=path.join(temp,"desktop"), startup=path.join(temp,"startup");
-const env={...process.env,CODEX_IM_HOME:path.join(temp,"test-profile"),CODEX_HOME:path.join(temp,"codex"),LOCALAPPDATA:local};
+const env={...process.env,CODEX_IM_TEST_STARTUP_DIR:"1",CODEX_IM_HOME:path.join(temp,"test-profile"),CODEX_HOME:path.join(temp,"codex"),LOCALAPPDATA:local};
 const wscript=path.join(process.env.SystemRoot,"System32","wscript.exe"), cscript=path.join(process.env.SystemRoot,"System32","cscript.exe");
 let launch;
 

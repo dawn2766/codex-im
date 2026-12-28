@@ -178,6 +178,7 @@ export async function createDotEvents(
     fail("STATE");
   }
   let timer,
+    immediate,
     running = false,
     closed = false,
     blocked = false;
@@ -271,6 +272,7 @@ export async function createDotEvents(
     session.abort();
     session = new AbortController();
     clearTimeout(timer);
+    clearImmediate(immediate);
   }
   async function clear(reason) {
     stopSession();
@@ -312,6 +314,7 @@ export async function createDotEvents(
   }
   function schedule(minDelay = 0) {
     clearTimeout(timer);
+    clearImmediate(immediate);
     if (closed || blocked || running) return;
     const due = Math.min(
       state.sub?.until ?? Infinity,
@@ -321,8 +324,10 @@ export async function createDotEvents(
       (state.history[0]?.time ?? Infinity) + DAY,
     );
     if (!Number.isFinite(due)) return;
-    timer = setTimeout(pump, Math.max(minDelay, due - Date.now(), 0));
-    timer.unref();
+    // Yield after a durable enqueue without waiting for a Windows timer tick.
+    const delay = Math.max(minDelay, due - Date.now());
+    if (delay > 0) timer = setTimeout(pump, delay).unref();
+    else immediate = setImmediate(pump).unref();
   }
 
   async function subscription(p, cancel) {

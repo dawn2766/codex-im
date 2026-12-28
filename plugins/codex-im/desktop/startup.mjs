@@ -1,6 +1,13 @@
-// Windows user opt-in only. No services, scheduled tasks, machine-wide settings or implicit channel selection.
+// Per-user Windows sign-in. Only channels the user starts in this manager can be remembered.
 import { execFile } from "node:child_process";
-import { stat, lstat, unlink, readFile, writeFile } from "node:fs/promises";
+import {
+  stat,
+  lstat,
+  mkdir,
+  unlink,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -20,6 +27,14 @@ function message(publicMessage) {
 // input code page or ANSI shortcut automation. Windows Script Host reads this
 // fixed windowed entry as UTF-16LE. No credentials, user commands or network.
 async function startupFolder() {
+  // The offline GUI fixture must never reach the Windows Startup folder.
+  if (process.env.CODEX_IM_TEST_STARTUP_DIR === "1") {
+    if (!path.isAbsolute(process.env.CODEX_IM_HOME || ""))
+      throw message("The startup fixture requires an isolated home.");
+    const dir = file("startup-fixture");
+    await mkdir(dir, { recursive: true });
+    return dir;
+  }
   const exe = path.win32.join(
     process.env.SystemRoot || "C:\\Windows",
     "System32",
@@ -88,11 +103,11 @@ export async function loginShortcut(
     );
   if (!enabled) await unlink(target);
 }
-async function footprint(channel) {
+export async function listenerFootprint(channel) {
   const c = await config();
   const s = await stat(file(channel + ".auth.json")).catch(() => null);
   if (!s?.isFile() || !c.workspace) return null; // Environment-only CLI credentials are not logon credentials.
-  // Never open credential bytes. A rebind or permission/workspace/model change requires explicit re-arming.
+  // Pin the binding and runtime settings without opening credential bytes.
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -115,70 +130,103 @@ export function createStartup(
   {
     platform = process.platform,
     edit = loginShortcut,
-    scope = footprint,
-    read = () => readJSON(pref, {}),
+    scope = listenerFootprint,
+    read = () => readJSON(pref, { version: 1, enabled: true, channels: {} }),
     write = (p) => save(pref, p),
-    clear = () =>
-      unlink(file(pref)).catch((e) => {
-        if (e.code !== "ENOENT") throw e;
-      }),
   } = {},
 ) {
   const supported = platform === "win32";
-  let tail = Promise.resolve();
+  let tail = Promise.resolve(),
+    failed = false;
   const one = (f) => {
     const p = tail.then(f);
-    tail = p.catch(() => {});
+    tail = p.catch(() => {
+      failed = true;
+    });
     return p;
   };
-  // Damaged optional login preferences must never block the GUI or authorize a listener.
-  const saved = () => read().catch(() => ({}));
+  // Existing version 1 lists predate the enabled flag. A missing file opts in
+  // future manual starts, but invalid data must never authorize a listener.
+  async function saved() {
+    const p = await read().catch(() => null);
+    if (
+      p?.version === 1 &&
+      (p.enabled === undefined || typeof p.enabled === "boolean") &&
+      p.channels &&
+      typeof p.channels === "object" &&
+      !Array.isArray(p.channels) &&
+      Object.entries(p.channels).every(
+        ([name, value]) =>
+          channels.includes(name) &&
+          typeof value === "string" &&
+          value.length > 0,
+      )
+    )
+      return p;
+    failed = true;
+    return { version: 1, enabled: false, channels: {} };
+  }
   async function snapshot() {
     if (!supported) return { supported: false, enabled: false, channels: [] };
     const p = await saved();
-    const enabled = channels.filter(
-      (c) => p?.version === 1 && typeof p?.channels?.[c] === "string",
-    );
+    const enabled = p.enabled !== false;
+    const names = enabled ? channels.filter((c) => p.channels[c]) : [];
     const ready = [];
-    for (const c of enabled) {
+    for (const c of names) {
       if ((await scope(c).catch(() => null)) === p.channels[c]) ready.push(c);
     }
     return {
       supported,
-      enabled: enabled.length > 0,
+      enabled,
       channels: ready,
-      ...(ready.length !== enabled.length ? { stale: true } : {}),
+      ...(ready.length !== names.length ? { stale: true } : {}),
+      ...(failed ? { error: true } : {}),
     };
+  }
+  async function apply(previous, enabled, chosen) {
+    // Persist an explicit off even if the OS refuses to remove the shortcut.
+    // An empty list needs no shortcut and must not launch an idle manager.
+    await write({ version: 1, enabled, channels: chosen });
+    if (Object.keys(chosen).length) {
+      try {
+        await edit(true);
+      } catch (e) {
+        await write(previous);
+        throw e;
+      }
+    } else if (Object.keys(previous.channels).length) {
+      await edit(false);
+    }
+    failed = false;
   }
   function set({ enabled }) {
     return one(async () => {
       if (!supported) throw message("此功能仅适用于 Windows。Windows only.");
-      if (!enabled) {
-        await clear();
-        await edit(false);
-        return { ok: true };
-      }
       const previous = await saved(),
         chosen = {};
-      for (const name of channels) {
-        if ((await supervisor.status(name)).state === "running") {
-          const value = await scope(name);
-          if (value) chosen[name] = value;
+      if (enabled) {
+        for (const name of channels) {
+          const value = supervisor.runningScope(name);
+          if (value && value === (await scope(name))) chosen[name] = value;
         }
       }
-      if (!Object.keys(chosen).length)
-        throw message(
-          "请先启动需要在登录时恢复的已绑定监听器。Start the listeners you want to resume first.",
-        );
-      await write({ version: 1, channels: chosen });
-      try {
-        await edit(true);
-      } catch (e) {
-        if (previous?.version === 1) await write(previous);
-        else await clear();
-        throw e;
-      }
+      await apply(previous, enabled, chosen);
       return { ok: true };
+    });
+  }
+  // Called only by the explicit Start action. A settings restart, login or
+  // automatic retry is never allowed to expand the persisted list.
+  function start(name) {
+    if (!supported) return supervisor.start(name);
+    return supervisor.start(name, {
+      onReady(value) {
+        if (!value) return;
+        void one(async () => {
+          const p = await saved();
+          if (p.enabled === false || value !== (await scope(name))) return;
+          await apply(p, true, { ...p.channels, [name]: value });
+        });
+      },
     });
   }
   // Only the authenticated local --login operation invokes this; the public HTTP surface never does.
@@ -186,17 +234,18 @@ export function createStartup(
     return one(async () => {
       if (!supported) return;
       const p = await saved();
-      if (p?.version !== 1) return;
+      if (p.enabled === false) return;
       for (const name of channels) {
-        const expect = p.channels?.[name];
-        if (typeof expect !== "string") continue;
+        const expected = p.channels[name];
+        if (!expected) continue;
         try {
-          if ((await scope(name)) === expect) await supervisor.start(name);
+          if ((await scope(name)) === expected)
+            await supervisor.start(name, { expected });
         } catch {
           /* A stale/external lock or changed binding never authorizes an automatic replacement. */
         }
       }
     });
   }
-  return { snapshot, set, restore };
+  return { snapshot, set, start, restore, idle: () => tail };
 }

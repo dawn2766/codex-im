@@ -28,6 +28,7 @@ export async function runDesktop() {
       exitSignal.abort();
       await web?.close();
       await Promise.allSettled([settings.close(), supervisor.close()]);
+      await startup.idle();
       await control?.close();
     })());
   const state = async () => {
@@ -83,7 +84,7 @@ export async function runDesktop() {
           publicMessage:
             "请先绑定该渠道并选择工作区。Pair the channel and select a workspace first.",
         });
-      await supervisor.start(channel);
+      await startup.start(channel);
       return { ok: true };
     },
     async stop({ channel }) {

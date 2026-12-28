@@ -2,13 +2,15 @@
 
 ## Local components
 
-Loading the plugin in Codex starts only a small stdio MCP server. The setup skill and optional Windows shortcut open the same independent settings manager. Restarting Codex leaves running listeners alone. Only Windows sign-in triggers the optional login script. It resumes accounts that were running under the manager at opt-in and still match their saved bindings and settings. [Windows setup](windows-install.md#resuming-at-windows-sign-in)
+Loading the plugin in Codex starts only a small stdio MCP server. The setup skill and optional Windows shortcut open the same independent settings manager. Restarting Codex leaves running listeners alone.
+
+**Windows sign-in recovery** is on by default. Each manually started listener joins the list on its first ready signal. Only Windows sign-in triggers the login script. It resumes accounts with matching bindings and runtime settings. Automatic retries and settings restarts cannot expand the list. Disabling recovery persists across restarts. [Windows setup](windows-install.md#resuming-at-windows-sign-in)
 
 The listener opens the local Codex app-server over child-process pipes when needed. An optional HTTP MCP endpoint exposes three tools and one event to the owner’s Dot through a private OpenAI tunnel. The plugin opens no public listener.
 
 | MCP tool | Authority |
 | --- | --- |
-| `status` | Local configuration, permission ceilings, file limits, saved QQ group aliases, lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
+| `status` | Local configuration, private permission ceilings, file limits, QQ group replies and permissions (`qqGroupReplies`, `qqGroupPermission`), saved group aliases, lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
 | `open_settings` | Opens the local browser. On first setup it can install pinned runtime dependencies into the private user directory. The one-time URL stays local |
 | `notify` | One explicitly requested DM to the owner of the specified channel |
 | `notify_file` | One approved regular file from the configured export root to a bound DM |
@@ -32,7 +34,27 @@ For new, resumed and pinned local threads, the bridge sends the current identity
 
 Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner.
 
-**QQ group replies.** `qq.groupReplies` controls only responses to mentions. The adapter accepts group @ events and full-group events with a structured mention of the bot. QQ groups have a separate model-only process, temporary directory and ephemeral threads keyed by group and member. The bridge checks native isolation, an empty environment list and absence of inherited instructions before submitting group text. An unsupported server fails closed.
+### QQ group permissions
+
+`qq.groupReplies` controls the handling of mentions across all groups the bot joins. The adapter accepts group @ events and full-group events with a structured mention of the bot. Every member can ask questions, create jobs and use the group permission. A temporary thread belongs to one member in one group. Replies and the group’s shared text files are visible to the entire group.
+
+`qq.groupPermission` is independent of private chat permissions. The group command `/permission` only reports it.
+
+| Local setting | Tools available to group members |
+| --- | --- |
+| `read-only` | List and read UTF-8 files in the group directory |
+| `workspace-write` (default) | Also create and replace UTF-8 files in that directory |
+| `danger-full-access` | Native Codex with commands, network access and filesystem access outside the workspace, without per-command approval |
+
+The first two settings use only the isolated `group_files` tool. The bridge checks native tool isolation, empty environments, no inherited instructions and a read-only sandbox without network access before using the model. It rejects unsupported servers. File operations are scoped to `qq-groups/<group key>/` under the configured workspace. The key depends on the bot, bound owner and group. Each text file is limited to 256 KiB. Group chat ignores incoming attachments.
+
+**Full access requires local confirmation.** All members of all groups, including future groups, can then operate the computer. The shared directory boundary and text restrictions do not constrain native commands. Use this mode only with trusted groups.
+
+### QQ group jobs
+
+The QQ listener uses one timer and the computer’s clock. Group jobs are separate from Codex desktop automations and Dot reminders. `/schedule` starts a fresh model task under the group permission. `/remind` posts text directly. Both post one message to the originating group through QQ’s proactive API. Only the creator in that group can list or cancel their pending jobs using `/jobs` and `/cancel`.
+
+The listener stores the job text, schedule, sender, destination, workspace and permission in `qq.state.json`. Jobs survive restarts if still in the future. Missed occurrences are skipped. Changing the workspace or group permission invalidates existing jobs. The listener records each occurrence before running it, so uncertain sends are never replayed. Keep QQ reception and group replies enabled. Platform permissions and availability still determine delivery. [Group commands and limits](QQ.md#群内定时任务与提醒)
 
 **Proactive QQ group posts.** A group OpenID works without a local switch, registration or recent activity. The optional `qq.groups` address book maps saved aliases to group OpenIDs. Saving an alias takes effect immediately. Removing one leaves direct addressing available. QQ can still reject posts based on group permissions or platform limits. [QQ configuration and CLI examples](QQ.md)
 

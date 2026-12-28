@@ -103,6 +103,28 @@ async function setup(t, mock = accept, options = {}) {
   };
 }
 
+test("fresh events dispatch on the next turn, while retries wait for backoff", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const { app, history, snapshot } = await setup(t, (item, n) =>
+    n === 2 ? { status: 503 } : accept(item),
+  );
+  await sub(app, params());
+  await app.publish(message());
+  assert.equal(snapshot().queue[0].attempts, 0);
+  await new Promise(setImmediate);
+  assert.equal(history.length, 2);
+  assert.equal(snapshot().queue[0].attempts, 1);
+  const delay = snapshot().queue[0].due - Date.now();
+  t.mock.timers.tick(delay - 1);
+  await new Promise(setImmediate);
+  assert.equal(history.length, 2);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.equal(history.length, 3);
+  assert.equal(history[2].body, history[1].body);
+  assert.equal(app.status().pending, 0);
+});
+
 test("local progress separates callback acceptance, waiting and replies by channel without exposing text", async (t) => {
   const { app } = await setup(t, (entry) =>
     entry.data.data?.channel === "qq" ? { status: 403 } : accept(entry),

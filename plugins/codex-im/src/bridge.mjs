@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { readState, save, stateFile } from "./config.mjs";
 import { ReplyPages } from "./replies.mjs";
 import {
@@ -22,6 +23,7 @@ const dotActivity = {
   slow: "已等待超过 2 分钟。请在 Dot 主会话查看处理进度。",
   failed: "消息未送达 Dot。请检查订阅和网络。",
   unconfirmed: "已请求发送回复，尚未确认送达。请勿重复提交。",
+  unavailable: "暂时无法获取 Dot 进度。",
 };
 const help = [
   "私聊指令",
@@ -86,6 +88,12 @@ export async function makeStore(channel, identity, conversationEpoch) {
     },
     update(patch) {
       const op = tail.then(async () => {
+        // Compare inside the queue. Receipt callbacks must always run.
+        if (
+          typeof patch !== "function" &&
+          Object.entries(patch).every(([k, v]) => isDeepStrictEqual(data[k], v))
+        )
+          return;
         const next = {
           ...data,
           ...(typeof patch === "function" ? patch(data) : patch),

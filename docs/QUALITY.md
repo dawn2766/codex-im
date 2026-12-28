@@ -1,11 +1,11 @@
-# Verification · Codex IM 0.10.0
+# Verification · Codex IM 0.11.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
 | Check | What it establishes |
 | --- | --- |
 | Unit and integration tests | Binding and PIN flows, prompt and model choices, mobile permission migration, duplicate and busy behavior, interruption, stale settings, file restrictions, rebind during selection, provider errors, group isolation, aliases, optional mentions, upgrade and rollback |
-| Native Codex | A clean marketplace installation discovers all five tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. Two group turns have no tools or private identity. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
+| Native Codex | A clean marketplace installation discovers all five tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. The isolation probe checks both top-level and inline tool declarations. A synthetic call goes through the real Codex app-server and writes a file under a disposable group root. Read-only mode offers no write action. Full mode exposes the native command tool, which the fixture does not invoke. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
 | Dot | Synthetic HTTP MCP traffic, signed callback verification, restricted DNS fallback, channel filters, key rotation, expiry, cancellation, restart recovery, reply context isolation, write-ahead duplicate suppression and ambiguous delivery |
 | Background service | Disposable profiles exercise sign-in, configuration, risk confirmation, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
 | Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
@@ -14,6 +14,23 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The desktop manager runs independently of Codex. Closing and reopening Codex leaves active listeners running. Loading the plugin starts the MCP tools only. Restart stopped listeners in **Connections**. The browser test exercises closing the settings page and reopening it against the same manager. It does not automate a full Codex desktop restart.
+
+## 0.11.0 · Group tasks, sign-in and local latency
+
+- Group tests verify separate files by bot, owner and group, text reads and writes, rejection of links and out-of-scope paths, and refusal of read-only writes. The desktop test rejects unconfirmed full access. Conversation tests check permission separation and refusal of remote escalation.
+- A simulated QQ clock and mocked provider cover reminders, one-time and daily tasks, private task management within a public group, missed occurrences, changes to permissions or workspace, original-group routing, and suppression of uncertain retries. No live group was contacted during this release.
+- A disposable Windows sign-in directory tests automatic enrollment after an explicit successful start, persistent opt-out, stale configuration, failed shortcut installation and recovery. The Edge test observes a real sign-in file written to the fixture directory. This does not simulate a complete Windows reboot.
+
+### Dot callback dispatch
+
+On Windows with Node 24.16.0, three paired runs of 100 sequential synthetic events compared the 0.10.0 dispatch path with 0.11.0 on the same machine. The ranges show the lowest and highest result across the three runs.
+
+| Local elapsed time | 0.10.0 | 0.11.0 |
+| --- | ---: | ---: |
+| Median | 13.06–13.47 ms | 5.47–6.26 ms |
+| 95th percentile | 19.28–26.10 ms | 6.68–10.17 ms |
+
+Run `node scripts/bench.mjs --dot` to measure the current build. The timer starts at local event publication and stops at the mocked callback entry. It covers configuration reads, permission checks, atomic state writes, signing and scheduling. It excludes state encryption, the tunnel, network, model execution and delivery to QQ or WeChat. Disk contention affects timing. A separate run during concurrent tests measured a 9.98 ms median. No end-to-end speedup is inferred.
 
 ## Live checks
 
@@ -78,7 +95,7 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.10.0
+node scripts/smoke-codex-plugin.mjs codex 0.11.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -87,7 +104,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.10.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.11.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

@@ -223,6 +223,10 @@ try {
           ...c.qq,
           owner,
           groups: [],
+          groupPermission:
+            c.qq.groupPermission === "read-only"
+              ? "read-only"
+              : "workspace-write",
           threadId: "",
           conversationEpoch: randomUUID(),
           settingsEpoch: randomUUID(),

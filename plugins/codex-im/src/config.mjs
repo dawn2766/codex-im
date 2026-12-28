@@ -122,6 +122,7 @@ export const defaults = {
     appId: "",
     owner: "",
     groupReplies: true,
+    groupPermission: "workspace-write",
     groups: [],
     ...channelDefaults,
   },

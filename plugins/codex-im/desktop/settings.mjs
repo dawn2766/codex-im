@@ -86,7 +86,11 @@ function publicConfig(c) {
     effort: c[n].effort || "",
     prompt: c[n].prompt || "",
     ...(n === "qq"
-      ? { groups: groupList(c.qq.groups), groupReplies: c.qq.groupReplies }
+      ? {
+          groups: groupList(c.qq.groups),
+          groupReplies: c.qq.groupReplies,
+          groupPermission: c.qq.groupPermission,
+        }
       : {}),
   });
   return {
@@ -132,7 +136,7 @@ async function validate(input, prior, detect) {
         "prompt",
         "effort",
         "engine",
-        ...(n === "qq" ? ["groups", "groupReplies"] : []),
+        ...(n === "qq" ? ["groups", "groupReplies", "groupPermission"] : []),
       ],
     );
   if (typeof input.filesEnabled !== "boolean")
@@ -211,6 +215,8 @@ async function validate(input, prior, detect) {
     for (const n of channels) {
       for (const k of ["permission", "model"])
         if (typeof input[n][k] !== "string") throw Error();
+      if (n === "qq" && input.qq.groupPermission !== undefined)
+        permissionName(input.qq.groupPermission);
       const profile = {
         permission: permissionName(input[n].permission),
         engine:
@@ -231,6 +237,12 @@ async function validate(input, prior, detect) {
       );
       next[n] = {
         ...prior[n],
+        ...(n === "qq"
+          ? {
+              groupPermission:
+                input.qq.groupPermission ?? prior.qq.groupPermission,
+            }
+          : {}),
         ...(moved ? { threadId: "", conversationEpoch: epoch } : {}),
         ...(changed || moved ? { settingsEpoch: randomUUID() } : {}),
         ...(profile.engine !== (prior[n].engine || "codex")
@@ -460,7 +472,16 @@ export function createSettings(overrides = {}) {
         if (!validId(owner)) throw Error();
       }
       auth = { secret: r.secret };
-      entry = { ...entry, appId: r.appId, owner, groups: [] };
+      entry = {
+        ...entry,
+        appId: r.appId,
+        owner,
+        groups: [],
+        groupPermission:
+          entry.groupPermission === "read-only"
+            ? "read-only"
+            : "workspace-write",
+      };
     }
     signal.throwIfAborted();
     j.view = { channel, status: "saving" };
@@ -697,7 +718,9 @@ export function createSettings(overrides = {}) {
         }
         if (
           !body.allowFull &&
-          affected.some((n) => next[n].permission === "danger-full-access")
+          (affected.some((n) => next[n].permission === "danger-full-access") ||
+            (affected.includes("qq") &&
+              next.qq.groupPermission === "danger-full-access"))
         )
           bad(
             "请先在本机确认完全权限风险。Confirm full access on this computer.",

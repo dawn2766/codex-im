@@ -90,9 +90,9 @@ export function qqChannel(
       "/groups/" + m.group,
     );
   }
-  async function sendGroup(target, text, member) {
+  async function sendGroup(target, text, member, signal) {
     const id = groupAddress(groups, target);
-    await deliver(groupContent(text, member), undefined, "/groups/" + id);
+    await deliver(groupContent(text, member), signal, "/groups/" + id);
   }
   // Receives only a pre-authorized file snapshot; never resolves paths or reuses
   // someone else's file_info. A completed upload alone is NOT a sent message.

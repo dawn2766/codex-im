@@ -26,7 +26,13 @@ const E = {
   promptHelp: "Sent to the model for this chat only. Keep secrets out.",
   groupReplies: "Reply to group mentions",
   replyHint:
-    "Any member can ask a question. Replies are public in the group. Text only, with no access to private chats, Dot or files.",
+    "Anyone can ask questions and schedule tasks. Replies and task results are visible to everyone in the group.",
+  groupPermission: "Group access",
+  groupWrite: "Workspace read & write",
+  groupJobs: "Scheduled tasks",
+  jobsHint:
+    "Mention the bot with /schedule 10m Summarize progress. Keep QQ listening and allow proactive group posts.",
+  jobsExamples: "Commands",
   recentHint: "Last 24 hours",
   scope:
     "Local runtime and file settings apply to both channels. Dot does not use your local workspace.",
@@ -150,7 +156,8 @@ const E = {
   accounts: "Chat accounts",
   related: "Chat & files",
   readMore: "Continue",
-  commandIntro: "Click to copy, then send in a WeChat or QQ private chat.",
+  commandIntro:
+    "Click to copy. Send in a private chat unless marked for QQ groups.",
   findCommand: "Search commands or descriptions",
   noMatches: "No matches. Try a different term.",
   showDot: "Manage connection",
@@ -482,6 +489,34 @@ const dynamic = {
     "切换工作区后，两个通道将在新工作区开始新会话。原有 Codex 对话和账号绑定会保留。",
     "After switching workspaces, both channels start new conversations in the new workspace. Existing Codex chats and account pairings are kept.",
   ],
+  groupReadHint: [
+    "只允许查看本群目录中的文本文件。",
+    "Read text files in this group’s folder only.",
+  ],
+  groupWriteHint: [
+    "每个群有独立目录。群成员可共同查看和编辑本群的文本文件。",
+    "Members can read and edit shared text files in their own group’s folder.",
+  ],
+  groupFullRisk: [
+    "所有群成员都能执行本机命令、联网、读写工作区外的文件，无需审批。仅适合可信群。",
+    "Every member of every group can run local commands, access the network and edit files outside the workspace without approval. Trusted groups only.",
+  ],
+  jobsReset: [
+    "更换工作区或群权限后，原来的群定时任务将失效。",
+    "Changing the workspace or group permission invalidates pending group tasks.",
+  ],
+  autoStartRisk: [
+    "Windows 登录时也会按此权限自动接收。",
+    "The same access applies when listening resumes at Windows sign-in.",
+  ],
+  startupWaiting: [
+    "已开启。启动接收后，下次登录 Windows 会自动恢复，无需打开 Codex。",
+    "Enabled. Start listening to resume at sign-in, even if Codex is closed.",
+  ],
+  startupErr: [
+    "登录启动保存失败，请关闭后重新开启。",
+    "Could not update sign-in. Turn it off and back on.",
+  ],
   startupEnable: ["开启自动接收", "Resume listeners at sign-in"],
   startupDisable: ["关闭自动接收", "Disable at sign-in"],
   startupOn: [
@@ -489,12 +524,12 @@ const dynamic = {
     "Will resume at the next Windows sign-in: ",
   ],
   startupOff: [
-    "先启动要接收的账号，再开启自动接收。登录时无需打开 Codex。",
-    "Start listening on the accounts you want to resume, then enable this option. Codex can stay closed.",
+    "已关闭。下次登录 Windows 后需要手动启动接收。",
+    "Disabled. Start listeners manually after signing in.",
   ],
   startupEnableBody: [
-    "下次登录 Windows 时将自动恢复以下通道。请保持电脑在线且不休眠。",
-    "These listeners will resume at the next Windows sign-in. Keep this computer awake and online.",
+    "今后手动启动的账号和当前运行的账号都会在登录 Windows 时自动接收。",
+    "Current and newly started listeners will resume at Windows sign-in.",
   ],
   startupDisableBody: [
     "将移除下次登录启动。已启动的监听不会停止。",
@@ -728,6 +763,32 @@ const commandGroups = [
       ],
     ],
   ],
+  [
+    "QQ 群聊 · 先 @ 机器人",
+    "QQ groups · Mention the bot first",
+    [
+      [
+        "/schedule 10m 总结进度",
+        "10 分钟后执行任务",
+        "Run in ten minutes",
+        "/schedule 10m Summarize progress",
+      ],
+      [
+        "/schedule daily 09:00 制定计划",
+        "每天按本机时间执行",
+        "Run every day in local time",
+        "/schedule daily 09:00 Plan the day",
+      ],
+      [
+        "/remind 15m 开会",
+        "定时提醒，不调用模型",
+        "Send a reminder without a model turn",
+        "/remind 15m Meeting",
+      ],
+      ["/jobs", "查看你在本群的定时任务", "Your scheduled tasks in this group"],
+      ["/cancel 123456", "按编号取消你的任务", "Cancel your task by ID"],
+    ],
+  ],
 ];
 function commands() {
   const list = $("#commandList");
@@ -835,6 +896,7 @@ function setFields(snapshot) {
     updateEfforts(ch, c[ch]?.effort || "");
   }
   field("groupReplies").checked = c.qq.groupReplies === true;
+  field("groupPermission").value = c.qq.groupPermission ?? "workspace-write";
   $("#groupList").replaceChildren();
   candidatesKey = "";
   for (const group of c.qq.groups || []) addGroup(group);
@@ -859,6 +921,7 @@ function readFields() {
       prompt: field(ch + "-prompt").value.trim(),
     };
   c.qq.groupReplies = field("groupReplies").checked;
+  c.qq.groupPermission = field("groupPermission").value;
   c.qq.groups = $$(".group").map(readGroup);
   return c;
 }
@@ -932,6 +995,7 @@ function profileChanged(a, b) {
 function changeList(current, base) {
   const list = codes.filter((c) => profileChanged(current[c], base[c]));
   if (
+    current.qq.groupPermission !== base.qq.groupPermission ||
     current.qq.groupReplies !== base.qq.groupReplies ||
     JSON.stringify(current.qq.groups) !== JSON.stringify(base.qq.groups)
   )
@@ -1262,6 +1326,21 @@ function updateControls() {
   $("#quit").disabled = locked;
 
   $("#addGroup").disabled = locked;
+  const gp = field("groupPermission").value;
+  text(
+    $("#groupAccessHint"),
+    tr(
+      gp === "danger-full-access"
+        ? "groupFullRisk"
+        : gp === "workspace-write"
+          ? "groupWriteHint"
+          : "groupReadHint",
+    ),
+  );
+  $("#groupAccessHint").classList.toggle(
+    "danger-text",
+    gp === "danger-full-access",
+  );
   for (const c of codes) paintProfile(c, locked);
   const goQQ = $("#goQQ");
   goQQ.hidden = snap?.channels.qq.state === "running";
@@ -1720,27 +1799,26 @@ function diagnostic() {
     box = $("#startup");
   box.hidden = !opt?.supported;
   if (opt?.supported) {
-    const enabled = opt.enabled,
-      managed = codes.filter((c) => s.channels?.[c]?.state === "running");
+    const enabled = opt.enabled;
     const channelLabels = (Array.isArray(opt.channels) ? opt.channels : [])
       .filter((c) => codes.includes(c))
       .map(tr);
     text(
       $("#startupSummary"),
-      opt.stale
-        ? tr("startupStale")
-        : enabled
-          ? tr("startupOn") + channelLabels.join(" / ")
-          : tr("startupOff"),
+      opt.error
+        ? tr("startupErr")
+        : opt.stale
+          ? tr("startupStale")
+          : !enabled
+            ? tr("startupOff")
+            : channelLabels.length
+              ? tr("startupOn") + channelLabels.join(" / ")
+              : tr("startupWaiting"),
     );
     const button = $("#startupToggle");
     text(button, tr(enabled ? "startupDisable" : "startupEnable"));
-    button.disabled =
-      state.ended ||
-      state.busy ||
-      !state.online ||
-      (!enabled && !managed.length);
-    button.title = enabled ? "" : tr("startupOff");
+    button.disabled = state.ended || state.busy || !state.online;
+    button.title = enabled ? "" : tr("startupEnableBody");
   }
 }
 function clearPairSecrets() {
@@ -1987,6 +2065,13 @@ for (const n of $$("[data-view],[data-go]"))
     if (n.dataset.profile) showProfile(n.dataset.profile);
     panel(name);
     render();
+    if (n.dataset.i === "jobsExamples") {
+      $("#commandSearch").value = "";
+      filterCommands();
+      const section = $("#commandList section:last-child");
+      $("button", section)?.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start" });
+    }
     if (n.dataset.target) {
       const destination = document.getElementById(n.dataset.target);
       destination.focus({ preventScroll: true });
@@ -2161,7 +2246,11 @@ form.addEventListener("submit", (e) => {
       if (
         !shared &&
         !changes.includes(ch) &&
-        !(ch === "qq" && config.qq.groupReplies !== old.qq.groupReplies)
+        !(
+          ch === "qq" &&
+          (config.qq.groupReplies !== old.qq.groupReplies ||
+            config.qq.groupPermission !== old.qq.groupPermission)
+        )
       )
         continue;
       if (profile.engine === "dot" && old[ch]?.engine !== "dot")
@@ -2177,11 +2266,22 @@ form.addEventListener("submit", (e) => {
         profile.permission === "workspace-write"
       )
         summary.push(tr(ch) + " · " + tr("allowWrite"));
+      if (ch === "qq" && config.qq.groupPermission === "danger-full-access") {
+        allowFull = true;
+        summary.push(tr("groupFullRisk"));
+      }
       if (profile.permission === "danger-full-access") {
         allowFull = true;
         summary.push(tr(ch) + " · " + tr("risk"));
       }
     }
+    if (allowFull && state.snap?.startup?.enabled)
+      summary.push(tr("autoStartRisk"));
+    if (
+      config.qq.groupPermission !== old.qq.groupPermission ||
+      (old.qq.groupReplies && config.workspace !== old.workspace)
+    )
+      summary.push(tr("jobsReset"));
     if (config.qq.groupReplies && !old.qq.groupReplies)
       summary.push(tr("verifyGroup"));
     if (restart.length) {
@@ -2246,9 +2346,9 @@ $("#startupToggle").addEventListener("click", () =>
     const names = codes
       .filter((c) => state.snap.channels[c]?.state === "running")
       .map(tr);
-    if (enabled && !names.length) return;
     const body = enabled
-      ? tr("startupEnableBody") + "\n\n" + names.join(" / ")
+      ? tr("startupEnableBody") +
+        (names.length ? "\n\n" + names.join(" / ") : "")
       : tr("startupDisableBody");
     if (await confirmLocal(k, body, k)) await api("startup", { enabled });
   }),

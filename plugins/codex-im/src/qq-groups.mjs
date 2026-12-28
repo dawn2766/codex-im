@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { boundedText, readState, validId } from "./config.mjs";
 import { ReplyPages } from "./replies.mjs";
+import { permissionName } from "./permissions.mjs";
+import { groupFile, groupFolder } from "./group-files.mjs";
+import { createGroupJobs, isGroupJobCommand, openId } from "./group-jobs.mjs";
 
-export const openId = (s) =>
-  typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s);
+export { openId };
 
 export function groupList(groups = []) {
   if (!Array.isArray(groups)) throw Error("Expected QQ group addresses.");
@@ -92,7 +94,12 @@ export async function recentGroups(qq) {
 }
 
 const help =
-  "@机器人 提问或发送指令。/more 继续阅读，/new 新对话，/status 查看状态。仅文字，回复全群可见。";
+  "@机器人 提问，回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看任务 · /cancel 编号 取消";
+const labels = {
+  "read-only": "只读",
+  "workspace-write": "工作区读写",
+  "danger-full-access": "完全权限",
+};
 
 // The SDK serializes callbacks. A slow model turn must not block private DMs,
 // other listeners or shutdown. Only the bounded group queue touches the
@@ -106,6 +113,10 @@ export function createGroupRouter({
   factory = async (options) =>
     new (await import("./codex.mjs")).GroupCodex(options),
 }) {
+  const permission = permissionName(
+    cfg.qq.groupPermission ?? "workspace-write",
+  );
+  const full = permission === "danger-full-access";
   const threads = new Map();
   const pages = new ReplyPages(1);
   const pending = new Set();
@@ -133,24 +144,16 @@ export function createGroupRouter({
     await client.forget(id);
   }
 
-  async function run(key, text) {
-    if (text === "/more") return pages.more(key)[0];
-    if (text === "/new") {
-      await forget(key);
-      return "下一条提问将开启新对话。";
-    }
-    if (text.startsWith("/")) return help;
-    if (text.length > 12000 || [...text].length > 6000)
-      return "请将问题缩短至 6000 字以内。";
-    pages.clear(key);
+  async function answer(group, key, text) {
     if (!client) {
-      work ??= await mkdtemp(join(tmpdir(), "codex-im-group-"));
+      if (!full) work ??= await mkdtemp(join(tmpdir(), "codex-im-group-"));
       client = await factory({
-        workspace: work,
+        workspace: full ? cfg.workspace : work,
+        groupPermission: permission,
         codexPath: cfg.codexPath,
         model: cfg.qq.model,
         effort: cfg.qq.effort,
-        turnTimeoutMinutes: Math.min(cfg.turnTimeoutMinutes ?? 30, 5),
+        turnTimeoutMinutes: cfg.turnTimeoutMinutes ?? 30,
       });
     }
     signal.throwIfAborted();
@@ -161,8 +164,79 @@ export function createGroupRouter({
       threads.set(key, next);
     };
     if (id) remember(id);
-    const output = await client.run(id, text, remember, signal);
-    return pages.start(key, output)[0];
+    return client.run(id, text, remember, signal, {
+      groupFile: async (args) => {
+        if (!(await valid())) throw Error("Settings changed.");
+        return groupFile(cfg, group, args, signal);
+      },
+    });
+  }
+
+  async function run(m, key, text) {
+    if (text === "/more") return pages.more(key)[0];
+    if (text === "/new") {
+      await forget(key);
+      return "下一条提问将开启新对话。";
+    }
+    if (text.startsWith("/")) return help;
+    if (text.length > 12000 || [...text].length > 6000)
+      return "请将问题缩短至 6000 字以内。";
+    pages.clear(key);
+    return pages.start(key, await answer(m.group, key, text))[0];
+  }
+
+  // Share the model queue, never a member's chat history. Simple reminders
+  // skip the model. Delivery uses only the original group and no reply ID.
+  const jobs = createGroupJobs({
+    store,
+    signal,
+    verifyConfig: valid,
+    permission,
+    workspace: cfg.workspace,
+    async execute(job) {
+      let output = job.text;
+      if (job.kind === "task") {
+        const key = "job:" + job.id + ":" + job.group;
+        const task = tail.then(async () => {
+          if (!(await valid())) return;
+          try {
+            return await answer(job.group, key, job.text);
+          } catch {
+            return "任务 " + job.id + " 未能完成。";
+          } finally {
+            await forget(key);
+          }
+        });
+        tail = task.then(
+          () => {},
+          () => {},
+        );
+        output = await task;
+      }
+      if (!output || !(await valid())) return;
+      const points = [...output];
+      const post =
+        points.length > 1800 ? points.slice(0, 1796).join("") + "…" : output;
+      await service.sendGroup(
+        { groupOpenid: job.group },
+        post,
+        undefined,
+        signal,
+      );
+    },
+  });
+  if (cfg.qq.groupReplies !== false) jobs.start();
+
+  function permissionInfo(group) {
+    return (
+      "群聊 · " +
+      labels[permission] +
+      "\n" +
+      (full
+        ? "所有群成员均可操作本机。"
+        : "本群目录 · " + groupFolder(cfg.qq, group)) +
+      "\n仅可在本机设置中更改。"
+    );
   }
 
   // Persist in arrival order. Fast /status can overtake a queued question,
@@ -189,12 +263,19 @@ export function createGroupRouter({
       if (text === "/status") {
         const state =
           running === key ? "回答中" : threads.has(key) ? "续聊中" : "新对话";
-        answer = "群聊 · " + state + " · 仅文字，回复全群可见。";
-      } else answer = text === "/help" ? help : "群聊请求较多，请稍后再试。";
+        answer =
+          "群聊 · " + state + " · " + labels[permission] + "\n回复全群可见。";
+      } else if (/^\/permission(?:\s|$)/.test(text))
+        answer = permissionInfo(m.group);
+      else
+        answer =
+          text === "/help"
+            ? help
+            : ((await jobs.command(m, text)) ?? "群聊请求较多，请稍后再试。");
     } else {
       try {
         running = key;
-        answer = await run(key, text);
+        answer = await run(m, key, text);
       } catch (e) {
         answer =
           e.code === "EISOLATION"
@@ -233,7 +314,10 @@ export function createGroupRouter({
         return;
       // Keep /more and /new serialized with model output. A short, separate
       // queue lets /help and /status pass without touching the model or pages.
-      const fast = text === "/help" || text === "/status" || queued >= 8;
+      const fast =
+        /^\/(?:status|help|permission)(?:\s|$)/.test(text) ||
+        isGroupJobCommand(text) ||
+        queued >= 8;
       if (fast && quick >= 4) return;
       pending.add(receipt);
       if (fast) quick++;
@@ -260,7 +344,7 @@ export function createGroupRouter({
     async close() {
       closed = true;
       client?.close();
-      await Promise.all([tail, controls]);
+      await Promise.all([tail, controls, jobs.close()]);
       pages.close();
       // Windows can retain the child's cwd briefly after kill(). Remove only
       // the empty directory we created, never its contents.

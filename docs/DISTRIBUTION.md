@@ -10,7 +10,7 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-这些命令跟踪默认分支。如需固定在 **0.10.0**，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.10.0`。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
+这些命令跟踪默认分支。如需固定在 **0.11.0**，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.11.0`。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
 
 Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
@@ -47,7 +47,7 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
 
 ## 后续更新
 
-0.4.0 或更早版本请先[迁移旧版](#迁移旧版)。其他版本可保留本人账号绑定和工作区。等待当前任务结束，在「后台与诊断」停止后台服务。仅退出 Codex 不会停止接收。使用过 Windows 登录恢复的用户，先关闭自动接收，更新后再开启。
+0.4.0 或更早版本请先[迁移旧版](#迁移旧版)。其他版本可保留本人账号绑定和工作区。等待当前任务结束。如需更换安装路径，请先关闭 Windows 自动接收，移除旧启动项。然后在「后台与诊断」停止后台服务。仅退出 Codex 不会停止接收。
 
 **跟踪默认分支**　刷新市场后重新安装插件。
 
@@ -56,17 +56,18 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-**切换固定版本**　刷新市场会保留原标签。要切换到 0.10.0，改用下列命令。
+**切换固定版本**　刷新市场会保留原标签。要切换到 0.11.0，改用下列命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.10.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.11.0
 codex plugin add codex-im@codex-im-labs
 ```
 
 如已安装 [Windows 桌面入口](windows-install.md)，请同步更新。新建本地 Codex 对话，重新打开设置并启动所需账号。核对以下内容。
 
-- **QQ 群聊**　已绑定且从未设置过群回复的账号默认关闭群回复。主动通知可直接指定群 OpenID，原有别名仍可用。旧版的群推送开关不再生效。需要禁止主动发言时，请群主在 QQ 中关闭权限。
+- **Windows 登录**　默认记住在设置页手动启动成功的账号。旧版关闭自动接收时会删除偏好记录，升级后无记录的用户会采用新默认值。如需关闭，请在「后台与诊断」关闭自动接收，新版会记住选择。[启动与停止](CONFIG.md#启动与停止)
+- **QQ 群聊**　已绑定且从未设置过群回复的账号默认关闭群回复。开启前请检查机器人所在的所有群。新的群权限独立于私聊，默认允许每位群友读写本群目录的文本文件，也可以安排[群定时任务](QQ.md#群内定时任务与提醒)。只有完全可信的群才适合开启完全权限。主动通知支持原有别名和群 OpenID，需要禁止主动发言时请群主在 QQ 中关闭权限。
 - **文件**　升级保留已保存的单文件上限。需要发送大文件时，在「工作区与文件」调高到 100 MiB。
 - **Dot**　从 0.7 或 0.8 升级时，在 ChatGPT 的个人插件中刷新工具，再把新的[订阅指令](DOT.md#连接步骤)交给原主会话。从 0.5 或 0.6 升级时，请先撤销不再使用的旧授权，再[连接 Dot](DOT.md)。
 
@@ -76,8 +77,8 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.10.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.10.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.11.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.11.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 

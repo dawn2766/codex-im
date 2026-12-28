@@ -7,7 +7,7 @@
 </p>
 <p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-main-conversation">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
-**Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or invite a QQ group to a text-only chat. Your computer makes outbound connections. No public port is needed.
+**Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or collaborate on files and schedule tasks in a QQ group. Your computer makes outbound connections. No public port is needed.
 
 ## Quick start
 
@@ -18,13 +18,15 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin **0.10.0**, append `--ref v0.10.0` to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin **0.11.0**, append `--ref v0.11.0` to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
-3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. In **Connections**, start the listener and DM the bot `/status`.
+3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. For QQ, also review replies and permissions under **QQ groups**. In **Connections**, start the listener and DM the bot `/status`.
 
-**Keep your computer online and awake.** Loading the plugin in Codex starts only its MCP tools. Closing the settings tab or restarting Codex leaves the separate background manager and its listeners running. To [resume at Windows sign-in](docs/windows-install.md#resuming-at-windows-sign-in), start the accounts you want, then enable **Resume listeners at sign-in** under **Service & logs**.
+**Keep your computer online and awake.** Loading the plugin in Codex starts only its MCP tools. Closing the settings tab or restarting Codex leaves the separate background manager and its listeners running.
+
+**Windows sign-in recovery is on by default.** Each account you manually start in settings joins the list once its listener is ready. To opt out, select **Disable at sign-in** under **Service & logs**. This choice persists and leaves current listeners running. [How sign-in works](docs/windows-install.md#resuming-at-windows-sign-in)
 
 <img src="plugins/codex-im/assets/control-room.png" width="100%" alt="Connections with both WeChat and QQ listening, Dot status, workspace and quick commands">
 
@@ -53,11 +55,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.10.0**, run the following commands instead.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.11.0**, run the following commands instead.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.10.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.11.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -151,7 +153,21 @@ File export is off by default. Enable it under **Workspace & files** and choose 
 
 Invite a group-capable bot and start the QQ listener. Under **QQ groups**, check **Reply to group mentions**. New installations enable replies by default. If QQ was already paired before this switch was introduced, turn it on explicitly after upgrading. Anyone in a group with the bot can then select it from QQ’s @ menu and ask a question.
 
-**The switch controls replies to mentions in every group the bot has joined.** Everyone in a group sees its replies. Each member gets a separate, temporary, text-only thread per group without access to local files or tools. For another part of a long reply, the original sender can mention the bot with `/more`.
+**The reply switch and group permissions apply to all members of every group the bot joins.** Replies are public within the group. Each person has a separate conversation per group. Files are shared within that group. Group permissions are independent of DM permissions. Mention the bot with `/permission` to inspect them. Only the local owner can change them in settings.
+
+- **Workspace read & write** is the default. Members can list, read and write UTF-8 text files up to 256 KiB each under `qq-groups/<group key>/` in the workspace. Read-only mode permits listing and reading. Neither mode offers a shell.
+- **Full access** requires local confirmation. **Every group member can ask Codex to run commands, use the network and modify files outside the workspace.** Enable this only if you trust every member of every group the bot joins.
+
+| Mention the bot with | Result |
+| --- | --- |
+| `/status`, `/help`, `/more`, `/new` | Check the current conversation, list commands, read another part or start fresh |
+| `/schedule 10m Summarize progress.md` | Ask Codex to work on the task in ten minutes |
+| `/schedule 18:00 Review the plan` | Run once at the next 18:00 |
+| `/schedule daily 09:00 List today's tasks` | Run every day at 09:00 |
+| `/remind 10s Drink water` | Post a reminder directly to this group in ten seconds |
+| `/jobs`, `/cancel 123456` | List or cancel your pending jobs in this group |
+
+The QQ listener schedules group jobs using the computer’s clock, independently of Codex desktop automations. Keep QQ reception and group replies enabled. Future jobs survive restarts, missed occurrences are skipped, and a change to the group permission or workspace invalidates existing jobs. Results go to the original group and require QQ permission to post proactively.
 
 **For a proactive post**, give local Codex a saved group alias or the group OpenID. No local switch, registration or recent activity is required. To mention one person, explicitly specify their member OpenID for that group. The group owner must allow proactive posts in QQ. Platform limits can still block delivery. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
 
@@ -159,6 +175,6 @@ Under **Recent activity**, copy a group OpenID or expand **Last sender** to chec
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.10.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.10.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.11.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.11.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

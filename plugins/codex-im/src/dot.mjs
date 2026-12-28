@@ -24,28 +24,29 @@ const digest = (s) => createHash("sha256").update(s).digest("hex");
 
 // Pin local approval to the exact IM binding. Rebinding the same channel
 // must not automatically grant the new owner access to an existing subscription.
-export async function dotBindings(cfg) {
-  const bindings = {};
-  for (const n of channels) {
-    if (n === "qq" && !(cfg.qq?.appId && cfg.qq.owner)) continue;
+export async function dotBindings(cfg, grants) {
+  async function binding(n) {
+    if (grants && !grants[n]) return;
+    if (n === "qq" && !(cfg.qq?.appId && cfg.qq.owner)) return;
     let auth;
     try {
       auth = await readFile(file(n + ".auth.json"));
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
-      if (n !== "qq" || !process.env.CODEX_IM_QQ_SECRET) continue;
+      if (n !== "qq" || !process.env.CODEX_IM_QQ_SECRET) return;
       auth = Buffer.from("local-env");
     }
     const key = n === "qq" ? JSON.stringify([cfg.qq.appId, cfg.qq.owner]) : n;
-    bindings[n] = digest(key + ":" + digest(auth));
+    return [n, digest(key + ":" + digest(auth))];
   }
-  return bindings;
+  const entries = await Promise.all(channels.map(binding));
+  return Object.fromEntries(entries.filter(Boolean));
 }
 export async function dotChannels(cfg) {
-  if (!cfg.dot?.id || !cfg.dot.tunnelId) return [];
-  const current = await dotBindings(cfg);
+  if (!cfg.dot?.id || !cfg.dot.tunnelId || !cfg.dot.bindings) return [];
+  const current = await dotBindings(cfg, cfg.dot.bindings);
   return channels.filter(
-    (n) => current[n] && current[n] === cfg.dot.bindings?.[n],
+    (n) => current[n] && current[n] === cfg.dot.bindings[n],
   );
 }
 export function validDotPush(push, grants) {
@@ -337,12 +338,15 @@ export async function connectDot(
   server.maxConnections = 24;
   const relay = async (data = {}) => {
     const nonce = randomUUID();
+    // /status shares the receipt queue with /stop. A slow local progress
+    // query must not stall other commands or mark the tunnel offline.
+    const deadline = AbortSignal.timeout(data.inspect ? 400 : 5000);
     let response;
     try {
       response = await fetch(url + "/private", {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.any([closed, AbortSignal.timeout(5000)]),
+        signal: AbortSignal.any([closed, deadline]),
         headers: { "Content-Type": "application/octet-stream" },
         body: box.seal("request", { ...data, at: Date.now(), nonce }),
       });
@@ -352,6 +356,7 @@ export async function connectDot(
       update(result.status);
       return result.activity;
     } catch (err) {
+      if (data.inspect && deadline.aborted) return "unavailable";
       // A lost acknowledgement can follow a successful commit. Preserve the
       // original QQ reply slot until Dot answers or the reply window closes.
       update("error");

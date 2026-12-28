@@ -580,7 +580,15 @@ export async function runSetup({
         threadId: "",
         conversationEpoch: randomUUID(),
         settingsEpoch: randomUUID(),
-        ...(chan === "qq" ? { groups: [] } : {}),
+        ...(chan === "qq"
+          ? {
+              groups: [],
+              groupPermission:
+                prior.qq.groupPermission === "read-only"
+                  ? "read-only"
+                  : "workspace-write",
+            }
+          : {}),
       };
     }
     signal?.throwIfAborted();

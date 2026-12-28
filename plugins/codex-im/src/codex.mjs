@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
+import { fileSpec } from "./group-files.mjs";
 import { threadId as isThreadId } from "./config.mjs";
 import {
   permissionName,
@@ -62,7 +63,32 @@ export class RPC extends EventEmitter {
         return;
       }
       if (m.method && m.id != null) {
-        if (
+        if (m.method === "item/tool/call" && this.onGroupTool) {
+          this.onGroupTool(m.params).then(
+            (value) =>
+              this.write({
+                id: m.id,
+                result:
+                  m.params.supportedResultFormat === "structuredContent"
+                    ? { success: true, structuredContent: { result: value } }
+                    : {
+                        success: true,
+                        contentItems: [
+                          { type: "inputText", text: JSON.stringify(value) },
+                        ],
+                      },
+              }),
+            () =>
+              this.write({
+                id: m.id,
+                result: {
+                  success: false,
+                  errorMessage:
+                    "Group file unavailable. Check the relative path, text size and permission.",
+                },
+              }),
+          );
+        } else if (
           [
             "item/commandExecution/requestApproval",
             "item/fileChange/requestApproval",
@@ -406,11 +432,28 @@ export class Codex {
     rpc.once("closed", closed);
     signal?.addEventListener("abort", abort, { once: true });
     try {
+      if (this instanceof GroupCodex && this.files && options.groupFile) {
+        rpc.onGroupTool = async (p) => {
+          if (
+            !turn ||
+            done ||
+            signal?.aborted ||
+            p?.threadId !== id ||
+            p.turnId !== turn ||
+            p.namespace ||
+            p.tool !== "group_files"
+          )
+            throw Error("Unexpected group tool.");
+          return options.groupFile(p.arguments);
+        };
+      }
       const start = await rpc.request("turn/start", {
         threadId: id,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
-        ...(this instanceof GroupCodex ? { environments: [] } : {}),
+        ...(this instanceof GroupCodex && !this.full
+          ? { environments: [] }
+          : {}),
         input,
         approvalPolicy,
         sandboxPolicy: sandboxFor(mode, work),
@@ -427,6 +470,7 @@ export class Codex {
       return await result;
     } finally {
       done = true;
+      if (this instanceof GroupCodex) delete rpc.onGroupTool;
       clearTimeout(timer);
       rpc.off("event", onEvent);
       rpc.off("closed", closed);
@@ -438,14 +482,22 @@ export class Codex {
   }
 }
 
-// Group threads are valid only on the live server that attested their
-// isolation. Never load a thread from disk or fall back to an ordinary turn.
+// Ephemeral sessions stay on one live server. Only an explicit group grant
+// may enable native commands. Never inherit the private chat's permission.
 export class GroupCodex extends Codex {
   isolated = new Map();
   constructor(
-    { codexPath, model, effort, turnTimeoutMinutes, workspace },
+    {
+      codexPath,
+      model,
+      effort,
+      turnTimeoutMinutes,
+      workspace,
+      groupPermission,
+    },
     options,
   ) {
+    const full = permissionName(groupPermission) === "danger-full-access";
     super(
       {
         codexPath,
@@ -453,40 +505,64 @@ export class GroupCodex extends Codex {
         effort,
         turnTimeoutMinutes,
         workspace,
-        permission: "read-only",
+        permission: full ? "danger-full-access" : "read-only",
       },
       options,
     );
+    this.full = full;
+    this.files = !full && groupPermission ? fileSpec(groupPermission) : null;
   }
   async openThread(rpc, id, onThread, { work, model }) {
     if (id && this.isolated.get(id) === rpc) return id;
     this.isolated.delete(id);
     let result;
     try {
-      result = await rpc.request("thread/start", {
-        cwd: work,
-        ...(model ? { model } : {}),
-        ...permission,
-        ephemeral: true,
-        environments: [],
-        isolatedDynamicTools: true,
-        dynamicTools: [],
-        baseInstructions:
-          "You are a conversational assistant in a QQ group. Answer in the user's language.",
-        developerInstructions:
-          "Reply with concise plain text. You have no tools, files, private chats or local account access.",
-      });
-      const { thread, sandbox } = result;
-      if (
-        result.isolatedDynamicTools !== true ||
-        thread.ephemeral !== true ||
-        thread.environments?.length !== 0 ||
-        result.instructionSources?.length !== 0 ||
-        sandbox?.type !== "readOnly" ||
-        sandbox.networkAccess !== false ||
-        !isThreadId(thread.id)
-      )
-        throw Error();
+      if (this.full) {
+        result = await rpc.request("thread/start", {
+          cwd: work,
+          ephemeral: true,
+          sandbox: "danger-full-access",
+          approvalPolicy: "never",
+          ...(model ? { model } : {}),
+          developerInstructions:
+            "You are responding to a public QQ group. Answer concisely. Do not share private data. Use /schedule and /remind for timers.",
+        });
+        if (
+          result.thread?.ephemeral !== true ||
+          result.sandbox?.type !== "dangerFullAccess" ||
+          !isThreadId(result.thread.id)
+        )
+          throw Error();
+      } else {
+        result = await rpc.request("thread/start", {
+          cwd: work,
+          ...(model ? { model } : {}),
+          ...permission,
+          ephemeral: true,
+          environments: [],
+          isolatedDynamicTools: true,
+          dynamicTools: this.files ? [this.files] : [],
+          baseInstructions:
+            "You are a conversational assistant in a QQ group. Answer in the user's language.",
+          developerInstructions:
+            "Replies are public. Answer concisely. No private chat or Dot access. " +
+            (this.files
+              ? "Use group_files for the current group's shared text files. "
+              : "") +
+            "For scheduled work suggest /schedule 10m task or /remind 10m text. Never claim to have scheduled via conversation.",
+        });
+        const { thread, sandbox } = result;
+        if (
+          result.isolatedDynamicTools !== true ||
+          thread.ephemeral !== true ||
+          thread.environments?.length !== 0 ||
+          result.instructionSources?.length !== 0 ||
+          sandbox?.type !== "readOnly" ||
+          sandbox.networkAccess !== false ||
+          !isThreadId(thread.id)
+        )
+          throw Error();
+      }
     } catch {
       if (isThreadId(result?.thread?.id)) await super.forget(result.thread.id);
       throw Object.assign(Error("Codex group isolation was not confirmed."), {

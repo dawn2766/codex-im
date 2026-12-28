@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { connectDot, dotBindings } from "../plugins/codex-im/src/dot.mjs";
+import {
+  connectDot,
+  dotBindings,
+  dotChannels,
+} from "../plugins/codex-im/src/dot.mjs";
 import {
   config,
   file,
@@ -114,8 +118,17 @@ async function dotFixture(t, push = "qq", channelFactory) {
 }
 
 test("a single encrypted transport serves both listeners, survives restart and blocks changed bindings", async (t) => {
-  const { events, sent, tunnels, start, url, raw, rpc, tool, p } =
+  const { cfg, events, sent, tunnels, start, url, raw, rpc, tool, p } =
     await dotFixture(t);
+  assert.deepEqual(
+    await dotChannels({
+      dot: { ...cfg.dot, bindings: { weixin: cfg.dot.bindings.weixin } },
+      get qq() {
+        assert.fail("ungranted QQ binding should not be read");
+      },
+    }),
+    ["weixin"],
+  );
   const primary = await start("qq");
   await wait(() => primary.status() === "listening");
   const local = await status();
@@ -237,6 +250,29 @@ test("a single encrypted transport serves both listeners, survives restart and b
   const successor = await start("weixin");
   await wait(() => successor.status() === "listening");
   assert.equal(tunnels.length, 4);
+});
+
+test("a slow progress query does not mark Dot offline or shorten delivery deadlines", async (t) => {
+  const { start, rpc, p } = await dotFixture(t);
+  const primary = await start("qq");
+  await wait(() => primary.status() === "listening");
+  assert.ok((await rpc("events/subscribe", p)).result?.id);
+  const secondary = await start("weixin");
+  await wait(() => secondary.status() === "subscribed");
+  const deadlines = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    deadlines.push(ms);
+    return AbortSignal.abort();
+  });
+  t.mock.method(globalThis, "fetch", async (_, { signal }) =>
+    signal.throwIfAborted(),
+  );
+  assert.equal(await secondary.activity(), "unavailable");
+  assert.equal(secondary.status(), "subscribed");
+  await assert.rejects(secondary.send("test", "context"), {
+    code: "DOT_RELAY_UNCONFIRMED",
+  });
+  assert.deepEqual(deadlines, [400, 5000]);
 });
 
 test("dual DM notifications stay on their requested source across host changes and subscription renewal", async (t) => {
@@ -463,6 +499,8 @@ test("engine switches are brief and unavailable Dot messages never fall through 
   assert.equal(await send("/engine dot"), "已切换到 Dot。");
   assert.equal(warms, 1);
   assert.match(await send("/status"), /已订阅/);
+  activity = "unavailable";
+  assert.match(await send("/status"), /暂时无法获取 Dot 进度/);
   activity = "waiting";
   assert.match(await send("/status"), /正在等 Dot 回复/);
   assert.match(await send("/config"), /身份提示词不转发/);

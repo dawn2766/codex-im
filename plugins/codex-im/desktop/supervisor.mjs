@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { channelName, channels, file } from "../src/config.mjs";
 import { status as configurationStatus } from "../src/services.mjs";
+import { listenerFootprint } from "./startup.mjs";
 
 const cli = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
 const events = new Set([
@@ -125,6 +126,7 @@ function worker(name, id) {
 export function createSupervisor({
   spawnWorker = worker,
   check = configurationStatus,
+  scope = listenerFootprint,
   backoff = [1000, 3000, 10000, 30000, 60000],
   stableMs = 120000,
   stopMs = 7000,
@@ -169,7 +171,7 @@ export function createSupervisor({
           : {}),
     };
   }
-  function begin(name, r) {
+  function begin(name, r, onReady) {
     const id = randomUUID();
     let cp;
     try {
@@ -210,13 +212,21 @@ export function createSupervisor({
           } else {
             mark(r, name, "retrying");
             r.timer = setTimeout(() => {
-              r.timer = null;
-              if (r.wanted && !closed)
-                try {
-                  begin(name, r);
-                } catch {
-                  /* visible error state */
+              void serialized(r, async () => {
+                r.timer = null;
+                if (!r.wanted || closed) return;
+                // A new process reads a fresh config. Never reconnect after
+                // a binding, workspace or permission change without approval.
+                if (
+                  !r.scope ||
+                  r.scope !== (await scope(name).catch(() => null))
+                ) {
+                  r.wanted = false;
+                  mark(r, name, "error");
+                  return;
                 }
+                if (!closed) begin(name, r);
+              });
             }, wait);
           }
         }
@@ -231,6 +241,10 @@ export function createSupervisor({
         if (m?.type === "ready") {
           readyAt = Date.now();
           mark(r, name, "running");
+          // Only the first READY of a manually started process may enroll
+          // it for login. Gateway reconnects also emit READY.
+          onReady?.(r.scope);
+          onReady = undefined;
         }
         if (m?.type === "retrying" && name === "qq" && r.state !== "retrying")
           mark(r, name, "retrying");
@@ -249,7 +263,7 @@ export function createSupervisor({
       });
     });
   }
-  function start(name) {
+  function start(name, { expected, onReady } = {}) {
     const r = rec(name);
     return serialized(r, async () => {
       if (closed) throw publicError("The desktop manager is stopping.");
@@ -265,9 +279,12 @@ export function createSupervisor({
         );
       if (!(name === "qq" ? s.qqConfigured : s.weixinPaired))
         throw publicError("Pair this channel before starting its listener.");
+      r.scope = await scope(name);
+      if (expected !== undefined && expected !== r.scope)
+        throw publicError("Listener settings changed. Start it manually.");
       r.attempts = 0;
       r.wanted = true;
-      begin(name, r);
+      begin(name, r, onReady);
       return { state: r.state };
     });
   }
@@ -321,5 +338,9 @@ export function createSupervisor({
       channels.map((c) => stop(c, { closing: true })),
     ).then(() => logTail));
   }
-  return { start, stop, status, close };
+  function runningScope(name) {
+    const r = rec(name);
+    return r.state === "running" ? r.scope : undefined;
+  }
+  return { start, stop, status, close, runningScope };
 }

@@ -6,12 +6,21 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { groupFile } from "../plugins/codex-im/src/group-files.mjs";
 import {
   Codex,
   GroupCodex,
   listModels,
 } from "../plugins/codex-im/src/codex.mjs";
 
+// Some app-server builds inline namespaces in developer messages.
+function exposedTools(request) {
+  const declared = [
+    ...(request.tools ?? []),
+    ...request.input.flatMap((i) => i.tools ?? []),
+  ];
+  return declared.flatMap((t) => t.tools ?? [t]);
+}
 const requests = [];
 const server = createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/responses") {
@@ -30,14 +39,30 @@ const server = createServer(async (req, res) => {
         JSON.stringify({ type, ...data }) +
         "\n\n",
     );
-  const item = {
-    id: "msg_" + requests.length,
-    type: "message",
-    role: "assistant",
-    status: "completed",
-    phase: "final_answer",
-    content: [{ type: "output_text", text: "OK" }],
-  };
+  const last = requests.at(-1).input.at(-1);
+  const ask =
+    last?.role === "user" && last.content?.at(-1)?.text === "Use group_files";
+  const item = ask
+    ? {
+        id: "fc_1",
+        type: "function_call",
+        name: "group_files",
+        call_id: "call_1",
+        arguments: JSON.stringify({
+          action: "write",
+          path: "note.txt",
+          text: "saved by the isolated model",
+        }),
+        status: "completed",
+      }
+    : {
+        id: "msg_" + requests.length,
+        type: "message",
+        role: "assistant",
+        status: "completed",
+        phase: "final_answer",
+        content: [{ type: "output_text", text: "OK" }],
+      };
   const id = "resp_" + requests.length;
   send("response.created", { response: { id } });
   send("response.output_item.added", { output_index: 0, item });
@@ -115,7 +140,7 @@ try {
         assert.equal(request.reasoning?.effort, "high");
         const latest = request.input.filter((i) => i.role === "user").at(-1);
         assert.equal(latest.content.at(-1).text, question);
-        const active = group ? "" : prompt ?? "OWNER_ONLY";
+        const active = group ? "" : (prompt ?? "OWNER_ONLY");
         assert.equal(latest.content.length, active ? 2 : 1);
         if (active)
           assert.ok(latest.content[0].text.includes(JSON.stringify(active)));
@@ -123,7 +148,7 @@ try {
           if (group || item.role !== "user")
             assert.doesNotMatch(JSON.stringify(item), /OWNER_ONLY/);
         }
-        if (group) assert.deepEqual(request.tools ?? [], []);
+        if (group) assert.deepEqual(exposedTools(request), []);
       }
       await client.forget(thread);
     } finally {
@@ -131,8 +156,59 @@ try {
     }
   }
   assert.equal(requests.length, 6);
+  for (const mode of ["workspace-write", "read-only", "danger-full-access"]) {
+    const opts = {
+      ...cfg,
+      model: model.id,
+      groupPermission: mode,
+      qq: { appId: "bot", owner: "fixture", groupPermission: mode },
+    };
+    const client = new GroupCodex(opts, { turnMs: 10000 });
+    try {
+      const from = requests.length;
+      const ans = await client.run(
+        undefined,
+        mode === "workspace-write" ? "Use group_files" : "Check tools",
+        () => {},
+        undefined,
+        {
+          groupFile: (args) => groupFile(opts, "fixture", args),
+        },
+      );
+      assert.equal(ans, "OK");
+      const tools = exposedTools(requests[from]);
+      if (mode === "danger-full-access")
+        assert.ok(
+          tools.some((t) => /shell|^exec$|exec_command/.test(t.name)),
+          JSON.stringify(tools.map((t) => t.name)),
+        );
+      else {
+        assert.deepEqual(
+          tools.map((t) => t.name),
+          ["group_files"],
+        );
+
+        if (mode === "workspace-write") {
+          assert.equal(requests.length, from + 2);
+          const report = requests
+            .at(-1)
+            .input.find((t) => t.type === "function_call_output");
+          assert.match(JSON.stringify(report), /saved/);
+          assert.equal(
+            await groupFile(opts, "fixture", {
+              action: "read",
+              path: "note.txt",
+            }),
+            "saved by the isolated model",
+          );
+        } else assert.doesNotMatch(JSON.stringify(tools[0]), /"write"/);
+      }
+    } finally {
+      client.close();
+    }
+  }
   console.log(
-    "PASS: local app-server model picker, 2 isolated group turns without tools and 4 private turns with user-scoped identity, change, clear and restore.",
+    "PASS: local app-server model picker, isolated group text, real file tool call, read-only and full-access tool selection, and 4 private turns with user-scoped identity, change, clear and restore.",
   );
 } finally {
   server.close();

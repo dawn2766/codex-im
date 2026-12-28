@@ -25,7 +25,10 @@ import {
 import { modelName } from "../plugins/codex-im/src/permissions.mjs";
 import { Codex } from "../plugins/codex-im/src/codex.mjs";
 import { EventEmitter } from "node:events";
-import { createStartup } from "../plugins/codex-im/desktop/startup.mjs";
+import {
+  createStartup,
+  listenerFootprint,
+} from "../plugins/codex-im/desktop/startup.mjs";
 import { makeStore } from "../plugins/codex-im/src/bridge.mjs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -346,6 +349,22 @@ test("QQ recent groups are local only, group aliases are optional and unbind cle
   assert.deepEqual((await api.snapshot()).recentGroups, []);
 });
 
+test("group grants are separate from DM permissions and full access requires local confirmation", async (t) => {
+  const { api } = await fixture(t);
+  const { config: settings, revision } = await api.snapshot();
+  assert.equal(settings.qq.groupPermission, "workspace-write");
+  assert.equal(settings.qq.permission, "read-only");
+  const body = { config: settings, revision };
+  settings.qq.groupPermission = "unknown";
+  await assert.rejects(api.configure(body), { statusCode: 400 });
+  settings.qq.groupPermission = "danger-full-access";
+  await assert.rejects(api.configure(body), { statusCode: 400 });
+  await api.configure({ ...body, allowFull: true });
+  const { qq } = await config();
+  assert.equal(qq.permission, "read-only");
+  assert.equal(qq.groupPermission, "danger-full-access");
+});
+
 test("editing just QQ aliases keeps live listeners, threads and login settings intact", async (t) => {
   const { api, dir } = await fixture(t);
   const c = await config();
@@ -360,11 +379,10 @@ test("editing just QQ aliases keeps live listeners, threads and login settings i
   const groups = [{ id: "grp", alias: "研发" }];
   snap.config.qq.groups = groups;
   await save("qq.auth.json", { fixture: true });
+  const savedScope = await listenerFootprint("qq");
   const startup = createStartup(
     {
-      status: async (name) => ({
-        state: name === "qq" ? "running" : "stopped",
-      }),
+      runningScope: (name) => (name === "qq" ? savedScope : null),
     },
     { platform: "win32", edit: async () => {} },
   );

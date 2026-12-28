@@ -11,6 +11,7 @@ import {
   createSupervisor,
   recentEvents,
 } from "../plugins/codex-im/desktop/supervisor.mjs";
+import { createStartup } from "../plugins/codex-im/desktop/startup.mjs";
 import {
   startControl,
   openControl,
@@ -120,6 +121,49 @@ test("managed listener starts once, stays isolated, stops gracefully and does no
     await tmp.close();
   }
 });
+test("real managed READY persists sign-in preferences and an opt-out in the isolated home", async (t) => {
+  const tmp = await temp(t),
+    f = await fixture(tmp.dir),
+    kids = [],
+    links = [];
+  const manager = createSupervisor({
+    spawnWorker: startMock(f, "normal", kids),
+    check: configured,
+  });
+  const open = () =>
+    createStartup(manager, {
+      platform: "win32",
+      edit: async (enabled) => {
+        links.push(enabled);
+      },
+    });
+  const startup = open();
+  try {
+    await save("config.json", { workspace: tmp.dir });
+    await save("qq.auth.json", { fixture: "synthetic" });
+    assert.equal((await startup.snapshot()).enabled, true);
+    await assert.rejects(access(file("desktop-login.json")));
+    await startup.start("qq");
+    await waitFor(async () => (await manager.status("qq")).state === "running");
+    await startup.idle();
+    assert.deepEqual((await open().snapshot()).channels, ["qq"]);
+    assert.deepEqual(links, [true]);
+    await manager.stop("qq");
+    await open().restore();
+    await waitFor(async () => (await manager.status("qq")).state === "running");
+    await startup.set({ enabled: false });
+    assert.equal((await manager.status("qq")).state, "running");
+    assert.equal((await open().snapshot()).enabled, false);
+    await manager.stop("qq");
+    await open().restore();
+    assert.equal(kids.length, 2);
+    assert.deepEqual(links, [true, false]);
+  } finally {
+    await manager.close();
+    await startup.idle();
+    await tmp.close();
+  }
+});
 test("legacy locks are reported, never reclaimed or stopped, and unbound channels never start", async (t) => {
   const tmp = await temp(t),
     m = createSupervisor({
@@ -141,15 +185,24 @@ test("legacy locks are reported, never reclaimed or stopped, and unbound channel
 test("QQ stays starting until gateway READY and recovers from disconnection in the same worker", async (t) => {
   const tmp = await temp(t),
     f = await fixture(tmp.dir),
-    kids = [];
+    kids = [],
+    ready = [];
   const manager = createSupervisor({
     spawnWorker: startMock(f, "gateway", kids),
     check: configured,
+    scope: async () => "original",
   });
   try {
-    await manager.start("qq");
-    await waitFor(async () => access(file("qq.lock")).then(() => true, () => false));
+    await manager.start("qq", { onReady: (value) => ready.push(value) });
+    await waitFor(async () =>
+      access(file("qq.lock")).then(
+        () => true,
+        () => false,
+      ),
+    );
     assert.equal((await manager.status("qq")).state, "starting");
+    assert.deepEqual(ready, []);
+    assert.equal(manager.runningScope("qq"), undefined);
     for (const [type, state] of [
       ["ready", "running"],
       ["retrying", "retrying"],
@@ -159,7 +212,10 @@ test("QQ stays starting until gateway READY and recovers from disconnection in t
       await waitFor(async () => (await manager.status("qq")).state === state);
     }
     assert.equal(kids.length, 1);
+    assert.deepEqual(ready, ["original"]);
+    assert.equal(manager.runningScope("qq"), "original");
     await manager.stop("qq");
+    assert.equal(manager.runningScope("qq"), undefined);
     assert.equal((await manager.status("qq")).state, "stopped");
     await assert.rejects(access(file("qq.lock")));
   } finally {
@@ -170,23 +226,57 @@ test("QQ stays starting until gateway READY and recovers from disconnection in t
 test("crashed owned workers release stale locks, retry with a finite budget, then stop", async (t) => {
   const tmp = await temp(t),
     f = await fixture(tmp.dir),
-    kids = [];
+    kids = [],
+    ready = [];
   const m = createSupervisor({
     spawnWorker: startMock(f, "crash", kids),
     check: configured,
+    scope: async () => "original",
     backoff: [50, 80],
     stableMs: 60000,
   });
   try {
-    await m.start("qq");
+    await m.start("qq", { onReady: (value) => ready.push(value) });
     await waitFor(async () => (await m.status("qq")).state === "error");
     assert.equal(kids.length, 3);
+    assert.deepEqual(ready, ["original"], "only manual starts can enroll");
     await assert.rejects(access(file("qq.lock")));
     await m.stop("qq");
     await m.close();
     assert.match((await recentEvents()).join("\n"), /qq retrying/);
   } finally {
     await m.close();
+    await tmp.close();
+  }
+});
+test("login and automatic reconnect never launch a replacement under a changed permission scope", async (t) => {
+  const tmp = await temp(t),
+    f = await fixture(tmp.dir),
+    kids = [];
+  let fingerprint = "read-only";
+  const manager = createSupervisor({
+    spawnWorker: startMock(f, "crash", kids),
+    check: configured,
+    scope: async () => fingerprint,
+    backoff: [20],
+  });
+  try {
+    await assert.rejects(
+      manager.start("qq", { expected: "stale" }),
+      /settings changed/,
+    );
+    assert.equal(kids.length, 0);
+    await manager.start("qq", {
+      expected: "read-only",
+      onReady: () => {
+        fingerprint = "full";
+      },
+    });
+    await waitFor(async () => (await manager.status("qq")).state === "error");
+    assert.equal(kids.length, 1);
+    await assert.rejects(access(file("qq.lock")));
+  } finally {
+    await manager.close();
     await tmp.close();
   }
 });

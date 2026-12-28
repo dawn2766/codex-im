@@ -29,6 +29,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), "codex-im-gui-e2e-"));
 const home = path.join(root, "data");
 await mkdir(home);
 process.env.CODEX_IM_HOME = home;
+process.env.CODEX_IM_TEST_STARTUP_DIR = "1";
 process.env.CODEX_HOME = path.join(root, ".codex");
 delete process.env.CODEX_IM_QQ_SECRET;
 process.env.NODE_OPTIONS =
@@ -297,7 +298,13 @@ async function checkCommands(b) {
       feedback("");
     }
   })()`);
-  for (const name of ["/new", "/status", "/engine dot"])
+  for (const name of [
+    "/new",
+    "/status",
+    "/engine dot",
+    "/jobs",
+    "/cancel 123456",
+  ])
     assert.ok(result.all.includes(name), "Missing copy button for " + name);
   assert.ok(result.matches.includes("/engine dot"));
   assert.ok(!result.matches.includes("/new"));
@@ -601,6 +608,8 @@ try {
   assert.equal(state.channels.qq.state, "stopped");
   assert.equal(state.channels.weixin.state, "stopped");
   if (process.platform === "win32") {
+    assert.equal(state.startup.enabled, true);
+    assert.deepEqual(state.startup.channels, []);
     // This fresh profile has just authenticated with its own daemon. Use the
     // PID it registered instead of loading the Windows network CIM provider.
     const { pid } = JSON.parse(
@@ -791,6 +800,22 @@ try {
       path.join(root, ".codex", "im"),
     );
     await openView(b, "groups");
+    assert.equal(
+      await b.js("field('groupPermission').value"),
+      "workspace-write",
+    );
+    await b.js(`field('groupPermission').value="danger-full-access";
+      field('groupPermission').dispatchEvent(new Event('change',{bubbles:true}));
+      document.querySelector('#save').click();true;`);
+    await until(() => b.js("document.querySelector('#askDialog').open"));
+    assert.match(
+      await b.js("document.querySelector('#askDialog').textContent"),
+      /所有群成员/,
+    );
+    await b.js("document.querySelector('#askNo').click();true");
+    await until(() => b.js("!document.querySelector('#save').disabled"));
+    await b.js(`field('groupPermission').value="workspace-write";
+      field('groupPermission').dispatchEvent(new Event('change',{bubbles:true}));true;`);
     await b.js(`document.querySelector('#addGroup').click();
       document.querySelector('[data-group=id]').value='group-test';
       document.querySelector('[data-group=alias]').value='fixture';
@@ -900,6 +925,20 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
         (await api(origin, "state", {}, cookie)).data.channels.weixin.state ===
         "running",
     );
+    if (process.platform === "win32") {
+      await until(async () =>
+        (await api(origin, "state", {}, cookie)).data.startup.channels.includes(
+          "weixin",
+        ),
+      );
+      assert.match(
+        await readFile(
+          path.join(home, "startup-fixture", "Codex IM Listener.vbs"),
+          "utf16le",
+        ),
+        /--login/,
+      );
+    }
     await b.close();
     b = null;
     await writeFile(
