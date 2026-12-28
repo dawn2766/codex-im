@@ -8,6 +8,7 @@ import {
 function sample({
   broken = false,
   platform = "win32",
+  watch = async () => {},
   prefs = { version: 1, enabled: true, channels: {} },
 } = {}) {
   const links = [],
@@ -34,6 +35,7 @@ function sample({
   function open() {
     return createStartup(supervisor, {
       platform,
+      watch,
       edit: async (flag) => {
         if (broken === true || broken === (flag ? "install" : "remove"))
           throw Error("denied");
@@ -58,7 +60,45 @@ function sample({
     saved: () => prefs,
   };
 }
-test("Windows defaults to on but only remembers manual starts after READY, including a second account", async () => {
+test("Codex mode uses the approved list, checks changed scopes and stays separate from sign-in", async () => {
+  const watched = [];
+  const { s, starts, saved, running, scopes, open } = sample({
+    watch: async (on) => watched.push(on),
+  });
+  await s.set({ mode: "codex" });
+  assert.deepEqual(watched, [], "No helper before any listener has been approved");
+  Object.assign(running, scopes);
+  await s.set({ mode: "codex" });
+  assert.deepEqual(watched, [true]);
+  assert.deepEqual(saved().channels, scopes);
+  scopes.qq = "other-owner";
+  await open().restore("login");
+  assert.deepEqual(starts, []);
+  await open().restore("codex");
+  assert.deepEqual(starts, ["weixin"]);
+  await s.set({ mode: "login" });
+  await open().restore("codex");
+  assert.deepEqual(starts, ["weixin"]);
+  await open().restore("login");
+  assert.deepEqual(starts, ["weixin", "weixin"]);
+  assert.deepEqual(watched, [true, false]);
+  await s.set({ mode: "manual" });
+  assert.equal((await s.snapshot()).enabled, false);
+  assert.equal(running.qq, "owner-a");
+  await assert.rejects(s.set({ mode: "invalid" }));
+});
+test("when the desktop helper is unavailable the manual session and old preference survive", async () => {
+  const { s, links, saved, running } = sample({
+    watch: async () => { throw Error("compiler unavailable"); },
+  });
+  await s.set({ mode: "manual" });
+  running.qq = "owner-a";
+  await assert.rejects(s.set({ mode: "codex" }), /compiler unavailable/);
+  assert.deepEqual(links, [true, false]);
+  assert.equal(saved().enabled, false);
+  assert.equal(running.qq, "owner-a");
+});
+test("Windows remembers only manual starts after READY, including a second account", async () => {
   const { s, links, starts, pending, open, saved } = sample();
   assert.deepEqual(await s.snapshot(), {
     supported: true,
@@ -166,6 +206,7 @@ test("unreadable or malformed preferences never enroll or restore a listener", a
     null,
     {},
     { version: 1, enabled: "false", channels: { qq: "owner-a" } },
+    { version: 1, enabled: true, mode: "unknown", channels: { qq: "owner-a" } },
   ]) {
     const { s, starts, pending, links } = sample({ prefs });
     await s.restore();
@@ -217,6 +258,39 @@ test("other platforms never enroll listeners or touch login preferences", async 
     enabled: false,
     channels: [],
   });
+});
+
+test("an explicit plugin upgrade only migrates a matching, unedited startup script", async (t) => {
+  const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = (await import("node:path")).default;
+  const dir = await mkdtemp(path.join(tmpdir(), "codex-im-upgrade-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const script = path.join(dir, "Codex IM Listener.vbs");
+  const target = (v, base = dir) =>
+    path.join(base, "plugins", "cache", "codex-im-labs", "codex-im", v, "desktop", "windows", "Launch.vbs");
+  const old = target("0.9.0"), next = target("0.10.0");
+  let prepared = 0;
+  const upgrade = () => loginShortcut(true, next, dir, async () => prepared++);
+  await upgrade();
+  await assert.rejects(readFile(script), { code: "ENOENT" });
+  await loginShortcut(true, old, dir);
+  const previous = await readFile(script);
+  await assert.rejects(loginShortcut(true, next, dir, async () => {
+    throw Error("SDK unavailable");
+  }), /SDK unavailable/);
+  assert.deepEqual(await readFile(script), previous);
+  await assert.rejects(loginShortcut(true, target("0.11.0", dir + "-other"), dir));
+  await writeFile(script, Buffer.concat([previous, Buffer.from("' edits", "utf16le")]));
+  await assert.rejects(upgrade());
+  assert.equal(prepared, 0);
+  await writeFile(script, previous);
+  assert.equal(await upgrade(), true);
+  await upgrade();
+  assert.equal(prepared, 1);
+  assert.ok((await readFile(script, "utf16le")).includes(next));
+  await assert.rejects(loginShortcut(true, old, dir));
+  await loginShortcut(false, next, dir);
 });
 
 test("scopes exclude QQ address changes, pin privileges and bindings, and require a local credential", async (t) => {

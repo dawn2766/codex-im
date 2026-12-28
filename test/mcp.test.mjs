@@ -18,6 +18,19 @@ const invoke = (api, name, args) =>
     api,
   );
 
+test("notify_file only requests a preview for an explicit valid image format", async () => {
+  const sent = [];
+  const api = { notifyFile: (...args) => sent.push(args) };
+  const args = { channel: "weixin", path: "print.png" };
+  await invoke(api, "notify_file", { ...args, format: "file" });
+  await invoke(api, "notify_file", { ...args, format: "image" });
+  assert.equal((await invoke(api, "notify_file", { ...args, format: "IMAGE" })).error.code, -32602);
+  assert.deepEqual(sent, [
+    ["weixin", "print.png"],
+    ["weixin", "print.png", { image: true }],
+  ]);
+});
+
 for (const [name, method, field, value] of [
   ["notify", "notify", "text", "Done"],
   ["notify_file", "notifyFile", "path", "report.pdf"],

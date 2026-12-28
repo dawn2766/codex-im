@@ -87,6 +87,107 @@ test("QQ C2C document host accepts a signed text attachment but no sibling or lo
   }
 });
 
+test("QQ group attachments load lazily and use the group budget", async (t) => {
+  let listener;
+  const incoming = [];
+  let downloads = 0;
+  const service = qqChannel(
+    { appId: "app", owner: "owner", groupReplies: true },
+    {
+      secret: "fixture",
+      fetcher: async (href, init) => {
+        safeRequest(init);
+        downloads++;
+        assert.equal(href, url);
+        return new Response(png);
+      },
+      factory: () => ({
+        on(name, fn) {
+          if (name === "message") listener = fn;
+        },
+        async start() {
+          for (const size of [png.length, 51 * 1024 * 1024]) {
+            const { msg } = dispatchEvent("GROUP_AT_MESSAGE_CREATE", {
+              id: String(size),
+              group_openid: "test",
+              author: { member_openid: "member" },
+              timestamp: new Date().toISOString(),
+              attachments: [{ ...image, size }],
+            }, "app");
+            await listener({}, msg);
+          }
+        },
+        stop() {},
+      }),
+    },
+  );
+  await service.listen((m) => incoming.push(m), new AbortController().signal);
+  assert.equal(downloads, 0);
+  const batch = await incoming[0].loadAttachments();
+  t.after(batch.cleanup);
+  assert.deepEqual(await readFile(batch.files[0].path), png);
+  await assert.rejects(incoming[1].loadAttachments(), (err) =>
+    /50 MiB/.test(err.publicMessage),
+  );
+  assert.equal(downloads, 1);
+});
+
+test("isolated groups accept nine attachments and reject paths or excess text before download", async (t) => {
+  const item = { ...document, filename: "memo.md" };
+  const isolated = { group: true };
+  let calls = 0;
+  const fetcher = async () => {
+    calls++;
+    return new Response("本次笔记");
+  };
+  for (const blocked of [
+    [image, document],
+    [item, { ...item, size: 65537 }],
+    [{ ...item, size: 65536 }, { ...item, size: 1 }],
+  ])
+    await assert.rejects(
+      loadAttachments("qq", blocked, undefined, fetcher, isolated),
+      /64 KiB/,
+    );
+  assert.equal(calls, 0);
+  const batch = await loadAttachments("qq", Array(9).fill(item), undefined, fetcher, isolated);
+  t.after(batch.cleanup);
+  assert.equal(batch.files.length, 9);
+  assert.ok(batch.files.every((f) => f.text === "本次笔记"));
+  await assert.rejects(
+    loadAttachments("qq", [item, item], undefined, async () => new Response("a".repeat(33000)), isolated),
+    /64 KiB/,
+  );
+  const full = await loadAttachments(
+    "qq", [document], undefined, async () => new Response(pdf), { group: true, isolated: false },
+  );
+  t.after(full.cleanup);
+  assert.equal(full.files[0].kind, "document");
+});
+
+test("source code and patches are UTF-8 text with inert local filenames", async (t) => {
+  const source = "console.log('sample')";
+  const items = ["app.js", "main.PY", "fix.patch", "entry.tsx"].map(
+    (filename) => ({ ...document, filename }),
+  );
+  const batch = await loadAttachments(
+    "qq",
+    items,
+    undefined,
+    async () => new Response(source),
+    { group: true, isolated: true },
+  );
+  t.after(batch.cleanup);
+  for (const [i, file] of batch.files.entries()) {
+    assert.equal(file.name, items[i].filename);
+    assert.equal(file.text, source);
+    assert.match(file.path, /\.txt$/);
+    assert.equal(await readFile(file.path, "utf8"), source);
+  }
+  for (const bytes of [Buffer.of(0xff), Buffer.of(0)])
+    await rejects([items[0]], /附件格式/, async () => new Response(bytes));
+});
+
 test("QQ SDK delivers only the owner's fresh top-level attachments, even with an empty caption", async (t) => {
   const messages = [];
   const downloads = [];
@@ -328,9 +429,9 @@ test("all metadata is checked before any download, including channel-specific UR
     await rejects([{ ...document, filename }], /附件格式/);
   for (const filename of ["a.exe", "run.cmd", "a.svg", "a.docm", "a.zip"])
     await rejects([{ ...document, filename }], /仅支持/);
-  await rejects(Array(5).fill(image), /最多/);
-  await rejects(Array(2).fill({ ...image, size: 51 * 1024 * 1024 }), /最多/);
-  await rejects([{ ...document, size: 100 * 1024 * 1024 + 1 }], /100 MiB/);
+  await rejects(Array(10).fill(image), /最多/);
+  await rejects(Array(2).fill({ ...image, size: 101 * 1024 * 1024 }), /最多/);
+  await rejects([{ ...document, size: 200 * 1024 * 1024 + 1 }], /200 MiB/);
 });
 
 test("response limits and malformed content fail with safe errors", async () => {
@@ -338,7 +439,7 @@ test("response limits and malformed content fail with safe errors", async () => 
     [document],
     /最多/,
     async () =>
-      new Response(pdf, { headers: { "Content-Length": "104857601" } }),
+      new Response(pdf, { headers: { "Content-Length": "209715201" } }),
   );
   await rejects([document], /附件格式/, async () => new Response("not a PDF"));
   await rejects(
@@ -362,8 +463,8 @@ test("response limits and malformed content fail with safe errors", async () => 
   await rejects([image], /图片尺寸过大/, async () => new Response(huge));
 });
 
-test("the receiver allows exactly 100 MiB of plaintext and excludes WeChat padding", async (t) => {
-  const size = 100 * 1024 * 1024;
+test("the receiver allows exactly 200 MiB of plaintext and excludes WeChat padding", async (t) => {
+  const size = 200 * 1024 * 1024;
   const msg = structuredClone(fileItem);
   msg.file_item.file_name = "notes.txt";
   msg.file_item.len = String(size);
@@ -394,13 +495,13 @@ test("declared sizes reserve the remaining message budget before any oversized b
       body: { async *[Symbol.asyncIterator]() { reads++; yield pdf; } },
     };
   };
-  await rejects([image, { ...document, size: 100 * 1024 * 1024 - 1 }], /100 MiB/, get);
+  await rejects([image, { ...document, size: 200 * 1024 * 1024 - 1 }], /200 MiB/, get);
   await rejects([{ ...document, size: pdf.length }], /附件格式/, get);
   assert.equal(downloads, 2);
   assert.equal(reads, 0);
 });
 
-test("text has a combined 16 KiB inline limit, disk file stays complete", async (t) => {
+test("text has a combined 64 KiB inline limit, disk file stays complete", async (t) => {
   const items = ["a.txt", "b.csv", "b.csv"].map((filename, index) => ({
     filename,
     url: [
@@ -409,7 +510,7 @@ test("text has a combined 16 KiB inline limit, disk file stays complete", async 
       "https://gchat.qpic.cn:443/download",
     ][index],
   }));
-  const text = "文字".repeat(1300);
+  const text = "文字".repeat(5000);
   const { files, cleanup } = await loadAttachments(
     "qq",
     items,
@@ -451,7 +552,7 @@ test("streamed limits cover unknown lengths and failed batches leave no earlier 
   await rejects([image, document], /最多/, async () =>
     ++count === 1
       ? new Response(png)
-      : new Response(Readable.from(Array(100).fill(megabyte))),
+      : new Response(Readable.from(Array(200).fill(megabyte))),
   );
   assert.equal(count, 2);
   assert.deepEqual(await readdir(root), []);
@@ -533,7 +634,7 @@ test("Open XML requires the matching main document and rejects macro entries and
       async () => new Response(archive(...names, other)),
     );
   const zip = archive(...names);
-  zip.writeUInt32LE(101 * 1024 * 1024, zip.indexOf("PK\x01\x02") + 24);
+  zip.writeUInt32LE(201 * 1024 * 1024, zip.indexOf("PK\x01\x02") + 24);
   await rejects([item], /仅支持/, async () => new Response(zip));
   await rejects(
     [{ ...item, filename: "notes.xlsx" }],

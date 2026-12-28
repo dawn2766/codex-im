@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { MAX_FILE_BYTES } from "./config.mjs";
+import { MAX_FILE_BYTES, MAX_FILE_MIB } from "./config.mjs";
 import { fileChunks, fileDigests, transferSignal } from "./files.mjs";
 
 const legacyCdn = "https://novac2c.cdn.weixin.qq.com/c2c/upload";
@@ -36,7 +36,14 @@ function uploadUrl(ticket, fileKey) {
 
 // The caller supplies an already-authorized byte snapshot, never a user-supplied URL or path.
 // Wire field formats follow Tencent/openclaw-weixin's file upload and sendFileMessageWeixin.
-export async function uploadAttachment(file, owner, call, fetcher, signal) {
+export async function uploadAttachment(
+  file,
+  owner,
+  call,
+  fetcher,
+  signal,
+  image = false,
+) {
   const { name, bytes } = file || {};
   if (
     typeof name !== "string" ||
@@ -48,9 +55,11 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
     bytes.length > MAX_FILE_BYTES
   )
     throw Error(
-      "WeChat needs a nonempty local attachment up to 100 MiB with a plain filename.",
+      `WeChat needs a nonempty local attachment up to ${MAX_FILE_MIB} MiB with a plain filename.`,
     );
   const uploadSignal = transferSignal(signal);
+  uploadSignal.throwIfAborted();
+  if (image) (await import("./inbound.mjs")).validatePreview(file);
   const [rawfilemd5] = await fileDigests(bytes, uploadSignal, "md5");
   const key = randomBytes(16);
   const keyHex = key.toString("hex");
@@ -60,7 +69,7 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
     "getuploadurl",
     {
       filekey: fileKey,
-      media_type: 3,
+      media_type: image ? 1 : 3,
       to_user_id: owner,
       rawsize: bytes.length,
       rawfilemd5,
@@ -101,17 +110,15 @@ export async function uploadAttachment(file, owner, call, fetcher, signal) {
         receipt.status +
         "); the DM was not sent.",
     );
+  const media = {
+    encrypt_query_param: param,
+    // The protocol expects Base64 of ASCII hex (not Base64 of the 16 raw bytes).
+    aes_key: Buffer.from(keyHex, "ascii").toString("base64"),
+    encrypt_type: 1,
+  };
+  if (image) return { type: 2, image_item: { media, mid_size: filesize } };
   return {
     type: 4,
-    file_item: {
-      file_name: name,
-      len: String(bytes.length),
-      media: {
-        encrypt_query_param: param,
-        // The protocol expects Base64 of ASCII hex (not Base64 of the 16 raw bytes).
-        aes_key: Buffer.from(keyHex, "ascii").toString("base64"),
-        encrypt_type: 1,
-      },
-    },
+    file_item: { file_name: name, len: String(bytes.length), media },
   };
 }

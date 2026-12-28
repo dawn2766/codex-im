@@ -54,6 +54,7 @@ try {
   const {install}=await import(pathToFileURL(path.join(setup,"install.mjs")).href);
   const shortcuts=async app=>exec(cscript,["//Nologo","//B",path.join(setup,"shortcuts.vbs"),app,menu,desktop],opts);
   const installOpts={setup,local,shortcuts,
+    resume:async app=>exec(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--resume-follow"],opts),
     stop:async app=>exec(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--stop"],opts)};
   const app=await install(installOpts);
   assert.equal(path.relative(app,await realpath(path.join(local,"Programs","Codex IM","app"))),"");

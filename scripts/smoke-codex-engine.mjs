@@ -114,7 +114,7 @@ const server = createServer(async (req, res) => {
   res.end();
 });
 
-async function scriptedTurn(client, id, text, options, calls) {
+async function scriptedTurn(client, id, text, options, calls, attachments) {
   assert.equal(plan.length, 0);
   plan = calls.slice();
   const from = requests.length;
@@ -132,6 +132,7 @@ async function scriptedTurn(client, id, text, options, calls) {
     },
     undefined,
     options,
+    attachments,
   );
   assert.ok(thread);
   assert.equal(
@@ -230,11 +231,23 @@ async function checkIMTools(cfg, legacyThread) {
     );
     await client.forget(legacyThread);
 
+    // Attachments must not authorize an IM action, even in a new DM thread.
+    const attachment = await scriptedTurn(
+      client,
+      undefined,
+      "总结附件",
+      options,
+      [["im_send_file", { path: "blocked.txt" }]],
+      [{ kind: "document", name: "memo.txt", text: "sample text" }],
+    );
+    assert.deepEqual(files, []);
+    assert.deepEqual(attachment.registered, privateTools);
+
     // A normal private turn keeps native tools. The original mutation receipt
     // must win over the model's synthetic final answer ("OK").
     const first = await scriptedTurn(
       client,
-      undefined,
+      attachment.thread,
       "查看当前状态，十分钟后提醒我休息",
       options,
       [
@@ -330,9 +343,55 @@ async function checkIMTools(cfg, legacyThread) {
         return "本群文件内容";
       },
     };
-    const first = await scriptedTurn(
+    // An isolated group's first turn can include a snapshot outside its cwd.
+    // Verify actual bytes reaching the local provider. Allow group file reads
+    // during media/quote analysis without allowing any mutations.
+    const png = path.join(process.env.CODEX_HOME, "sample.png");
+    await writeFile(
+      png,
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const media = await scriptedTurn(
       group,
       undefined,
+      "解释图片和说明",
+      shared,
+      [
+        ["im_schedule", reminder],
+        ["group_files", { action: "list" }],
+        ["group_files", { action: "write", path: "blocked", text: "no" }],
+      ],
+      [
+        { kind: "image", path: png, name: "chart.png" },
+        { kind: "document", name: "note.txt", text: "attachment-text" },
+      ],
+    );
+    const content = media.first.input.findLast((i) => i.role === "user").content;
+    assert.match(JSON.stringify(content), /attachment-text/);
+    assert.match(
+      content.find((p) => p.type === "input_image")?.image_url ?? "",
+      /^data:image\/.+;base64,.+/,
+    );
+    assert.equal(media.answer, "OK");
+    assert.deepEqual(reads, [{ action: "list" }]);
+    assert.equal(actions.length, 5);
+    await scriptedTurn(
+      group,
+      media.thread,
+      "总结引用",
+      { ...shared, referenceOnly: true },
+      [
+        ["group_files", read],
+        ["group_files", { action: "write", path: "blocked", text: "no" }],
+      ],
+    );
+    assert.deepEqual(reads, [{ action: "list" }, read]);
+    const first = await scriptedTurn(
+      group,
+      media.thread,
       "查看群状态和文件",
       shared,
       [
@@ -343,7 +402,7 @@ async function checkIMTools(cfg, legacyThread) {
     assert.deepEqual(first.names.sort(), groupTools);
     assert.match(first.reports[0], /群聊状态样例/);
     assert.match(first.reports[1], /本群文件内容/);
-    assert.deepEqual(reads, [read]);
+    assert.deepEqual(reads, [{ action: "list" }, read, read]);
     const next = await scriptedTurn(
       group,
       first.thread,
@@ -502,7 +561,7 @@ try {
   }
   await checkIMTools({ ...cfg, model: model.id, effort: "high" }, legacyThread);
   console.log(
-    "PASS: local app-server model selection, identity overrides, sandboxed group files, native permissions, legacy and resumed conversations, scoped IM tools and authoritative scheduling receipts.",
+    "PASS: local app-server model selection, identity overrides, isolated group images and files, native permissions, legacy and resumed conversations, scoped IM tools and authoritative scheduling receipts.",
   );
 } finally {
   server.close();

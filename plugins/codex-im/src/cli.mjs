@@ -142,10 +142,10 @@ async function listen(name) {
     verifyConfig,
     prepareFile:
       c.filesEnabled === true
-        ? async (request) => {
+        ? async (request, options) => {
             if (!(await verifyConfig()))
               throw Error("Local export settings changed; restart listener.");
-            return readExport(c, name, request);
+            return readExport(c, name, request, options);
           }
         : undefined,
   });

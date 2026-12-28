@@ -27,7 +27,8 @@ function valid(name, b) {
     case "unbind":
       return fields(b, ["channel"]) && channels.includes(b.channel);
     case "startup":
-      return fields(b, ["enabled"]) && typeof b.enabled === "boolean";
+      return (fields(b, ["enabled"]) && typeof b.enabled === "boolean") ||
+        (fields(b, ["mode"]) && ["codex", "login", "manual"].includes(b.mode));
     case "browse":
       return (
         fields(b, ["kind"]) &&

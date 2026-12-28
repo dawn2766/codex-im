@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES } from "./config.mjs";
+import { MAX_FILE_BYTES, MAX_FILE_MIB } from "./config.mjs";
 import { fileChunks, fileDigests, transferSignal } from "./files.mjs";
 
 // @tencent-connect/qqbot-nodejs 1.1.0, protocol/api/media-chunked.ts.
@@ -48,10 +48,10 @@ function partUrls(ticket, size) {
   return urls;
 }
 
-async function uploadParts(name, bytes, send, fetcher, signal) {
+async function uploadParts(name, bytes, send, fetcher, signal, file_type) {
   const [whole, sha1] = await fileDigests(bytes, signal, "md5", "sha1");
   const ticket = await send("upload_prepare", {
-    file_type: 4,
+    file_type,
     file_name: name,
     file_size: bytes.length,
     md5: whole,
@@ -90,13 +90,22 @@ async function uploadParts(name, bytes, send, fetcher, signal) {
       md5: (await fileDigests(block, signal, "md5"))[0],
     });
   }
-  return send("files", { file_type: 4, upload_id });
+  return send("files", { file_type, upload_id });
 }
 
-export async function uploadQQFile(file, dm, post, fetcher, signal) {
+export async function uploadQQFile(
+  file,
+  dm,
+  post,
+  fetcher,
+  signal,
+  image = false,
+) {
   const { name, bytes } = file ?? {};
   if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_FILE_BYTES)
-    throw Error("QQ file upload requires a nonempty file up to 100 MiB.");
+    throw Error(
+      `QQ file upload requires a nonempty file up to ${MAX_FILE_MIB} MiB.`,
+    );
   if (
     typeof name !== "string" ||
     !name.trim() ||
@@ -108,15 +117,18 @@ export async function uploadQQFile(file, dm, post, fetcher, signal) {
     throw Error("QQ file upload needs a plain filename up to 255 UTF-8 bytes.");
   const abort = transferSignal(signal);
   abort.throwIfAborted();
+  if (image) (await import("./inbound.mjs")).validatePreview(file);
+  const file_type = image ? 1 : 4;
   const send = (path, data) => post(dm + "/" + path, data, 60_000, abort);
-  const result = bytes.length > directLimit
-    ? await uploadParts(name, bytes, send, fetcher, abort)
-    : await send("files", {
-        file_type: 4,
-        file_name: name,
-        file_data: bytes.toString("base64"),
-        srv_send_msg: false,
-      });
+  const result =
+    bytes.length > directLimit
+      ? await uploadParts(name, bytes, send, fetcher, abort, file_type)
+      : await send("files", {
+          file_type,
+          file_name: name,
+          file_data: bytes.toString("base64"),
+          srv_send_msg: false,
+        });
   abort.throwIfAborted();
   if (typeof result?.file_info !== "string" || !result.file_info.trim())
     throw Error(

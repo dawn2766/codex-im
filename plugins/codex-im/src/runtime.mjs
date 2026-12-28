@@ -100,9 +100,12 @@ export async function ensureRuntime(install = prepare) {
 }
 export async function openSettings(openBrowser = true) {
   const { openControl, isRunning } = await import("../desktop/launch.mjs");
+  const { refreshPluginStartup } = await import("../desktop/startup.mjs");
   if (!local && !installed(cache())) {
     if (!(await isRunning())) await ensureRuntime();
   }
+  // A failed startup repair must never block manual access to the settings.
+  await refreshPluginStartup(ensureRuntime).catch(() => {});
   await openControl({ openBrowser }); // Never expose the one-time URL to the model or logs.
   return "已请求在本机浏览器打开 Codex IM 设置。请在本机完成扫码和授权。";
 }

@@ -98,8 +98,37 @@ test("iLink securely uploads the original file bytes and messages a native file 
     },
   ]);
 });
-test("WeChat streams a 100 MiB snapshot, including the final padding block", async () => {
-  const bytes = Buffer.alloc(100 * 1024 * 1024);
+test("native WeChat image uploads use an image ticket and ciphertext mid_size", async () => {
+  const { channel, calls } = provider({ upload_param: "signed" });
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const preview = (file) =>
+    channel.sendFile(file, "ctx", undefined, { image: true });
+  await assert.rejects(preview(attachment), /附件格式/);
+  await assert.rejects(preview({ name: "error.png", bytes: bytes.subarray(0, -12) }));
+  assert.equal(calls.length, 0);
+  await preview({ name: "图表.png", bytes });
+  const reserve = JSON.parse(calls[0].init.body);
+  assert.equal(reserve.media_type, 1);
+  const { msg } = JSON.parse(calls[2].init.body);
+  assert.equal(msg.context_token, "ctx");
+  assert.deepEqual(msg.item_list, [{
+    type: 2,
+    image_item: {
+      mid_size: Math.ceil((bytes.length + 1) / 16) * 16,
+      media: {
+        encrypt_query_param: "opaque-file-receipt",
+        aes_key: Buffer.from(reserve.aeskey).toString("base64"),
+        encrypt_type: 1,
+      },
+    },
+  }]);
+});
+
+test("WeChat streams a 200 MiB snapshot, including the final padding block", async () => {
+  const bytes = Buffer.alloc(200 * 1024 * 1024);
   let reserve, uploaded = 0, sent = 0;
   const channel = weixinChannel(auth, {
     fetcher: async (url, init) => {
@@ -158,7 +187,7 @@ test("file sends require a reply context, safe filename and bytes; no path or UR
     { name: "../sample.pdf", bytes: attachment.bytes },
     { name: "..\\evil", bytes: attachment.bytes },
     { name: "ok", bytes: Buffer.alloc(0) },
-    { name: "big", bytes: Buffer.alloc(100 * 1024 * 1024 + 1) },
+    { name: "big", bytes: Buffer.alloc(200 * 1024 * 1024 + 1) },
     { name: ".", bytes: attachment.bytes },
     { name: "ok", bytes: "https://invalid.test/secret" },
   ])

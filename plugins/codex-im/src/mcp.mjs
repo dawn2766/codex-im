@@ -43,11 +43,17 @@ const specs = [
   {
     name: "notify_file",
     description:
-      "Send one explicitly requested file from the enabled export directory to the owner's DM. Defaults to QQ. Check status for the configured limit (up to 100 MiB). No URLs, folders or automatic retries.",
+      "Send one explicitly requested file from the enabled export directory to the owner's DM. Defaults to QQ. Check status for the configured limit (up to 200 MiB). No URLs, folders or automatic retries.",
     inputSchema: {
       type: "object",
       properties: {
         channel,
+        format: {
+          type: "string",
+          enum: ["file", "image"],
+          description:
+            "Default file preserves the original. Use image only for a requested inline preview of a static JPG or PNG up to 20 MiB.",
+        },
         path: {
           type: "string",
           minLength: 1,
@@ -192,7 +198,10 @@ export async function handle(
           boundedText(a.text),
           a.member,
         ),
-      notify_file: () => api.notifyFile(dm(), a.path),
+      notify_file: () =>
+        a.format === "image"
+          ? api.notifyFile(dm(), a.path, { image: true })
+          : api.notifyFile(dm(), a.path),
     };
     const text = await call[name]();
     return ok({ content: [{ type: "text", text }] });

@@ -1,4 +1,5 @@
 import { qqBody } from "./format.mjs";
+import { withQuote } from "./message-text.mjs";
 import { createHash } from "node:crypto";
 import { mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -94,7 +95,7 @@ export async function recentGroups(qq) {
 }
 
 const help =
-  "@机器人 提问，回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
+  "@机器人 提问，可带图片、文本附件或引用消息。回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
 const labels = {
   "read-only": "只读",
   "workspace-write": "工作区读写",
@@ -157,7 +158,7 @@ export function createGroupRouter({
     ].join("\n");
   }
 
-  async function answer(group, key, text, source) {
+  async function answer(group, key, text, source, files) {
     if (!client) {
       if (!full) work ??= await mkdtemp(join(tmpdir(), "codex-im-group-"));
       client = await factory({
@@ -177,7 +178,8 @@ export function createGroupRouter({
       threads.set(key, next);
     };
     if (id) remember(id);
-    return client.run(id, text, remember, signal, {
+    const options = {
+      ...(source?.quote && { referenceOnly: true }),
       imStatus: source
         ? async () => {
             if (!(await valid())) throw Error("Settings changed.");
@@ -198,7 +200,8 @@ export function createGroupRouter({
         if (!(await valid())) throw Error("Settings changed.");
         return groupFile(cfg, group, args, signal);
       },
-    });
+    };
+    return client.run(id, text, remember, signal, options, files);
   }
 
   async function run(m, key, text) {
@@ -210,16 +213,32 @@ export function createGroupRouter({
     if (text.startsWith("/")) return help;
     if (text.length > 12000 || [...text].length > 6000)
       return "请将问题缩短至 6000 字以内。";
-    pages.clear(key);
-    return pages.start(key, await answer(m.group, key, text, m))[0];
+    const question = withQuote(text, m.quote);
+    let batch;
+    if (m.loadAttachments) {
+      try {
+        batch = await m.loadAttachments(signal);
+      } catch (e) {
+        return e.publicMessage || "无法读取附件，请检查格式和大小后重发。";
+      }
+    }
+    try {
+      if (batch && !(await valid())) throw Error("Settings changed.");
+      pages.clear(key);
+      const result = await answer(m.group, key, question, m, batch?.files);
+      return pages.start(key, result)[0];
+    } finally {
+      await batch?.cleanup();
+    }
   }
 
   // Share the model queue, never a member's chat history. Simple reminders
-  // skip the model. Delivery uses only the original group and no reply ID.
+  // skip the model. Only a short, one-off reminder can reply to its request.
   const jobs = createJobs({
     store,
     signal,
     verifyConfig: valid,
+    allowsPush: service.allowsPush,
     permission,
     workspace: cfg.workspace,
     async execute(job) {
@@ -246,6 +265,18 @@ export function createGroupRouter({
       const points = [...output];
       const post =
         points.length > 1800 ? points.slice(0, 1796).join("") + "…" : output;
+      if (job.replyId)
+        return service.replyGroup(
+          {
+            group: job.group,
+            sender: job.sender,
+            id: job.replyId,
+            reply: job.replyId,
+          },
+          post,
+          signal,
+          2,
+        );
       await service.sendGroup(
         { groupOpenid: job.group },
         post,
@@ -288,12 +319,17 @@ export function createGroupRouter({
   async function handle(m, text, key, fast, recorded) {
     if (!(await recorded) || !(await valid())) return;
     let answer;
-    if (fast) {
+    if (m.notice) answer = m.notice;
+    else if (m.loadAttachments && (text.startsWith("/") || isJobCommand(text)))
+      answer = "请将指令或提醒和附件分开发送。";
+    else if (fast) {
       if (text === "/status") {
         const state =
           running === key ? "回答中" : threads.has(key) ? "续聊中" : "新对话";
         answer =
           "群聊 · " + state + " · " + labels[permission] + "\n回复全群可见。";
+        if (service.pushStatus)
+          answer += "\n" + (await service.pushStatus(m.group, signal));
       } else if (text === "/tools") answer = toolInfo();
       else if (/^\/permission(?:\s|$)/.test(text))
         answer = permissionInfo(m.group);
@@ -335,7 +371,7 @@ export function createGroupRouter({
         return;
       if (cfg.qq.groupReplies === false) return;
       const text = m.text.trim();
-      if (!text) return;
+      if (!text && !m.loadAttachments && !m.notice) return;
       const key = m.group + ":" + m.sender;
       const receipt = createHash("sha256")
         .update(key + ":" + m.id)
@@ -345,6 +381,7 @@ export function createGroupRouter({
       // Keep /more and /new serialized with model output. A short, separate
       // queue lets /help and /status pass without touching the model or pages.
       const fast =
+        !!m.notice ||
         /^\/(?:status|help|tools|permission)(?:\s|$)/.test(text) ||
         isJobCommand(text) ||
         queued >= 8;

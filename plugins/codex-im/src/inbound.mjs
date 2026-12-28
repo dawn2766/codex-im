@@ -1,4 +1,4 @@
-// Imported lazily, after private sender, duplicate, busy and mode checks.
+// Imported lazily, after sender, duplicate, busy and mode checks.
 // No bearer credentials, conversation IDs or local paths are sent to a CDN.
 import { createDecipheriv } from "node:crypto";
 import dns from "node:dns";
@@ -10,10 +10,12 @@ import path from "node:path";
 import { isUtf8 } from "node:buffer";
 import { debuglog } from "node:util";
 import { publicIPv4 } from "./net.mjs";
-import { MAX_FILE_BYTES as limit } from "./config.mjs";
-import { fileDigests, transferSignal } from "./files.mjs";
+import { MAX_FILE_BYTES, MAX_FILE_MIB } from "./config.mjs";
+import { fileDigests, previewCandidate, transferSignal } from "./files.mjs";
 
-const tooLarge = "一次最多接收 4 个附件，合计不超过 100 MiB。请分开发送。";
+const maxItems = 9;
+const isolatedHint =
+  "本群仅支持静态图片和合计 64 KiB 以内的 UTF-8 文本。请将其他文档转换为图片或分段发文字。";
 const unsupported =
   "仅支持静态 JPG、PNG、WebP、GIF 图片，PDF、DOCX、XLSX、PPTX 和常见 UTF-8 文本。请转换后重发。";
 const invalid = "附件格式、内容或大小不符。请检查文件，重新发送原件。";
@@ -97,7 +99,7 @@ function download(channel, url, signal) {
   });
 }
 
-async function receive(channel, file, budget, signal, fetcher) {
+async function receive(channel, file, budget, signal, fetcher, tooLarge) {
   const { url, key } = file;
   const declared = file.image ? 0 : Number(file.size || 0);
   const max = Math.min(declared || budget, budget);
@@ -113,6 +115,7 @@ async function receive(channel, file, budget, signal, fetcher) {
           signal,
         });
   const { body, headers } = response;
+  let data;
   try {
     check(response.status === 200 && body && !response.redirected, unavailable);
     check(
@@ -128,7 +131,7 @@ async function receive(channel, file, budget, signal, fetcher) {
     // Grow a single plaintext buffer only as bytes arrive. WeChat's AES
     // padding counts on the wire but not against the per-message allowance.
     const decrypt = key && createDecipheriv("aes-128-ecb", key, null);
-    const data = new ArrayBuffer(0, { maxByteLength: max });
+    data = new ArrayBuffer(0, { maxByteLength: max });
     const plain = new Uint8Array(data);
     let received = 0,
       length = 0;
@@ -150,6 +153,9 @@ async function receive(channel, file, budget, signal, fetcher) {
     check(received && (expected == null || Number(expected) === received));
     if (decrypt) append(decrypt.final());
     return Buffer.from(data, 0, length);
+  } catch (err) {
+    data?.resize(0);
+    throw err;
   } finally {
     body?.destroy?.();
     await body?.cancel?.().catch(() => {});
@@ -197,7 +203,12 @@ function weixin(item) {
 }
 
 const images = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
+// Source files and patches are always stored with a .txt extension.
+const sourceText = new Set(
+  "diff patch py ts js tsx jsx mjs cjs css html go rs java c h cpp sql toml ini".split(" "),
+);
 const texts = new Set([
+  ...sourceText,
   "txt",
   "md",
   "csv",
@@ -250,7 +261,6 @@ function describe(channel, item) {
       (typeof size === "number" || typeof size === "string") &&
         /^\d{1,12}$/.test(String(size)),
     );
-    check(Number(size) <= limit, tooLarge);
   }
   file.url = cdnURL(channel, file.url);
   return file;
@@ -354,6 +364,18 @@ function imageFormat(data) {
   throw new AttachmentError(invalid);
 }
 
+// Sending a native preview is explicit. Never infer the type just from a name.
+export function validatePreview({ name, bytes }) {
+  check(previewCandidate(name, bytes.length));
+  const ext = path.extname(name).slice(1).toLowerCase();
+  check(imageFormat(bytes) === (ext === "jpeg" ? "jpg" : ext));
+  check(
+    ext === "png"
+      ? ascii(bytes, bytes.length - 8, 4) === "IEND"
+      : bytes.readUInt16BE(bytes.length - 2) === 0xffd9,
+  );
+}
+
 // Verify the Open XML directory and declared expansion budget. Never extract,
 // execute or choose a path from member names. Reject encrypted/macro packages.
 function validateOffice(data, main) {
@@ -371,7 +393,7 @@ function validateOffice(data, main) {
     check(!(data.readUInt16LE(offset + 8) & 1));
     check([0, 8].includes(data.readUInt16LE(offset + 10)));
     size += data.readUInt32LE(offset + 24);
-    check(size <= 100 * 1024 * 1024, unsupported);
+    check(size <= MAX_FILE_BYTES, unsupported);
     const length = data.readUInt16LE(offset + 28);
     check(length > 0 && length < 1024);
     const name = ascii(data, offset + 46, length);
@@ -421,7 +443,7 @@ async function validate(file, bytes, signal) {
     );
   else if (texts.has(file.ext)) check(isUtf8(bytes) && !bytes.includes(0));
   else validateOffice(bytes, office[file.ext]);
-  return file.ext;
+  return sourceText.has(file.ext) ? "txt" : file.ext;
 }
 
 export async function loadAttachments(
@@ -429,11 +451,16 @@ export async function loadAttachments(
   items,
   taskSignal,
   fetcher = fetch,
+  { group = false, isolated = group } = {},
 ) {
   const signal = transferSignal(taskSignal);
+  // Groups are open to all members; use a smaller shared transfer budget.
+  const maxMiB = group ? 50 : MAX_FILE_MIB;
+  const limit = maxMiB * 1024 * 1024;
+  const tooLarge = `一次最多接收 ${maxItems} 个附件，合计不超过 ${maxMiB} MiB。请分开发送。`;
   const files = [];
   const created = [];
-  let dir, original;
+  let dir, original, snapshot;
   async function cleanup() {
     if (!dir) return;
     // The task can rename files. Never descend into a replacement directory
@@ -457,17 +484,38 @@ export async function loadAttachments(
   try {
     signal.throwIfAborted();
     check(channel === "qq" || channel === "weixin");
-    check(Array.isArray(items) && items.length && items.length <= 4, tooLarge);
+    check(
+      Array.isArray(items) && items.length && items.length <= maxItems,
+      tooLarge,
+    );
     const sources = items.map((item) => describe(channel, item));
     let reserved = sources.reduce((n, file) => n + Number(file.size || 0), 0);
     check(reserved <= limit, tooLarge);
     let budget = limit;
-    let inline = 16 * 1024;
+    let inline = 64 * 1024;
+    if (isolated) {
+      let declared = 0;
+      for (const file of sources) {
+        if (file.image) continue;
+        declared += Number(file.size || 0);
+        check(texts.has(file.ext) && declared <= inline, isolatedHint);
+      }
+    }
     for (const file of sources) {
       signal.throwIfAborted();
       reserved -= Number(file.size || 0);
       check(budget > reserved, tooLarge);
-      const bytes = await receive(channel, file, budget - reserved, signal, fetcher);
+      const onlyText = isolated && !file.image;
+      if (onlyText) check(inline > 0, isolatedHint);
+      const bytes = await receive(
+        channel,
+        file,
+        onlyText ? Math.min(inline, budget - reserved) : budget - reserved,
+        signal,
+        fetcher,
+        onlyText ? isolatedHint : tooLarge,
+      );
+      snapshot = bytes.buffer;
       budget -= bytes.length;
       const ext = await validate(file, bytes, signal);
       signal.throwIfAborted();
@@ -500,11 +548,15 @@ export async function loadAttachments(
       } finally {
         await output.close();
       }
+      // Don't retain an idle listener's last large download until the next GC.
+      snapshot.resize(0);
+      snapshot = undefined;
       files.push(result);
     }
     signal.throwIfAborted();
     return { files, cleanup };
   } catch (err) {
+    snapshot?.resize(0);
     await cleanup();
     taskSignal?.throwIfAborted();
     if (err instanceof AttachmentError) throw err;

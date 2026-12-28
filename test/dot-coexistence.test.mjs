@@ -168,7 +168,7 @@ test("engine overrides stay channel-local and expire with the local routing revi
   ]);
 });
 
-test("Dot refuses QQ attachments including captions and groups never download them", async (t) => {
+test("Dot refuses QQ attachments and the isolated group rejects private PDFs with their captions", async (t) => {
   const workspace = await isolate(t);
   const qq = {
     appId: "app",
@@ -253,7 +253,7 @@ test("Dot refuses QQ attachments including captions and groups never download th
   await Promise.all([groups.pending, bridge.active]);
   assert.deepEqual(requests, []);
   assert.deepEqual(events, []);
-  assert.deepEqual(turns, [{ id: undefined, text: "group" }]);
+  assert.deepEqual(turns, []);
   assert.deepEqual(replies, [
     "same",
     "/engine codex",

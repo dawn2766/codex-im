@@ -107,7 +107,7 @@ const channelDefaults = {
   effort: "",
   prompt: "",
 };
-export const MAX_FILE_MIB = 100;
+export const MAX_FILE_MIB = 200;
 export const MAX_FILE_BYTES = MAX_FILE_MIB * 1024 * 1024;
 export const defaults = {
   get workspace() {
@@ -134,9 +134,12 @@ export function listenerProfile(cfg, name) {
   return name === "qq" ? { ...cfg.qq, groups: [] } : cfg[name];
 }
 export async function config() {
-  const c = await readJSON("config.json", {});
+  const fresh = {};
+  const c = await readJSON("config.json", fresh);
   if (!c || typeof c !== "object" || Array.isArray(c))
     throw Error("Configuration must be a JSON object.");
+  // Preserve the previous implicit export grant and startup fingerprint.
+  if (c !== fresh && c.fileMaxMiB === undefined) c.fileMaxMiB = 100;
   // Retired connections cannot transfer their permissions to the new transport.
   if (c.dot && !c.dot.tunnelId) {
     delete c.dot;

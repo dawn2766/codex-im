@@ -130,6 +130,24 @@ test("a scheduled QQ task uses its own engine, keeps the foreground turn and nev
   assert.equal(sent.at(-1), "foreground result");
 });
 
+test("a QQ private short timer uses reply two on the original question, never the most recent", async (t) => {
+  const { bridge, send, tick, proactive } = setup(t);
+  const delivery = t.mock.method(bridge.service, "send");
+  await send("一分钟后提醒我喝水", {
+    id: "request",
+    reply: "request",
+    replyUntil: Date.now() + 55 * 60000,
+  });
+  await send("/status");
+  await tick(60000);
+  const args = delivery.mock.calls.at(-1).arguments;
+  assert.deepEqual(
+    [args[0], args[1], args[3]],
+    ["喝水", "request", { sequence: 2 }],
+  );
+  assert.equal(proactive.length, 0);
+});
+
 test("plain Codex requests get a turn-scoped tool, unlike reminders and attachments", async (t) => {
   const { bridge, send, tick, turns, sent, proactive } = setup(t);
   const create = { action: "create", kind: "remind", when: "2s", text: "tool" };
@@ -140,7 +158,7 @@ test("plain Codex requests get a turn-scoped tool, unlike reminders and attachme
   await send("1秒后提醒我附件", { loadAttachments });
   await bridge.active;
   assert.equal(turns.length, 1);
-  assert.equal(turns[0].opts.schedule, undefined);
+  assert.equal(turns[0].opts.referenceOnly, true);
   let schedule;
   bridge.codex.run = async (_id, _text, _save, _signal, opts) => {
     schedule = opts.schedule;
@@ -148,13 +166,37 @@ test("plain Codex requests get a turn-scoped tool, unlike reminders and attachme
   };
   await send("Please remind me in two seconds.");
   await bridge.active;
-  assert.match(sent.at(-1), /\d{6}/);
+  assert.equal(sent.at(-1), "好，2 秒后提醒你tool。");
   await assert.rejects(schedule(create), /Turn ended/);
   await tick(1000);
   await tick(1000);
   assert.deepEqual(
     proactive.map((m) => m.text),
     ["休息", "tool"],
+  );
+});
+
+test("plain reminders are not stuck behind a long scheduled model turn", async (t) => {
+  const long = Promise.withResolvers();
+  const { send, tick, proactive } = setup(t, {
+    runScheduled: () => long.promise,
+  });
+  await send("/schedule 1s long");
+  await send("/remind 2s short");
+  try {
+    await tick(1000);
+    await tick(1000);
+    assert.deepEqual(
+      proactive.map((m) => m.text),
+      ["short"],
+    );
+  } finally {
+    long.resolve("done");
+    await setImmediate();
+  }
+  assert.deepEqual(
+    proactive.map((m) => m.text),
+    ["short", "done"],
   );
 });
 

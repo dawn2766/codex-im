@@ -922,7 +922,7 @@
               /><span data-i="allowFiles">允许向本人私聊发送文件</span></label
             >
             <p class="hint" data-i="fileHint">
-              建议使用专用目录。单文件最高 100
+              建议使用专用目录。单文件最高 200
               MiB，平台可能另有限制。接收附件无需开启。
             </p>
             <div class="formgrid" id="fileFields" hidden>
@@ -948,7 +948,7 @@
                   name="fileMaxMiB"
                   type="number"
                   min="1"
-                  max="100"
+                  max="200"
                   step="1"
                   required
               /></label>
@@ -1273,8 +1273,7 @@
           <div><h2 data-i="health">后台与诊断</h2></div>
         </div>
         <p class="intro" data-i="life">
-          打开 Codex 会加载插件工具。请在「消息连接」启动接收，关闭设置页或
-          Codex 后仍可接收。
+          在「消息连接」启动接收。关闭设置页不影响接收，退出后台会中断任务和定时提醒。
         </p>
         <div class="surface diagnostic">
           <h3 data-i="signals">运行状态</h3>
@@ -1287,10 +1286,14 @@
         <div class="surface">
           <div class="line" id="startup" hidden>
             <div>
-              <h3 data-i="startupTitle">登录 Windows 时自动接收</h3>
+              <h3 id="startupTitle" data-i="startupTitle">启动方式</h3>
               <p class="hint" id="startupSummary"></p>
             </div>
-            <button class="quiet" type="button" id="startupToggle"></button>
+            <select id="startupMode" aria-labelledby="startupTitle" aria-describedby="startupSummary">
+              <option value="codex" data-i="startupCodex">随 Codex 启停</option>
+              <option value="login" data-i="startupLogin">登录 Windows 时启动</option>
+              <option value="manual" data-i="startupManual">手动启动</option>
+            </select>
           </div>
           <div class="line">
             <div>

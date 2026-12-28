@@ -6,10 +6,7 @@ import {
   weixinChannel,
   login,
 } from "../plugins/codex-im/src/weixin.mjs";
-import {
-  retryDelay,
-  jsonRequest,
-} from "../plugins/codex-im/src/net.mjs";
+import { retryDelay, jsonRequest } from "../plugins/codex-im/src/net.mjs";
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
 test("QQ auth refresh is singleflight; proactive and passive use different official payloads", async () => {
   const requests = [];
@@ -100,10 +97,47 @@ test("SDK uses second message argument, permits only fresh human C2C and no othe
     }),
   );
   assert.deepEqual(accepted, [
-    { sender: "owner", id: "1", text: "hey", reply: "1" },
+    {
+      sender: "owner",
+      id: "1",
+      text: "hey",
+      reply: "1",
+      replyUntil: Date.parse(m.timestamp) + 55 * 60000,
+    },
   ]);
   assert.equal(stops, 1);
 });
+test("QQ permission probes stay scoped and never expose profile data or guess on transient failure", async () => {
+  const paths = [];
+  const service = qqChannel(
+    { appId: "app", owner: "owner" },
+    {
+      secret: "mock",
+      async fetcher(url, opts) {
+        if (url.endsWith("/getAppAccessToken"))
+          return Response.json({ access_token: "mock", expires_in: 7200 });
+        paths.push([opts.method, new URL(url).pathname]);
+        if (paths.length > 2) throw Error("temporary failure");
+        return Response.json({
+          allow_proactive_msg: paths.length === 1,
+          nickname: "hidden",
+        });
+      },
+    },
+  );
+  assert.match(await service.pushStatus(), /已开启/);
+  const answer = await service.pushStatus("group");
+  assert.match(answer, /群主动通知已关闭/);
+  assert.doesNotMatch(answer, /hidden/);
+  assert.equal(await service.allowsPush("group"), undefined);
+  assert.equal(await service.allowsPush("../invalid"), undefined);
+  assert.deepEqual(paths, [
+    ["GET", "/v2/users/owner/info"],
+    ["GET", "/v2/groups/group/bot_state"],
+    ["GET", "/v2/groups/group/bot_state"],
+  ]);
+});
+
 test("QQ enrollment requires full local nonce, never first-contact binding", async () => {
   let code;
   const id = await pairQQ("app", "secret", {

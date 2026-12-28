@@ -446,7 +446,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
   const blank = await api.snapshot();
   assert.equal(blank.config.qq.model, "");
   assert.equal(blank.config.filesEnabled, false);
-  assert.equal(blank.config.fileMaxMiB, 100);
+  assert.equal(blank.config.fileMaxMiB, 200);
   assert.doesNotMatch(
     JSON.stringify(blank),
     /untouched-private-owner|local-pinned-id|opaque metadata/,
@@ -473,7 +473,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
     { ...edits, qq: { ...edits.qq, model: "invalid model" } },
     { ...edits, turnTimeoutMinutes: 181 },
     { ...edits, fileMaxMiB: 0 },
-    { ...edits, fileMaxMiB: 101 },
+    { ...edits, fileMaxMiB: 201 },
     { ...edits, filesEnabled: "true" },
     { ...edits, workspace: "relative" },
     { ...edits, workspace: path.parse(dir).root },

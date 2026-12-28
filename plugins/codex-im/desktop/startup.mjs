@@ -1,4 +1,4 @@
-// Per-user Windows sign-in. Only channels the user starts in this manager can be remembered.
+// Per-user startup. Only channels the user starts in this manager can be remembered.
 import { execFile } from "node:child_process";
 import {
   stat,
@@ -6,11 +6,13 @@ import {
   mkdir,
   unlink,
   readFile,
+  rename,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { followCodex } from "./follow.mjs";
 import {
   config,
   file,
@@ -20,6 +22,16 @@ import {
   listenerProfile,
 } from "../src/config.mjs";
 const pref = "desktop-login.json";
+export async function followsDesktop() {
+  if (process.platform !== "win32") return false;
+  const p = await readJSON(pref, null).catch(() => null);
+  return (
+    p?.version === 1 &&
+    p.enabled === true &&
+    p.mode === "codex" &&
+    channels.some((name) => !!p.channels?.[name])
+  );
+}
 function message(publicMessage) {
   return Object.assign(Error(publicMessage), { publicMessage });
 }
@@ -60,24 +72,33 @@ async function startupFolder() {
     ),
   );
 }
-export async function loginShortcut(
-  enabled,
-  launch = fileURLToPath(new URL("./windows/Launch.vbs", import.meta.url)),
-  testFolder,
-) {
-  const dir = testFolder ?? (await startupFolder()),
-    target = path.join(dir, "Codex IM Listener.vbs");
-  if (!path.isAbsolute(launch) || /[\x00-\x1f"]/u.test(launch))
-    throw message("Invalid desktop installation path.");
-  const script = Buffer.from(
+const launcher = fileURLToPath(
+  new URL("./windows/Launch.vbs", import.meta.url),
+);
+const plugin =
+  /^(.*[\\/]plugins[\\/]cache[\\/]codex-im-labs[\\/]codex-im[\\/])(\d+\.\d+\.\d+)[\\/]desktop[\\/]windows[\\/]Launch\.vbs$/i;
+function loginScript(launch) {
+  return Buffer.from(
     "\ufeff' Codex IM desktop: explicit per-user login opt-in\r\nOption Explicit\r\n" +
       'CreateObject("Shell.Application").ShellExecute WScript.FullName, Chr(34) & "' +
       launch +
       '" & Chr(34) & " --login", "", "open", 0\r\n',
     "utf16le",
   );
+}
+export async function loginShortcut(
+  enabled,
+  launch = launcher,
+  testFolder,
+  upgrade,
+) {
+  const dir = testFolder ?? (await startupFolder()),
+    target = path.join(dir, "Codex IM Listener.vbs");
+  if (!path.isAbsolute(launch) || /[\x00-\x1f"]/u.test(launch))
+    throw message("Invalid desktop installation path.");
+  const script = loginScript(launch);
   // Never overwrite or remove a same-named entry owned by another installation.
-  if (enabled) {
+  if (enabled && !upgrade) {
     try {
       await writeFile(target, script, { flag: "wx", mode: 0o600 });
       return;
@@ -89,19 +110,62 @@ export async function loginShortcut(
   try {
     st = await lstat(target);
   } catch (e) {
-    if (!enabled && e.code === "ENOENT") return;
+    if ((!enabled || upgrade) && e.code === "ENOENT") return;
     throw e;
   }
+  if (st.isFile() && !st.isSymbolicLink() && st.size <= script.length + 128) {
+    const bytes = await readFile(target);
+    if (script.equals(bytes)) {
+      if (!enabled) await unlink(target);
+      return;
+    }
+    // Marketplace versions are siblings, e.g. <cache>/codex-im/0.12.0/.
+    // Match the entire generated script and the exact same marketplace.
+    const oldPath = bytes
+      .toString("utf16le")
+      .match(/ & "([^"\r\n]+)" & Chr\(34\) & " --login"/)?.[1];
+    const old = oldPath?.match(plugin),
+      next = launch.match(plugin);
+    if (
+      old &&
+      next &&
+      !path.relative(old[1], next[1]) &&
+      loginScript(oldPath).equals(bytes)
+    ) {
+      if (!enabled) return unlink(target);
+      if (next[2].localeCompare(old[2], "en", { numeric: true }) > 0) {
+        if (upgrade) {
+          await upgrade(); // npm is only allowed during explicit setup
+          if (!bytes.equals(await readFile(target))) return;
+        }
+        const temp = target + "." + randomUUID() + ".tmp";
+        try {
+          await writeFile(temp, script, { flag: "wx", mode: 0o600 });
+          await rename(temp, target);
+          return true;
+        } finally {
+          await unlink(temp).catch(() => {});
+        }
+      }
+    }
+  }
+  throw message(
+    "同名登录启动项不属于此安装。Another login entry already uses that name.",
+  );
+}
+// Opening the new plugin explicitly may advance an existing startup entry,
+// even when the previous plugin's manager still owns the live session.
+export async function refreshPluginStartup(prepare) {
+  if (process.platform !== "win32" || !plugin.test(launcher)) return;
+  const p = await readJSON(pref, null);
   if (
-    !st.isFile() ||
-    st.isSymbolicLink() ||
-    st.size !== script.length ||
-    !script.equals(await readFile(target))
+    p?.version !== 1 ||
+    p.enabled === false ||
+    !channels.some((n) => p.channels?.[n])
   )
-    throw message(
-      "同名登录启动项不属于此安装。Another login entry already uses that name.",
-    );
-  if (!enabled) await unlink(target);
+    return;
+  const moved = await loginShortcut(true, launcher, undefined, prepare);
+  if (moved && (await followsDesktop())) await followCodex(true);
 }
 export async function listenerFootprint(channel) {
   const c = await config();
@@ -130,8 +194,15 @@ export function createStartup(
   {
     platform = process.platform,
     edit = loginShortcut,
+    watch = followCodex,
     scope = listenerFootprint,
-    read = () => readJSON(pref, { version: 1, enabled: true, channels: {} }),
+    read = () =>
+      readJSON(pref, {
+        version: 1,
+        enabled: true,
+        mode: "codex",
+        channels: {},
+      }),
     write = (p) => save(pref, p),
   } = {},
 ) {
@@ -152,6 +223,7 @@ export function createStartup(
     if (
       p?.version === 1 &&
       (p.enabled === undefined || typeof p.enabled === "boolean") &&
+      (p.mode === undefined || (p.mode === "codex" && p.enabled === true)) &&
       p.channels &&
       typeof p.channels === "object" &&
       !Array.isArray(p.channels) &&
@@ -178,39 +250,57 @@ export function createStartup(
     return {
       supported,
       enabled,
+      ...(p.mode ? { mode: p.mode } : {}),
       channels: ready,
       ...(ready.length !== names.length ? { stale: true } : {}),
       ...(failed ? { error: true } : {}),
     };
   }
-  async function apply(previous, enabled, chosen) {
+  async function apply(previous, enabled, chosen, mode) {
     // Persist an explicit off even if the OS refuses to remove the shortcut.
     // An empty list needs no shortcut and must not launch an idle manager.
-    await write({ version: 1, enabled, channels: chosen });
+    const follow = mode === "codex";
+    await write({
+      version: 1,
+      enabled,
+      ...(follow ? { mode } : {}),
+      channels: chosen,
+    });
+    const hadEntries = Object.keys(previous.channels).length > 0;
     if (Object.keys(chosen).length) {
       try {
         await edit(true);
+        if (follow) await watch(true);
       } catch (e) {
         await write(previous);
+        if (!hadEntries && follow) await edit(false).catch(() => {});
         throw e;
       }
-    } else if (Object.keys(previous.channels).length) {
-      await edit(false);
+      if (!follow && previous.mode === "codex" && hadEntries)
+        await watch(false);
+    } else if (hadEntries) {
+      await Promise.all([
+        edit(false),
+        previous.mode === "codex" ? watch(false) : undefined,
+      ]);
     }
     failed = false;
   }
-  function set({ enabled }) {
+  function set({ enabled, mode = enabled ? "login" : "manual" }) {
     return one(async () => {
       if (!supported) throw message("此功能仅适用于 Windows。Windows only.");
+      if (!["codex", "login", "manual"].includes(mode))
+        throw Error("Invalid startup mode.");
       const previous = await saved(),
         chosen = {};
+      enabled = mode !== "manual";
       if (enabled) {
         for (const name of channels) {
           const value = supervisor.runningScope(name);
           if (value && value === (await scope(name))) chosen[name] = value;
         }
       }
-      await apply(previous, enabled, chosen);
+      await apply(previous, enabled, chosen, mode);
       return { ok: true };
     });
   }
@@ -224,17 +314,17 @@ export function createStartup(
         void one(async () => {
           const p = await saved();
           if (p.enabled === false || value !== (await scope(name))) return;
-          await apply(p, true, { ...p.channels, [name]: value });
+          await apply(p, true, { ...p.channels, [name]: value }, p.mode);
         });
       },
     });
   }
-  // Only the authenticated local --login operation invokes this; the public HTTP surface never does.
-  function restore() {
+  // Only authenticated local IPC can request an automatic restore.
+  function restore(trigger = "login") {
     return one(async () => {
       if (!supported) return;
       const p = await saved();
-      if (p.enabled === false) return;
+      if (p.enabled === false || trigger !== (p.mode ?? "login")) return;
       for (const name of channels) {
         const expected = p.channels[name];
         if (!expected) continue;

@@ -83,7 +83,7 @@ const E = {
   weixin: "WeChat",
   qq: "QQ",
   currentWork: "Workspace",
-  life: "Opening Codex loads the tools. Start listening under Connections. Listening continues after you close Codex or this page.",
+  life: "Start listening under Connections. Closing this page keeps listeners running. Quitting the service interrupts tasks and reminders.",
   quickStart: "Quick commands",
   newThread: "New chat",
   checkConfig: "View settings",
@@ -125,7 +125,7 @@ const E = {
   export: "File delivery",
   allowFiles: "Allow files from a designated directory",
   fileHint:
-    "Use a dedicated folder. Up to 100 MiB per file, subject to platform limits. Incoming files are unaffected.",
+    "Use a dedicated folder. Up to 200 MiB per file, subject to platform limits. Incoming files are unaffected.",
   fileRoot: "Export directory",
   rootPh: "Leave blank to use the workspace",
   fileMax: "Size limit (MiB)",
@@ -148,7 +148,10 @@ const E = {
   manualHint:
     "Use a bot you manage on QQ Open Platform. A one-time private message will be required.",
   manualNext: "Verify private chat",
-  startupTitle: "Resume at Windows sign-in",
+  startupTitle: "Startup",
+  startupCodex: "Start and stop with Codex",
+  startupLogin: "Start at Windows sign-in",
+  startupManual: "Start manually",
   chatSection: "Messaging",
   systemSection: "Local settings",
   reference: "Help",
@@ -514,34 +517,44 @@ const dynamic = {
     "Uses this computer’s clock and replies only to the original chat. Keep the listener running. WeChat has a 24-hour window. QQ groups must allow proactive posts. Leave out sensitive information.",
   ],
   autoStartRisk: [
-    "Windows 登录时也会按此权限自动接收。",
-    "The same access applies when listening resumes at Windows sign-in.",
+    "自动恢复接收时也会使用此权限。",
+    "The same access applies when listening resumes automatically.",
   ],
   startupWaiting: [
     "已开启。启动接收后，下次登录 Windows 会自动恢复，无需打开 Codex。",
     "Enabled. Start listening to resume at sign-in, even if Codex is closed.",
   ],
   startupErr: [
-    "登录启动保存失败，请关闭后重新开启。",
-    "Could not update sign-in. Turn it off and back on.",
+    "未能更新启动方式，请检查 Windows 启动目录和 .NET Framework。仍可手动启动。",
+    "Check the Windows Startup folder and .NET Framework. Manual start remains available.",
   ],
-  startupEnable: ["开启自动接收", "Resume listeners at sign-in"],
-  startupDisable: ["关闭自动接收", "Disable at sign-in"],
+  followWaiting: [
+    "先手动启动一次接收。以后打开 Codex 桌面应用时自动恢复，退出应用时停止。",
+    "Start a listener once. It will resume with the Codex desktop app and stop when the app exits.",
+  ],
+  followOn: [
+    "打开 Codex 桌面应用时恢复，退出时停止后台。已登记账号为 ",
+    "Listeners resume when the Codex desktop app opens. The service stops on exit. Enrolled accounts include ",
+  ],
+  followBody: [
+    "登录 Windows 后，轻量助手会等待 Codex 桌面应用启动，再恢复接收。退出 Codex 会停止后台，并中断当前任务和提醒。仅关闭窗口时，Codex 可能仍在运行。",
+    "A small helper waits for the Codex desktop app after Windows sign-in. Exiting Codex stops the service and interrupts tasks and reminders. Closing a window may leave Codex running.",
+  ],
   startupOn: [
     "下次 Windows 登录时将恢复：",
     "Will resume at the next Windows sign-in: ",
   ],
   startupOff: [
-    "已关闭。下次登录 Windows 后需要手动启动接收。",
-    "Disabled. Start listeners manually after signing in.",
+    "需要时在「消息连接」手动启动接收。",
+    "Start a listener from Connections when you need it.",
   ],
   startupEnableBody: [
     "今后手动启动的账号和当前运行的账号都会在登录 Windows 时自动接收。",
     "Current and newly started listeners will resume at Windows sign-in.",
   ],
   startupDisableBody: [
-    "将移除下次登录启动。已启动的监听不会停止。",
-    "This removes the next sign-in launch. Currently running listeners will not stop.",
+    "将关闭自动启停，正在运行的账号继续接收。",
+    "Automatic startup and shutdown will stop. Active listeners will keep running.",
   ],
   noRequests: [
     "收到群内 @ 后，这里会显示群信息。",
@@ -552,8 +565,8 @@ const dynamic = {
   copyManual: ["请手动复制选中的内容。", "Copy the selected text manually."],
   memberId: ["最近提问者", "Last sender"],
   startupStale: [
-    "设置已变化，部分自动启动已暂停。请先关闭此选项再重新启用。",
-    "Settings changed. Some listeners will not resume until you disable and re-enable sign-in.",
+    "设置已变化，请手动重启受影响的接收通道以更新自动启动名单。",
+    "Settings changed. Manually restart affected listeners to update the startup list.",
   ],
   restart: [
     "保存会重启以下接收通道，可能中断当前任务。",
@@ -835,6 +848,11 @@ const commandGroups = [
       ["/effort", "查看可用的推理强度", "Check reasoning options"],
       ["/permission", "查看权限和授权上限", "Check permissions and limits"],
       ["/prompt", "查看身份提示词设置", "Check identity prompt settings"],
+      [
+        "/image",
+        "加相对路径，直接预览静态 JPG 或 PNG",
+        "Append a relative path to preview a static JPG or PNG",
+      ],
       [
         "/file",
         "在指令后加相对路径，取回文件",
@@ -1874,6 +1892,7 @@ function diagnostic() {
   box.hidden = !opt?.supported;
   if (opt?.supported) {
     const enabled = opt.enabled;
+    const follow = opt.mode === "codex";
     const channelLabels = (Array.isArray(opt.channels) ? opt.channels : [])
       .filter((c) => codes.includes(c))
       .map(tr);
@@ -1886,13 +1905,12 @@ function diagnostic() {
           : !enabled
             ? tr("startupOff")
             : channelLabels.length
-              ? tr("startupOn") + channelLabels.join(" / ")
-              : tr("startupWaiting"),
+              ? tr(follow ? "followOn" : "startupOn") + channelLabels.join(" / ")
+              : tr(follow ? "followWaiting" : "startupWaiting"),
     );
-    const button = $("#startupToggle");
-    text(button, tr(enabled ? "startupDisable" : "startupEnable"));
-    button.disabled = state.ended || state.busy || !state.online;
-    button.title = enabled ? "" : tr("startupEnableBody");
+    const select = $("#startupMode");
+    select.value = enabled ? (follow ? "codex" : "login") : "manual";
+    select.disabled = state.ended || state.busy || !state.online;
   }
 }
 function clearPairSecrets() {
@@ -2414,20 +2432,20 @@ $("#quit").addEventListener("click", () =>
     panel("diagnostics");
   }),
 );
-$("#startupToggle").addEventListener("click", () =>
-  run(async () => {
-    const enabled = !state.snap?.startup?.enabled;
-    const k = enabled ? "startupEnable" : "startupDisable";
+$("#startupMode").addEventListener("change", (event) => {
+  const mode = event.target.value;
+  return run(async () => {
+    const k = { codex: "startupCodex", login: "startupLogin", manual: "startupManual" }[mode];
     const names = codes
       .filter((c) => state.snap.channels[c]?.state === "running")
       .map(tr);
-    const body = enabled
-      ? tr("startupEnableBody") +
+    const body = mode !== "manual"
+      ? tr(mode === "codex" ? "followBody" : "startupEnableBody") +
         (names.length ? "\n\n" + names.join(" / ") : "")
       : tr("startupDisableBody");
-    if (await confirmLocal(k, body, k)) await api("startup", { enabled });
-  }),
-);
+    if (await confirmLocal(k, body)) await api("startup", { mode });
+  });
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     clearTimeout(state.timer);

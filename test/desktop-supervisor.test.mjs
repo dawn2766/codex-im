@@ -121,7 +121,7 @@ test("managed listener starts once, stays isolated, stops gracefully and does no
     await tmp.close();
   }
 });
-test("real managed READY persists sign-in preferences and an opt-out in the isolated home", async (t) => {
+test("real managed READY persists follow preferences and an opt-out in the isolated home", async (t) => {
   const tmp = await temp(t),
     f = await fixture(tmp.dir),
     kids = [],
@@ -133,6 +133,7 @@ test("real managed READY persists sign-in preferences and an opt-out in the isol
   const open = () =>
     createStartup(manager, {
       platform: "win32",
+      watch: async () => {},
       edit: async (enabled) => {
         links.push(enabled);
       },
@@ -142,6 +143,7 @@ test("real managed READY persists sign-in preferences and an opt-out in the isol
     await save("config.json", { workspace: tmp.dir });
     await save("qq.auth.json", { fixture: "synthetic" });
     assert.equal((await startup.snapshot()).enabled, true);
+    assert.equal((await startup.snapshot()).mode, "codex");
     await assert.rejects(access(file("desktop-login.json")));
     await startup.start("qq");
     await waitFor(async () => (await manager.status("qq")).state === "running");
@@ -150,6 +152,8 @@ test("real managed READY persists sign-in preferences and an opt-out in the isol
     assert.deepEqual(links, [true]);
     await manager.stop("qq");
     await open().restore();
+    assert.equal(kids.length, 1, "Windows sign-in alone cannot resume a Codex-only listener");
+    await open().restore("codex");
     await waitFor(async () => (await manager.status("qq")).state === "running");
     await startup.set({ enabled: false });
     assert.equal((await manager.status("qq")).state, "running");

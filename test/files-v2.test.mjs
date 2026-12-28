@@ -83,7 +83,8 @@ test("MCP reports the new default for both chats and preserves explicit export l
       ? delete process.env.CODEX_IM_HOME
       : (process.env.CODEX_IM_HOME = old),
   );
-  for (const cap of [undefined, 20, 3, 100]) {
+  assert.equal((await config()).fileMaxMiB, 200);
+  for (const cap of [undefined, 20, 3, 100, 150, 200]) {
     const expected = cap ?? 100;
     await save("config.json", {
       workspace: root,
@@ -101,6 +102,20 @@ test("MCP reports the new default for both chats and preserves explicit export l
       weixin: expected,
     });
   }
+});
+test("preview export checks names and both size limits before allocating a snapshot", async (t) => {
+  const { root, cfg } = await make(t);
+  cfg.fileMaxMiB = 200;
+  const preview = (name) => readExport(cfg, "qq", name, { image: true });
+  await assert.rejects(preview("report.pdf"), /PNG or JPEG/);
+  const target = path.join(root, "photo.JPEG");
+  await writeFile(target, "photo");
+  assert.equal((await preview("photo.JPEG")).bytes.toString(), "photo");
+  await truncate(target, 20 * 1024 * 1024 + 1);
+  await assert.rejects(preview("photo.JPEG"), /20 MiB/);
+  cfg.fileMaxMiB = 1;
+  await truncate(target, 2 * 1024 * 1024);
+  await assert.rejects(preview("photo.JPEG"), /1 MiB/);
 });
 test("approved relative and absolute export paths return exact original filename and bytes", async (t) => {
   const { root, cfg } = await make(t);
@@ -152,7 +167,7 @@ test("rejects traversal, outside paths, directories, secret names, hard links an
 test("limits enforce local consent, zero-length, per-platform cap and invalid config before transfer", async (t) => {
   const { root, cfg } = await make(t);
   assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "qq"), 100);
-  assert.equal(fileLimitMiB({}, "qq"), 100);
+  assert.equal(fileLimitMiB({}, "qq"), 200);
   assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "weixin"), 100);
   await writeFile(path.join(root, "empty"), Buffer.alloc(0));
   await assert.rejects(readExport(cfg, "qq", "empty"), /1 byte/);

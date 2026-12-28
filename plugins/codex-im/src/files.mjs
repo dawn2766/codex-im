@@ -14,6 +14,11 @@ import { sameOrInside, scopedDirectory } from "./permissions.mjs";
 
 export class FileSelectionError extends Error {}
 const MiB = 1024 * 1024;
+export const previewCandidate = (name, size) =>
+  size > 0 &&
+  size <= 20 * MiB &&
+  Buffer.byteLength(name) <= 255 &&
+  /^\.(?:png|jpe?g)$/i.test(path.extname(name));
 export const FILE_TRANSFER_MS = 300_000;
 export function transferSignal(signal) {
   const deadline = AbortSignal.timeout(FILE_TRANSFER_MS);
@@ -85,9 +90,9 @@ export function validFilenameRequest(s) {
 }
 // Only a locally enabled export root may be used. Capture and validate the bytes
 // once before any provider request; pass a descriptor, never a provider-side path.
-export async function readExport(cfg, channel, request) {
+export async function readExport(cfg, channel, request, { image = false } = {}) {
   try {
-    return await selectExport(cfg, channel, request);
+    return await selectExport(cfg, channel, request, image);
   } catch (e) {
     throw new FileSelectionError(
       e instanceof FileSelectionError
@@ -146,7 +151,7 @@ export async function exportDirectory(cfg) {
     );
   return { configuredRoot, root, lexicalPrivate, secretDir, scope };
 }
-async function selectExport(cfg, channel, request) {
+async function selectExport(cfg, channel, request, image) {
   const { configuredRoot, root, lexicalPrivate, secretDir, scope } =
     await exportDirectory(cfg);
   const raw = validFilenameRequest(request);
@@ -200,6 +205,10 @@ async function selectExport(cfg, channel, request) {
         "Choose an ordinary file (not a directory, device, or hard link).",
       );
     const cap = fileLimitMiB(cfg, channel);
+    if (image && !previewCandidate(path.basename(candidate), before.size))
+      throw Error(
+        "Choose a static PNG or JPEG up to 20 MiB with a name up to 255 UTF-8 bytes.",
+      );
     if (before.size > cap * MiB || before.size < 1)
       throw Error(
         `File must contain 1 byte to ${cap} MiB for this channel.`,

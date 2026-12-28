@@ -19,11 +19,12 @@ WANTED = [
     "plugins/codex-im/runtime-lock.json",
     "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
 ] + [f"plugins/codex-im/src/{module}.mjs" for module in
-     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files im-tools inbound jobs mcp net permissions replies typing "
+     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files im-tools inbound jobs mcp message-text net permissions replies typing "
       "qq-qr qq qq-files qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
-     "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]
+     "startup.mjs", "follow.mjs", "signin.js", "windows/Launch.vbs", "windows/Follow.cs",
+     "ui/index.html", "ui/app.js", "ui/app.css")]
 TOOLS = {
     "Install Codex IM.vbs": "packaging/windows/Install Codex IM.vbs",
     "setup/install.mjs": "packaging/windows/install.mjs",

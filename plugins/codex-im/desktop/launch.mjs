@@ -13,6 +13,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { file, save, protect } from "../src/config.mjs";
+import { followsDesktop } from "./startup.mjs";
+import { followCodex } from "./follow.mjs";
 
 const TIMEOUT = 10000;
 const HEX = /^[0-9a-f]{64}$/;
@@ -130,15 +132,15 @@ export async function startControl({ mintURL, shutdown, onLogin }) {
       const req = await incoming;
       if (
         !req ||
-        !["open", "stop", "status", "login"].includes(req.op) ||
+        !["open", "stop", "status", "login", "codex"].includes(req.op) ||
         !HEX.test(req.client) ||
         !matches(mac(key, "request", nonce, req.client, req.op), req.auth)
       )
         throw Error("Rejected desktop operation.");
-      if (req.op === "login") {
+      if (req.op === "login" || req.op === "codex") {
         if (typeof onLogin !== "function")
           throw Error("Login restore unavailable.");
-        await onLogin();
+        await onLogin(req.op);
       }
       const result = req.op === "open" ? await mintURL() : "ok";
       if (req.op === "open" && !permittedURL(result))
@@ -351,10 +353,18 @@ if (
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 ) {
   try {
-    if (process.argv[2] === "--stop") await stopControl();
-    else if (process.argv[2] === "--background") await ensure("status");
-    else if (process.argv[2] === "--login") await restoreLogin();
-    else if (process.argv[2] === "--status")
+    if (process.argv[2] === "--stop") {
+      if (await followsDesktop()) await followCodex(false, { drain: true });
+      await stopControl();
+    } else if (process.argv[2] === "--background") await ensure("status");
+    else if (["--login", "--resume-follow"].includes(process.argv[2])) {
+      if (await followsDesktop()) await followCodex(true, { resume: true });
+      else if (process.argv[2] === "--login") await restoreLogin();
+    } else if (process.argv[2] === "--codex-open") {
+      if (await followsDesktop()) await ensure("codex");
+    } else if (process.argv[2] === "--codex-exit") {
+      if (await followsDesktop()) await stopControl();
+    } else if (process.argv[2] === "--status")
       console.log((await isRunning()) ? "running" : "stopped");
     else if (!process.argv[2]) await openControl();
     else throw Error("Use --status or --stop.");

@@ -124,6 +124,17 @@ function parse(input) {
   };
 }
 
+function preview(text, limit) {
+  const body = [...text.replace(/\s+/g, " ")];
+  return body.length > limit
+    ? body.slice(0, limit).join("") + "…"
+    : body.join("");
+}
+
+function repeat(job) {
+  return job.weekday ? "每周" + "日一二三四五六"[job.weekday % 7] : "每天";
+}
+
 function describe(job, limit = 500) {
   const date = new Date(job.at);
   const pad = (n) => String(n).padStart(2, "0");
@@ -135,19 +146,56 @@ function describe(job, limit = 500) {
     pad(date.getDate()) +
     " " +
     [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(":");
-  const repeat = job.weekday
-    ? "每周" + "日一二三四五六"[job.weekday % 7]
-    : "每天";
-  const body = [...job.text.replace(/\s+/g, " ")];
-  const preview =
-    body.length > limit ? body.slice(0, limit).join("") + "…" : body.join("");
   return (
     (job.kind === "remind" ? "提醒 " : "任务 ") +
     job.id +
     " · " +
-    (job.daily ? repeat + " " + job.daily + " · 下次 " + when : when) +
+    (job.daily ? repeat(job) + " " + job.daily + " · 下次 " + when : when) +
     " · " +
-    preview
+    preview(job.text, limit)
+  );
+}
+
+// Keep the full timestamp and management details in /jobs. A conversational
+// acknowledgement still comes from the committed job, never a model guess.
+function friendlyTime(job, when) {
+  if (job.daily) return repeat(job) + " " + job.daily;
+  const delay = /^(\d+)([smhd])$/.exec(when?.trim() ?? "");
+  if (delay) {
+    const unit = { s: "秒", m: "分钟", h: "小时", d: "天" }[delay[2]];
+    return Number(delay[1]) + " " + unit + "后";
+  }
+  const at = new Date(job.at);
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const day =
+    at.toDateString() === now.toDateString()
+      ? "今天"
+      : at.toDateString() === tomorrow.toDateString()
+        ? "明天"
+        : (at.getFullYear() === now.getFullYear()
+            ? ""
+            : at.getFullYear() + "年") +
+          (at.getMonth() + 1) +
+          "月" +
+          at.getDate() +
+          "日";
+  return day + " " + at.toTimeString().slice(0, at.getSeconds() ? 8 : 5);
+}
+
+function confirmation(job, action, when, command) {
+  const body = preview(job.text, 64);
+  const verb = job.kind === "remind" ? "提醒你" : "执行任务「";
+  const end =
+    job.kind === "task" ? "」。" : /[。！？!?…]$/u.test(body) ? "" : "。";
+  return (
+    (action === "create" ? "好，" : "改好了，") +
+    friendlyTime(job, when) +
+    verb +
+    body +
+    end +
+    (command ? "\n编号 " + job.id : "")
   );
 }
 
@@ -191,6 +239,7 @@ export function createJobs({
   signal,
   execute,
   verifyConfig,
+  allowsPush,
   permission = "read-only",
   workspace = "",
   privateChat = false,
@@ -212,6 +261,7 @@ export function createJobs({
   const since = Date.now();
   let timer,
     running,
+    modelTask,
     started = false,
     closed = false;
   const stopped = () => closed || signal?.aborted || !sameAccount();
@@ -235,6 +285,12 @@ export function createJobs({
           j.workspace !== workspace ||
           !["task", "remind"].includes(j.kind) ||
           !validText(j.text) ||
+          (j.replyId !== undefined &&
+            (j.daily ||
+              j.kind !== "remind" ||
+              typeof j.replyId !== "string" ||
+              !j.replyId ||
+              j.replyId.length > 1024)) ||
           !Number.isSafeInteger(j.at) ||
           j.at < 0 ||
           j.at > 8640000000000000 ||
@@ -268,10 +324,12 @@ export function createJobs({
     const input = text.trim();
     if (!isJobCommand(input)) return;
     const args = parse(input);
-    return typeof args === "string" ? args : tool(m, args);
+    return typeof args === "string"
+      ? args
+      : tool(m, args, input.startsWith("/"));
   }
 
-  async function tool(m, args) {
+  async function tool(m, args, explicit = false) {
     if (stopped() || !inScope(m))
       return "接收已停止或会话不匹配，无法管理任务。";
     const problem = validate(args);
@@ -305,18 +363,48 @@ export function createJobs({
           issue
         );
       }
+      const missing = "未找到你在" + scope + "的该任务，请用 /jobs 核对编号。";
+      const before = id && jobs(store.data).find((j) => mine(j) && j.id === id);
+      if (id && !before) return missing;
+      let time = when === undefined ? before : schedule(when, Date.now());
+      const shortReply =
+        (kind ?? before?.kind) === "remind" &&
+        !time?.daily &&
+        time?.at <= m.replyUntil &&
+        m.id &&
+        m.reply === m.id;
+      // Network I/O must not hold the shared state writer. Refuse only a
+      // known denial and re-check the job after the asynchronous lookup.
+      if (action !== "cancel" && !shortReply && allowsPush) {
+        if ((await allowsPush(group, signal)) === false)
+          return (
+            (action === "create" ? "这次没设上。" : "这次没改成。") +
+            (group
+              ? "请群主在手机 QQ 的机器人设置里开启「机器人主动在群聊内发言」。"
+              : "请在 QQ 机器人资料卡开启「允许主动发消息」。")
+          );
+        // Do not consume a short countdown waiting for the platform. Absolute
+        // times must stay pinned, even if a clock boundary passed meanwhile.
+        if (when && /^\d+[smhd]$/.test(when.trim()))
+          time = schedule(when, Date.now());
+      }
       let reply = "接收已停止或权限已变更，请重新操作。";
       await store.update((data) => {
         if (stopped() || access() !== current) return {};
         const rows = jobs(data);
         const index = rows.findIndex((j) => mine(j) && j.id === id);
         if (action !== "create" && index < 0) {
-          reply = "未找到你在" + scope + "的该任务，请用 /jobs 核对编号。";
+          reply = missing;
           return {};
         }
         if (action === "cancel") {
           const [job] = rows.splice(index, 1);
-          reply = "已取消" + describe(job);
+          reply =
+            "已取消" +
+            (job.kind === "remind" ? "提醒" : "任务") +
+            "「" +
+            preview(job.text, 64) +
+            "」。";
         } else {
           let job;
           if (action === "create") {
@@ -341,11 +429,14 @@ export function createJobs({
             };
             rows.push(job);
           } else {
+            if (rows[index] !== before) {
+              reply = "任务刚刚有变动，请用 /jobs 核对后重试。";
+              return {};
+            }
             job = rows[index] = { ...rows[index] };
           }
           if (when !== undefined) {
-            const time = schedule(when, Date.now());
-            if (!time) {
+            if (!time || time.at <= Date.now()) {
               reply = "时间已过，请重新选择。";
               return {};
             }
@@ -354,10 +445,9 @@ export function createJobs({
           }
           if (kind !== undefined) job.kind = kind;
           if (text !== undefined) job.text = text.trim();
-          reply =
-            (action === "create" ? "已添加" : "已更新") +
-            describe(job) +
-            "（本机时间）。请保持消息接收开启。";
+          delete job.replyId;
+          if (shortReply) job.replyId = m.reply;
+          reply = confirmation(job, action, when, explicit);
         }
         return { [key]: rows };
       });
@@ -378,7 +468,10 @@ export function createJobs({
       const keep = [];
       for (const job of jobs(data)) {
         const missed = job.at < Math.max(since, now - 5 * 60_000);
-        if (job.at > now || (!missed && selected)) {
+        if (
+          job.at > now ||
+          (!missed && (selected || (modelTask && job.kind === "task")))
+        ) {
           keep.push(job);
           continue;
         }
@@ -388,10 +481,19 @@ export function createJobs({
       }
       return { [key]: keep };
     });
+    if (!selected || stopped()) return;
+    // One model at a time, but a slow model must not starve plain reminders
+    // or push them past QQ's reply window. Keep a single wake-up timer.
+    if (selected.kind === "remind") return deliver(selected);
+    modelTask = deliver(selected).finally(() => {
+      modelTask = undefined;
+      arm();
+    });
+  }
+
+  async function deliver(selected) {
     try {
       if (
-        selected &&
-        !stopped() &&
         (await verifyConfig()) &&
         !stopped() &&
         selected.permission === access()
@@ -401,7 +503,7 @@ export function createJobs({
         if (failures.get(key)?.id === selected.id) failures.delete(key);
       }
     } catch (error) {
-      if (selected && !stopped()) {
+      if (!stopped()) {
         const key = scopeKey(selected);
         failures.delete(key);
         if (failures.size >= maxJobs)
@@ -423,8 +525,11 @@ export function createJobs({
     if (!started || stopped() || running) return;
     const rows = jobs(store.data);
     const needsCleanup = stale(rows);
-    if (!needsCleanup && !rows.length) return;
-    const wait = Math.max(recheck, needsCleanup ? 0 : rows[0].at - Date.now());
+    const next = modelTask
+      ? rows.find((job) => job.kind === "remind")
+      : rows[0];
+    if (!needsCleanup && !next) return;
+    const wait = Math.max(recheck, needsCleanup ? 0 : next.at - Date.now());
     // Recheck the wall clock after sleep and avoid overflowing Node's timeout.
     if (wait > 60000) timer = setTimeout(arm, 60000);
     else
@@ -449,7 +554,7 @@ export function createJobs({
     closed = true;
     clearTimeout(timer);
     signal?.removeEventListener("abort", close);
-    return running;
+    return Promise.all([running, modelTask]);
   }
 
   return {

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readState, save, stateFile } from "./config.mjs";
 import { createJobs, isJobCommand } from "./jobs.mjs";
 import { ReplyPages } from "./replies.mjs";
+import { withQuote } from "./message-text.mjs";
 import {
   permissionName,
   modelName,
@@ -46,6 +47,7 @@ const help = [
   "/stop 中断任务",
   "/more 继续阅读长回复",
   "/file 相对路径 获取已授权的文件",
+  "/image 相对路径 直接查看 JPG、PNG 图片",
   "",
   "私聊设置 · 不带参数可查看选项",
   "/model 模型 ID",
@@ -211,9 +213,11 @@ export class Bridge {
     this.active = null;
     this.queueSize = 0;
     this.pages = new ReplyPages();
+    this.scheduledControllers = new Set();
     if (workspace) {
       this.jobs = createJobs({
         privateChat: true,
+        allowsPush: this.service.allowsPush,
         store,
         signal,
         workspace,
@@ -231,7 +235,7 @@ export class Bridge {
       job.permission === this.permission;
     if (this.signal?.aborted || !inScope()) return;
     const controller = new AbortController();
-    this.scheduledController = controller;
+    this.scheduledControllers.add(controller);
     const signal = this.signal
       ? AbortSignal.any([this.signal, controller.signal])
       : controller.signal;
@@ -256,9 +260,11 @@ export class Bridge {
       const points = [...output.slice(0, 1800 * 2 + 1)];
       const text =
         points.length > 1800 ? points.slice(0, 1799).join("") + "…" : output;
-      await this.service.send(text, context, signal, { proactive: true });
+      if (job.replyId && this.service.identity.startsWith("qq:"))
+        await this.service.send(text, job.replyId, signal, { sequence: 2 });
+      else await this.service.send(text, context, signal, { proactive: true });
     } finally {
-      this.scheduledController = null;
+      this.scheduledControllers.delete(controller);
     }
   }
   get permission() {
@@ -273,7 +279,7 @@ export class Bridge {
     await this.store.update({ overrides: { revision: this.revision, values } });
     this.options = next;
     if (this.permission !== prior) {
-      this.scheduledController?.abort();
+      for (const controller of this.scheduledControllers) controller.abort();
       await this.jobs?.prune();
     }
   }
@@ -335,7 +341,8 @@ export class Bridge {
         ? ["im_status 状态与时间", "im_schedule 本机定时 · /jobs 管理"]
         : []),
       this.prepareFile
-        ? (this.jobs ? "im_send_file 需本条明确要求 · " : "") + "/file 相对路径"
+        ? (this.jobs ? "im_send_file 需本条明确要求 · " : "") +
+          "/file 文件 · /image 图片"
         : "文件导出已关闭",
     ];
     try {
@@ -387,21 +394,31 @@ export class Bridge {
         throw Error("Turn ended.");
     };
   }
-  async sendExport(path, reply, signal, check) {
+  async sendExport(path, reply, signal, check, image = false) {
     if (!reply || typeof path !== "string" || !path.trim()) return fileFailed;
+    let descriptor;
     try {
       await check();
-      const descriptor = await this.prepareFile(path);
+      descriptor = await this.prepareFile(path, { image });
       await check();
-      await this.service.sendFile(descriptor, reply, signal);
+      await this.service.sendFile(descriptor, reply, signal, { image });
       return fileSent;
-    } catch {
-      return fileFailed;
+    } catch (error) {
+      if (!image) return fileFailed;
+      if (error.publicMessage) return error.publicMessage;
+      return descriptor
+        ? "未确认图片送达，请先核对聊天记录。"
+        : "请检查导出目录和大小上限。预览支持 20 MiB 以内的静态 JPG、PNG，原文件可用 /file 发送。";
     }
   }
   turnTools(m, text, controller, signal) {
     const check = this.guard(m, signal, controller);
-    const allowed = this.prepareFile && fileRequested(text);
+    const allowed =
+      !m.loadAttachments &&
+      !m.transcript &&
+      !m.quote &&
+      this.prepareFile &&
+      fileRequested(text);
     return {
       fileRequest: !!allowed,
       schedule: async (args) => {
@@ -581,7 +598,7 @@ export class Bridge {
       m.sender !== this.service.owner ||
       !m.id ||
       typeof m.text !== "string" ||
-      (!m.text.trim() && !m.loadAttachments) ||
+      (!m.text.trim() && !m.loadAttachments && !m.notice) ||
       this.queueSize >= 32
     )
       return Promise.resolve();
@@ -603,6 +620,10 @@ export class Bridge {
     }));
     if (this.verifyConfig && !(await this.verifyConfig()))
       return this.reply("设置已更改。请在电脑上重新启动接收。", m.reply);
+    if (m.notice) {
+      this.confirmUntil = 0;
+      return this.reply(m.notice, m.reply);
+    }
     const text = m.text.trim();
     if (Array.from(text).length > 6000)
       return this.reply("消息限 6,000 字符，请分开发送。", m.reply);
@@ -621,7 +642,13 @@ export class Bridge {
     }
     if (text === "/status") {
       const activity = dotActivity[await this.dot?.activity?.()];
-      return this.reply(this.summary(false, activity), m.reply);
+      const push = await this.service.pushStatus?.(undefined, this.signal);
+      if (!this.verifyConfig || (await this.verifyConfig()))
+        return this.reply(
+          [this.summary(false, activity), push].filter(Boolean).join("\n"),
+          m.reply,
+        );
+      return;
     }
     if (text === "/config") return this.reply(this.summary(true), m.reply);
     if (text === "/tools") {
@@ -648,7 +675,7 @@ export class Bridge {
       if (Array.from(body).length > 2000)
         return this.reply("Dot 消息限 2,000 字符，请分开发送。", m.reply);
       try {
-        await this.dot.send(body, m.reply);
+        await this.dot.send(withQuote(body, m.quote, 2000), m.reply);
       } catch (e) {
         // A late reply may still need QQ's first reply sequence for this ID.
         if (e?.code === "DOT_RELAY_UNCONFIRMED") return;
@@ -673,14 +700,25 @@ export class Bridge {
           : "已有任务在执行，请稍候。",
         m.reply,
       );
-    if (cmd === "/file" && this.engine === "codex") {
+    if ((cmd === "/file" || cmd === "/image") && this.engine === "codex") {
       if (!this.prepareFile)
         return this.reply("请先在电脑上开启文件导出。", m.reply);
       if (!arg)
-        return this.reply("/file 相对路径\n例如 /file 周报.pdf", m.reply);
+        return this.reply(
+          cmd === "/image"
+            ? "/image 相对路径\n例如 /image 图表.png"
+            : "/file 相对路径\n例如 /file 周报.pdf",
+          m.reply,
+        );
       const check = this.guard(m, this.signal);
       this.begin(async () => {
-        const result = await this.sendExport(arg, m.reply, this.signal, check);
+        const result = await this.sendExport(
+          arg,
+          m.reply,
+          this.signal,
+          check,
+          cmd === "/image",
+        );
         if (result !== fileSent) await this.reply(result, m.reply);
       });
       return;
@@ -718,13 +756,13 @@ export class Bridge {
               m.reply,
             );
         }
-        const tools =
-          this.jobs && !m.loadAttachments
-            ? this.turnTools(m, text, controller, signal)
-            : {};
+        const tools = this.jobs
+          ? this.turnTools(m, text, controller, signal)
+          : {};
+        if (m.loadAttachments || m.quote) tools.referenceOnly = true;
         output = await this.codex.run(
           this.configuredThread || this.store.data.thread,
-          text,
+          withQuote(text, m.quote),
           (id, registered) =>
             this.store.update({
               thread: id,

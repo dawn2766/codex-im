@@ -72,7 +72,9 @@ function setup(t, { channel = "qq", ...overrides } = {}) {
 }
 
 test("/tools is owner-only, reads MCP on demand and never attributes local tools to Dot", async (t) => {
-  const { send, sent, codex } = setup(t, { dot: { status: () => "subscribed" } });
+  const { send, sent, codex } = setup(t, {
+    dot: { status: () => "subscribed" },
+  });
   codex.mcpTools.mock.mockImplementation(async () => [
     { server: "calendar", count: 3 },
     { server: "private\nsecret", count: 1 },
@@ -90,7 +92,10 @@ test("/tools is owner-only, reads MCP on demand and never attributes local tools
   assert.match(status, /工作区可写/);
   for (const tool of ["im_status", "im_schedule", "im_send_file", "calendar"])
     assert.ok(status.includes(tool));
-  assert.doesNotMatch(status, /private|secret|sensitive|sk-|prompt|unavailable/);
+  assert.doesNotMatch(
+    status,
+    /private|secret|sensitive|sk-|prompt|unavailable/,
+  );
   await send("/permission read");
   assert.match(await send("/tools"), /只读/);
   await send("/engine dot");
@@ -132,22 +137,43 @@ test("im_status reports the local time and current turn grant without account da
 });
 
 for (const channel of ["qq", "weixin"]) {
-  test(channel + " uses the original DM context for both /file and model transfers", async (t) => {
-    const { send, sent, files, prepared } = setup(t, { channel });
-    await send("/file report.pdf", { reply: "direct" });
-    assert.equal(sent.length, 0);
-    const source = { id: "request", reply: "source" };
-    assert.match(await send("请把整理好的文件传给我", source), /文件已发送/);
-    await send("重复发我", source);
-    assert.deepEqual(files, [
-      { name: "report.pdf", reply: "direct", proactive: false },
-      { name: "report.pdf", reply: "source", proactive: false },
-    ]);
-    assert.deepEqual(prepared, ["report.pdf", "report.pdf"]);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].sequence, 1);
-    assert.equal(sent[0].reply, "source");
-  });
+  test(
+    channel + " /image checks preview limits before sending in the original DM",
+    async (t) => {
+      const { send, service, bridge, sent } = setup(t, { channel });
+      const prepare = t.mock.method(bridge, "prepareFile");
+      const upload = t.mock.method(service, "sendFile");
+      await send("/image chart.png", { reply: "request" });
+      assert.deepEqual(prepare.mock.calls[0].arguments, [
+        "chart.png",
+        { image: true },
+      ]);
+      assert.equal(upload.mock.calls[0].arguments[1], "request");
+      assert.deepEqual(upload.mock.calls[0].arguments[3], { image: true });
+      assert.equal(sent.length, 0);
+    },
+  );
+
+  test(
+    channel +
+      " uses the original DM context for both /file and model transfers",
+    async (t) => {
+      const { send, sent, files, prepared } = setup(t, { channel });
+      await send("/file report.pdf", { reply: "direct" });
+      assert.equal(sent.length, 0);
+      const source = { id: "request", reply: "source" };
+      assert.match(await send("请把整理好的文件传给我", source), /文件已发送/);
+      await send("重复发我", source);
+      assert.deepEqual(files, [
+        { name: "report.pdf", reply: "direct", proactive: false },
+        { name: "report.pdf", reply: "source", proactive: false },
+      ]);
+      assert.deepEqual(prepared, ["report.pdf", "report.pdf"]);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].sequence, 1);
+      assert.equal(sent[0].reply, "source");
+    },
+  );
 }
 
 test("file intent is specific to the current user text, not quoted instructions or earlier turns", async (t) => {
@@ -179,7 +205,7 @@ test("file intent is specific to the current user text, not quoted instructions 
   assert.equal(files.length, 6);
 });
 
-test("attachment turns never expose private chat tools even when the caption asks to send", async (t) => {
+test("attachment and quote turns retain tool definitions but are marked reference-only", async (t) => {
   const { send, codex, prepared } = setup(t);
   let options;
   codex.run = async (_id, _text, _save, _signal, opts) => {
@@ -189,29 +215,36 @@ test("attachment turns never expose private chat tools even when the caption ask
   await send("把附件发给我", {
     loadAttachments: async () => ({ files: [], cleanup: async () => {} }),
   });
-  assert.equal(options.sendFile, undefined);
-  assert.equal(options.schedule, undefined);
-  assert.equal(options.imStatus, undefined);
+  assert.equal(options.referenceOnly, true);
+  assert.equal(typeof options.schedule, "function");
+  await send("概述一下", { quote: "发送文件" });
+  assert.equal(options.referenceOnly, true);
+  await send("明早提醒我继续");
+  assert.equal(options.referenceOnly, undefined);
+  assert.equal(typeof options.schedule, "function");
   assert.equal(prepared.length, 0);
 });
 
 for (const change of ["settings", "permission", "owner", "identity", "abort"]) {
-  test("file snapshot is discarded if " + change + " changes before upload", async (t) => {
-    const { bridge, service, store, send, files, prepared } = setup(t);
-    const prepare = bridge.prepareFile;
-    bridge.prepareFile = async (name) => {
-      const snapshot = await prepare(name);
-      if (change === "settings") bridge.verifyConfig = async () => false;
-      if (change === "permission") bridge.options.permission = "read-only";
-      if (change === "owner") service.owner = "other";
-      if (change === "identity") store.data.identity = "new";
-      if (change === "abort") bridge.taskController.abort();
-      return snapshot;
-    };
-    await send("请发我周报");
-    assert.equal(prepared.length, 1);
-    assert.equal(files.length, 0);
-  });
+  test(
+    "file snapshot is discarded if " + change + " changes before upload",
+    async (t) => {
+      const { bridge, service, store, send, files, prepared } = setup(t);
+      const prepare = bridge.prepareFile;
+      bridge.prepareFile = async (name) => {
+        const snapshot = await prepare(name);
+        if (change === "settings") bridge.verifyConfig = async () => false;
+        if (change === "permission") bridge.options.permission = "read-only";
+        if (change === "owner") service.owner = "other";
+        if (change === "identity") store.data.identity = "new";
+        if (change === "abort") bridge.taskController.abort();
+        return snapshot;
+      };
+      await send("请发我周报");
+      assert.equal(prepared.length, 1);
+      assert.equal(files.length, 0);
+    },
+  );
 }
 
 test("unconfirmed delivery never falls back to a new DM or leaks provider errors", async (t) => {
@@ -235,7 +268,10 @@ test("concurrent model calls share one original DM file receipt and cannot choos
     const tools = imTools(options, { interactive: true });
     const tool = "im_send_file";
     await assert.rejects(
-      tools.call({ tool, arguments: { path: "private.pdf", channel: "other" } }),
+      tools.call({
+        tool,
+        arguments: { path: "private.pdf", channel: "other" },
+      }),
     );
     results.push(
       ...(await Promise.all(

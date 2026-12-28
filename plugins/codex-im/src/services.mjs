@@ -42,12 +42,18 @@ async function revision(name) {
   if (busy) throw Error("A settings change is in progress.");
   return binding + "/" + settings;
 }
-async function destination(name, { cfg, serviceFactory = channel }, request) {
+async function destination(
+  name,
+  { cfg, serviceFactory = channel, image },
+  request,
+) {
   channelName(name);
   const expected = await revision(name);
   cfg ??= await config();
   const attachment =
-    request === undefined ? undefined : await readExport(cfg, name, request);
+    request === undefined
+      ? undefined
+      : await readExport(cfg, name, request, { image });
   const service = await serviceFactory(name, cfg);
   const context =
     name === "weixin"
@@ -76,9 +82,12 @@ export async function notifyFile(name, request, options = {}) {
     options,
     request,
   );
-  await service.sendFile(attachment, context, undefined, { proactive: true });
+  await service.sendFile(attachment, context, undefined, {
+    proactive: true,
+    ...(options.image && { image: true }),
+  });
   return (
-    "Native file " +
+    (options.image ? "Image preview " : "Native file ") +
     attachment.name +
     " (" +
     attachment.bytes.length +

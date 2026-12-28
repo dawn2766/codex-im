@@ -163,7 +163,7 @@ test("QQ refuses invalid filename, empty/oversized or non-buffer data before pro
     { name: "../foo", bytes: Buffer.from("x") },
     { name: "..\\foo", bytes: Buffer.from("x") },
     { name: "f", bytes: Buffer.alloc(0) },
-    { name: "f", bytes: Buffer.alloc(100 * 1024 * 1024 + 1) },
+    { name: "f", bytes: Buffer.alloc(200 * 1024 * 1024 + 1) },
     { name: "f", bytes: "https://example.invalid/" },
     { name: "x".repeat(256), bytes: Buffer.from("x") },
   ])
@@ -220,6 +220,32 @@ test("QQ cancellation after upload does not send an attachment message", async (
 });
 
 const MiB = 1024 * 1024;
+const jpeg = Buffer.from(
+  "ffd8ffc0000b080001000101011100ffda0008010100003f00ffd9",
+  "hex",
+);
+
+test("QQ requests a native preview explicitly and rejects mismatches before upload", async () => {
+  const { posted, service } = fixture([
+    [{ file_info: "photo" }],
+    [{ id: "receipt" }],
+  ]);
+  const send = (name, bytes) =>
+    service.sendFile({ name, bytes }, "anchor", undefined, { image: true });
+  for (const [name, bytes] of [
+    ["wrong.png", jpeg],
+    ["fake.jpg", Buffer.from("not an image")],
+    ["picture.bin", jpeg],
+    ["large.jpg", Buffer.alloc(20 * MiB + 1)],
+  ])
+    await assert.rejects(send(name, bytes), /附件格式/);
+  assert.equal(posted.length, 0);
+  await send("照片.JPEG", jpeg);
+  assert.equal(posted[0].body.file_type, 1);
+  assert.equal(posted[1].body.msg_id, "anchor");
+  assert.equal(posted[1].body.media.file_info, "photo");
+});
+
 const partUrl = (i) =>
   "https://fixture-123.cos.accelerate.myqcloud.com/dm?ticket=private&part=" + i;
 const part = (index) => ({ index, presigned_url: partUrl(index) });
@@ -248,8 +274,8 @@ function multipart(prepare, upload) {
   return { service, posted };
 }
 
-test("QQ uploads 100 MiB in bounded COS parts, verifies hashes and sends exactly one owner DM", async () => {
-  const bytes = Buffer.alloc(100 * MiB);
+test("QQ uploads 200 MiB in bounded COS parts, verifies hashes and sends exactly one owner DM", async () => {
+  const bytes = Buffer.alloc(200 * MiB);
   const block_size = 9 * MiB;
   const count = Math.ceil(bytes.length / block_size);
   const parts = Array.from({ length: count }, (_, n) => part(count - n));
@@ -301,6 +327,17 @@ test("QQ uploads 100 MiB in bounded COS parts, verifies hashes and sends exactly
   assert.equal(posted.at(-1).endpoint, "messages");
   assert.equal(posted.at(-1).body.msg_id, "source");
   assert.equal(posted.at(-1).body.media.file_info, "media");
+});
+
+test("multipart uploads preserve native preview type through merge", async () => {
+  const photo = Buffer.concat([jpeg.subarray(0, -2), Buffer.alloc(5 * MiB), jpeg.subarray(-2)]);
+  const { posted, service } = multipart(
+    { upload_id: "photo", block_size: 5 * MiB, parts: [part(1), part(2)] },
+    async () => new Response(null),
+  );
+  await service.sendFile({ name: "photo.jpg", bytes: photo }, "mid", undefined, { image: true });
+  assert.equal(posted[0].body.file_type, 1);
+  assert.deepEqual(posted.at(-2).body, { file_type: 1, upload_id: "photo" });
 });
 
 test("QQ rejects invalid plans before the first PUT and never falls back after failed or cancelled parts", async () => {

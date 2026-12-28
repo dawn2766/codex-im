@@ -1,4 +1,5 @@
 import { qqBody } from "./format.mjs";
+import { messageText } from "./message-text.mjs";
 import { qqTyping } from "./typing.mjs";
 import { uploadQQFile } from "./qq-files.mjs";
 import { randomBytes, randomInt } from "node:crypto";
@@ -43,7 +44,7 @@ export function qqChannel(
     return refresh;
   }
   const dm = "/users/" + encodeURIComponent(cfg.owner);
-  async function post(endpoint, body, timeoutMs, signal) {
+  async function request(endpoint, body, timeoutMs, signal) {
     signal?.throwIfAborted();
     const currentToken = await access();
     signal?.throwIfAborted();
@@ -51,7 +52,7 @@ export function qqChannel(
       "QQ",
       api + "/v2" + endpoint,
       {
-        method: "POST",
+        method: body === undefined ? "GET" : "POST",
         headers: {
           Authorization: "QQBot " + currentToken,
           "Content-Type": "application/json",
@@ -63,19 +64,46 @@ export function qqChannel(
       timeoutMs,
     );
   }
+  // Unknown is distinct from an explicit denial. Never copy profile fields
+  // or raw API errors to a public chat.
+  async function allowsPush(group, signal) {
+    if (group !== undefined && (!openId(group) || cfg.groupReplies === false))
+      return;
+    try {
+      const endpoint = group ? "/groups/" + group + "/bot_state" : dm + "/info";
+      const result = await request(endpoint, undefined, 2200, signal);
+      if (typeof result.allow_proactive_msg === "boolean")
+        return result.allow_proactive_msg;
+    } catch {}
+  }
+  async function pushStatus(group, signal) {
+    const enabled = await allowsPush(group, signal);
+    if (enabled === undefined) return "暂时无法查询 QQ 主动通知权限。";
+    if (enabled) return "QQ 主动通知已开启。";
+    return group
+      ? "群主动通知已关闭。短提醒可回复原消息，长期提醒需群主在手机 QQ 开启「机器人主动在群聊内发言」。"
+      : "QQ 主动通知已关闭。短提醒可回复原消息，长期提醒需在机器人资料卡开启「允许主动发消息」。";
+  }
   async function deliver(body, signal, destination = dm) {
-    const j = await post(destination + "/messages", body, undefined, signal);
+    const j = await request(destination + "/messages", body, undefined, signal);
     if (!j?.id)
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
   }
   async function send(text, replyId, signal, { sequence = 1 } = {}) {
     const body = qqBody(boundedText(text));
-    if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: sequence });
+    if (replyId) {
+      Object.assign(body, { msg_id: replyId, msg_seq: sequence });
+      if (
+        /^〔\d+\/\d+〕\n/.test(text) &&
+        text.endsWith("\n\n发送 /more 继续阅读")
+      )
+        body.suggest_prompt = [{ text: "/more" }];
+    }
     await deliver(body, signal);
   }
   // Replies and notifications have disjoint authorization and payloads. An
   // expired reply must never be retried as a proactive message.
-  async function replyGroup(m, text, signal) {
+  async function replyGroup(m, text, signal, sequence = 1) {
     if (
       cfg.groupReplies === false ||
       !openId(m.group) ||
@@ -85,7 +113,7 @@ export function qqChannel(
     )
       throw Error("QQ group replies are off or the reply context is invalid.");
     await deliver(
-      { ...groupContent(text), msg_id: m.reply, msg_seq: 1 },
+      { ...groupContent(text), msg_id: m.reply, msg_seq: sequence },
       signal,
       "/groups/" + m.group,
     );
@@ -96,8 +124,15 @@ export function qqChannel(
   }
   // Receives only a pre-authorized file snapshot; never resolves paths or reuses
   // someone else's file_info. A completed upload alone is NOT a sent message.
-  async function sendFile(file, replyId, signal) {
-    const file_info = await uploadQQFile(file, dm, post, fetcher, signal);
+  async function sendFile(file, replyId, signal, { image = false } = {}) {
+    const file_info = await uploadQQFile(
+      file,
+      dm,
+      request,
+      fetcher,
+      signal,
+      image,
+    );
     await deliver(
       {
         msg_type: 7,
@@ -113,26 +148,31 @@ export function qqChannel(
       cfg.appId,
       secret,
       (m, attachments) => {
-        if (m.group) return accept(m);
-        if (m.sender !== cfg.owner) return;
+        if (!m.group && m.sender !== cfg.owner) return;
         if (attachments) {
           m.loadAttachments = async (taskSignal) => {
             const { loadAttachments } = await import("./inbound.mjs");
-            return loadAttachments("qq", attachments, taskSignal, fetcher);
+            return loadAttachments("qq", attachments, taskSignal, fetcher, {
+              group: !!m.group,
+              isolated:
+                !!m.group && cfg.groupPermission !== "danger-full-access",
+            });
           };
         }
         return accept(m);
       },
       signal,
       factory,
-      true,
+      cfg.groupReplies !== false,
       onState,
     );
   }
   return {
     identity: "qq:" + cfg.appId + ":" + cfg.owner,
     owner: cfg.owner,
-    typing: qqTyping(post, dm),
+    typing: qqTyping(request, dm),
+    allowsPush,
+    pushStatus,
     send,
     sendFile,
     replyGroup,
@@ -145,13 +185,7 @@ export function qqChannel(
 // mode only the server's structured self mention authorizes a group event.
 // A literal marker typed in content or a mention of everyone is insufficient.
 function groupMentionText(m, appId) {
-  if (
-    !openId(m.groupOpenid) ||
-    !openId(m.senderId) ||
-    Number(m.msgType) === 104 ||
-    typeof m.content !== "string"
-  )
-    return;
+  if (!openId(m.groupOpenid) || !openId(m.senderId)) return;
   const self = Array.isArray(m.mentions)
     ? m.mentions.find(
         (item) =>
@@ -166,7 +200,7 @@ function groupMentionText(m, appId) {
     return;
   // Group markers use the bot's member_openid, which may differ from appId.
   // Leave any other member's tag and the user's message body intact.
-  return m.content.replace(
+  return (m.content ?? "").replace(
     /^\s*<@!?([a-zA-Z0-9_-]{1,128})>\s*/u,
     (prefix, id) =>
       [appId, self?.member_openid, self?.id, self?.user_openid].includes(id)
@@ -207,35 +241,49 @@ export async function gateway(
   }
   bot.on("message", async (_ctx, m) => {
     const group = m?.kind === "group";
-    const text = group && allowGroups ? groupMentionText(m, appId) : undefined;
-    if (group && !text?.trim()) return;
-    const attachments =
-      !group && Array.isArray(m?.attachments) && m.attachments.length
-        ? m.attachments
-        : undefined;
     if (
       signal.aborted ||
-      (!group && m?.kind !== "c2c") ||
+      (group ? !allowGroups : m?.kind !== "c2c") ||
       m.author?.isBot ||
       m.raw?.author?.bot === true ||
       m.senderIsBot ||
+      Number(m.msgType) === 104 ||
       !validId(m.senderId) ||
-      (typeof m.content !== "string" && !(attachments && m.content == null)) ||
+      (m.content != null && typeof m.content !== "string") ||
       !m.messageId ||
       String(m.messageId).length > 1024
     )
       return;
     const time = Date.parse(m.timestamp);
     if (!Number.isFinite(time) || Math.abs(Date.now() - time) > 300000) return;
+    const body = group ? groupMentionText(m, appId) : (m.content ?? "");
+    if (body === undefined) return;
+    const attachments = [],
+      voices = [];
+    if (Array.isArray(m.attachments)) {
+      for (const item of m.attachments) {
+        if (/^(?:voice$|audio\/)/i.test(item?.content_type))
+          voices.push(item.asr_refer_text);
+        else attachments.push(item);
+      }
+    }
+    if (!body.trim() && !attachments.length && !voices.length) return;
+    const quote =
+      Number(m.msgType) === 103 || m.refMsgIdx
+        ? m.msgElements?.[0]?.content
+        : undefined;
     await accept(
       {
         ...(group ? { group: m.groupOpenid } : {}),
         id: String(m.messageId),
         sender: m.senderId,
-        text: group ? text : (m.content ?? ""),
+        ...messageText(body, voices, quote),
         reply: String(m.messageId),
+        // QQ replies expire after 60 min. Reserve the scheduler's full
+        // five-minute late-delivery allowance, measured from the event.
+        replyUntil: Math.min(time, Date.now()) + 55 * 60_000,
       },
-      attachments,
+      attachments.length ? attachments : undefined,
     );
   });
   bot.on("error", () =>
@@ -275,6 +323,8 @@ export async function pairQQ(
         if (
           !owner &&
           !m.group &&
+          !m.transcript &&
+          !m.quote &&
           m.text.trim() === nonce &&
           validId(m.sender)
         ) {

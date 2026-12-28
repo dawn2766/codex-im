@@ -657,6 +657,7 @@ try {
   assert.equal(state.channels.weixin.state, "stopped");
   if (process.platform === "win32") {
     assert.equal(state.startup.enabled, true);
+    assert.equal(state.startup.mode, "codex");
     assert.deepEqual(state.startup.channels, []);
     // This fresh profile has just authenticated with its own daemon. Use the
     // PID it registered instead of loading the Windows network CIM provider.
@@ -712,6 +713,24 @@ try {
       2,
     );
     await checkLayouts(b);
+    if (process.platform === "win32") {
+      await b.js(`document.querySelector("[data-view=diagnostics]").click();true`);
+      for (const mode of ["login", "manual", "codex"]) {
+        await b.js(`(() => {
+          const select = document.querySelector("#startupMode");
+          select.value = "${mode}";
+          select.dispatchEvent(new Event("change"));
+          return true;
+        })()`);
+        await until(() => b.js("document.querySelector('#askDialog').open"));
+        await b.js("document.querySelector('#askYes').click();true");
+        await until(() => b.js(`!state.busy && document.querySelector("#startupMode").value === "${mode}"`));
+        const { startup } = (await api(origin, "state", {}, cookie)).data;
+        assert.equal(startup.enabled, mode !== "manual");
+        assert.equal(startup.mode, mode === "codex" ? "codex" : undefined);
+        assert.deepEqual(startup.channels, []);
+      }
+    }
     // Dot uses a separate credential flow. Unpaired channels are never eligible.
     await b.js(`document.querySelector('[data-view=dot]').click();true`);
     assert.equal(

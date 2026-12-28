@@ -98,9 +98,10 @@ test("QQ SDK accepts fresh human group mentions only, never pairs a group member
   });
   const received = [];
   await service.listen((m) => received.push(m), new AbortController().signal);
+  const replyUntil = Date.parse(data.timestamp) + 55 * 60_000;
   assert.deepEqual(received, [
-    message("received", data.content),
-    { id: "received", reply: "received", text: data.content, sender: "owner" },
+    { ...message("received", data.content), replyUntil },
+    { id: "received", reply: "received", text: data.content, sender: "owner", replyUntil },
   ]);
   let phrase;
   await assert.rejects(
@@ -314,10 +315,10 @@ function harness(
     factory: async (opts) => {
       starts.push(opts);
       return {
-        async run(id, text, remember, signal) {
+        async run(id, text, remember, signal, options, files) {
           calls.push({ id, text });
           if (!id) remember("session" + calls.length);
-          return run ? run(signal) : "answer";
+          return run ? run(signal, options, files) : "answer";
         },
         async forget(id) {
           forgotten.push(id);
@@ -336,6 +337,68 @@ function harness(
   };
   return { router, dispatch, calls, forgotten, starts, store, sent, stop };
 }
+
+test("group files are loaded only once in the approved turn and cleaned even on failure", async (t) => {
+  const files = [{ name: "record.txt", kind: "document", text: "marker" }];
+  let loads = 0, cleaned = 0, valid = true;
+  const loadAttachments = async () => {
+    loads++;
+    return { files, cleanup: async () => cleaned++ };
+  };
+  const { router, calls, sent, store } = harness(t, {
+    verifyConfig: async () => valid,
+    run(signal, options, data) {
+      assert.equal(data, files);
+      if (loads === 2) throw Error("private error");
+      return "完成分析";
+    },
+  });
+  const push = async (id, text, extra = {}) => {
+    await router.accept({ ...message(id, text), loadAttachments, ...extra });
+    await router.pending;
+  };
+  await push("photo", "");
+  await push("photo", "");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.content, "完成分析");
+  await push("conflict", "/schedule 10m 执行");
+  await push("reminder", "10分钟后提醒我开会");
+  await push("reset", "/new");
+  assert.equal(loads, 1);
+  assert.equal(store.data.groupJobs, undefined);
+  await push("failed", "读取");
+  assert.match(sent.at(-1).body.content, /未能完成/);
+  await push("revoke", "检查", {
+    loadAttachments: () => {
+      valid = false;
+      return loadAttachments();
+    },
+  });
+  assert.equal(sent.length, 5);
+  assert.equal(calls.length, 2);
+  assert.equal(loads, 3);
+  assert.equal(cleaned, loads);
+  assert.doesNotMatch(JSON.stringify([store.data, sent]), /marker|record.txt|private error/);
+});
+
+test("group notice bypasses jobs and quoted commands only reach the model as reference", async (t) => {
+  let tools;
+  const { router, calls, sent, store } = harness(t, {
+    run(_signal, options) {
+      tools = options;
+      return "已阅读";
+    },
+  });
+  await router.accept({ ...message("notice", ""), notice: "请发送文字" });
+  await router.pending;
+  assert.equal(sent.at(-1).body.content, "请发送文字");
+  await router.accept({ ...message("quote", "解释一下"), quote: "/remind 1h 会议" });
+  await router.pending;
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].text, /解释一下.*仅供参考.*remind/s);
+  assert.equal(tools.referenceOnly, true);
+  assert.doesNotMatch(JSON.stringify(store.data), /remind|会议/);
+});
 
 test("QQ group replies can be disabled independently of explicit proactive posts", async (t) => {
   const settings = { ...qq, groupReplies: false };

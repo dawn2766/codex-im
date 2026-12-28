@@ -412,9 +412,12 @@ export class Codex {
   }
   async run(id, text, onThread, signal, options = {}, files = []) {
     const group = this instanceof GroupCodex;
-    const interactive = !files.length && !this.cfg.ephemeral;
+    // Tool definitions persist for future turns. Restrict the current turn
+    // at dispatch so starting with an attachment doesn't remove later tools.
+    const interactive = !this.cfg.ephemeral;
     const tools = imTools(options, { group, files: this.files, interactive });
-    const enabled = interactive && !!options.schedule;
+    const allowIM = !files.length && !options.referenceOnly;
+    const enabled = interactive && allowIM && !!options.schedule;
     const helper = !!(
       enabled &&
       id &&
@@ -439,7 +442,12 @@ export class Codex {
     };
     const identity =
       group || helper ? "" : identityContext(options.prompt ?? this.cfg.prompt);
-    if (files.length && group) throw Error("Group attachments are disabled.");
+    if (
+      group &&
+      !this.full &&
+      files.some((f) => f.kind !== "image" && f.text === undefined)
+    )
+      throw Error("Group attachments require inline text or image input.");
     const input = [
       {
         type: "text",
@@ -536,6 +544,14 @@ export class Codex {
             p.namespace
           )
             throw Error("Unexpected IM tool request.");
+          if (
+            !allowIM &&
+            !(group &&
+              this.files &&
+              p.tool === "group_files" &&
+              ["list", "read"].includes(p.arguments?.action))
+          )
+            throw Error("Only group file reads are allowed on this turn.");
           return tools.call(p);
         };
       }

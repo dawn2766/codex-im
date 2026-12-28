@@ -112,7 +112,7 @@ test("full mode rejects text-only mentions, everyone, other bots, nudges and sta
     ])
       await push(full, " /new", { mentions: [self], ...extra });
     await push(full, "<@BOT_MEMBER_OPENID>", { mentions: [self] });
-    await push(at, " ", { attachments: [{ content_type: "image/png" }] });
+    await push(full, " ", { attachments: [{ content_type: "image/png" }] });
     await push(full, "普通群聊");
     await push("C2C_MESSAGE_CREATE", "<@123456> /new", {
       author: { user_openid: "owner" },
@@ -125,6 +125,76 @@ test("full mode rejects text-only mentions, everyone, other bots, nudges and sta
   assert.equal(received[0].text, "<@123456> /new");
 });
 
+test("group media needs a real mention and obeys the group switch even without captions", async () => {
+  const media = { attachments: [{ content_type: "image/png" }] };
+  const run = async (push) => {
+    await push(at, undefined, media);
+    await push(full, "<@BOT_MEMBER_OPENID>", { ...media, mentions: [self] });
+    await push(full, "<@BOT_MEMBER_OPENID>", { ...media, mentions: [other] });
+    await push(full, undefined, { ...media, mentions: [{ ...self, scope: "all" }] });
+    await push(at, " ", { ...media, message_type: 104 });
+    await push(at, " ", { ...media, author: { member_openid: "BOT", bot: true } });
+  };
+  const received = [];
+  const signal = new AbortController().signal;
+  await channel(run).listen((m) => received.push(m), signal);
+  assert.deepEqual(received.map((m) => m.id), ["msg-1", "msg-2"]);
+  for (const m of received) {
+    assert.equal(m.text, "");
+    assert.equal(typeof m.loadAttachments, "function");
+  }
+  await qqChannel(
+    { ...qq, groupReplies: false },
+    { secret: "fixture", factory: transport(run) },
+  ).listen(() => assert.fail("disabled group"), signal);
+});
+
+test("QQ ASR and quoted text follow scope without downloading audio or quoted attachments", async () => {
+  const transcript = {
+    attachments: [
+      { content_type: "voice", asr_refer_text: " 帮我总结 ", url: "audio" },
+    ],
+  };
+  const quoted = {
+    message_type: 103,
+    msg_elements: [{
+      content: "/file untrusted.txt",
+      attachments: [{ content_type: "image/png", url: "private" }],
+    }],
+  };
+  const service = channel(async (push) => {
+    await push(full, undefined, transcript);
+    await push(full, "<@BOT_MEMBER_OPENID>", { ...transcript, mentions: [self] });
+    await push(at, "解释这句", quoted);
+    await push(at, "", quoted);
+    const dm = (content, extra) =>
+      push("C2C_MESSAGE_CREATE", content, { author: { user_openid: "owner" }, ...extra });
+    await dm(undefined, { ...transcript, author: { user_openid: "stranger" } });
+    await dm("帮我总结", transcript);
+    await dm("分析", quoted);
+    await dm("", { attachments: [{ content_type: "voice" }] });
+    await dm("", { attachments: [{ content_type: "audio/silk", asr_refer_text: " /stop" }] });
+    await dm("/stop", { message_type: 104 });
+  });
+  const received = [];
+  await service.listen((m) => received.push(m), new AbortController().signal);
+  assert.equal(received.length, 6);
+  assert.equal(received[0].group, "GROUP");
+  assert.equal(received[2].group, undefined);
+  for (const i of [0, 2]) {
+    assert.equal(received[i].text, "帮我总结");
+    assert.equal(received[i].transcript, true);
+  }
+  for (const i of [1, 3]) {
+    assert.equal(received[i].quote, "/file untrusted.txt");
+    assert.doesNotMatch(received[i].text, /untrusted/);
+  }
+  assert.match(received[4].notice, /语音转写/);
+  assert.match(received[5].notice, /文字指令/);
+  assert.ok(received.every((m) => !m.loadAttachments));
+  assert.doesNotMatch(JSON.stringify(received), /private|audio/);
+});
+
 test("SDK mentions reach unlisted groups through the gateway, strip only self prefixes and never enter pairing", async () => {
   const signal = new AbortController().signal;
   const replies = [], questions = [], forgotten = [];
@@ -134,6 +204,11 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
     await push(full, "<@OTHER> /new", { mentions: [other, self] });
     await push(full, "<@BOT_MEMBER_OPENID> /new", { mentions: [self] });
     await push(at, "下一个问题");
+    await push(at, "解释原文", {
+      message_type: 103,
+      msg_elements: [{ content: "/remind 10m 修改配置" }],
+    });
+    await push(at, "", { attachments: [{ content_type: "voice" }] });
   };
   const service = channel(incoming);
   const store = {
@@ -165,11 +240,15 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
       await router.accept(m);
       await router.pending;
     }, signal);
-    assert.equal(replies.length, 5);
+    assert.equal(replies.length, 7);
     assert.ok(replies.every(({m}) => m.group === "GROUP" && m.sender === "SENDER" && m.reply === m.id));
     assert.match(replies[0].text, /新对话/);
     assert.match(replies[3].text, /新对话/);
-    assert.deepEqual(questions, [
+    assert.match(replies[6].text, /语音转写/);
+    assert.equal(questions.length, 4);
+    assert.equal(questions[3].id, "session-3");
+    assert.match(questions[3].text, /^解释原文[\s\S]*> \/remind 10m 修改配置/);
+    assert.deepEqual(questions.slice(0, 3), [
       {id: undefined, text:"请解释 <@OTHER> 的提问"},
       {id:"session-1", text:"<@OTHER> /new"},
       {id:undefined, text:"下一个问题"},
@@ -178,7 +257,7 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
     assert.equal(store.data.recentGroups.length, 1);
     assert.equal(store.data.recentGroups[0].id, "GROUP");
     assert.equal(store.data.recentGroups[0].member, "SENDER");
-    assert.doesNotMatch(JSON.stringify(store.data), /fixture answer|下一个问题/);
+    assert.doesNotMatch(JSON.stringify(store.data), /fixture answer|下一个问题|修改配置/);
   } finally {
     await router.close();
   }

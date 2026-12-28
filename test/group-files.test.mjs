@@ -47,6 +47,31 @@ test("members share UTF-8 files only in their own group and binding", async (t) 
   assert.deepEqual(await groupFile(cfg, "first", list), []);
 });
 
+test("1 MiB shared text pages preserve UTF-8 boundaries and reject invalid cursors", async (t) => {
+  const cfg = await fixture(t);
+  const name = "大型数据.md";
+  const text = ("树".repeat(21845) + "🌏").repeat(15);
+  const data = text.padEnd(text.length + 1024 ** 2 - Buffer.byteLength(text), "a");
+  const access = (args) => groupFile(cfg, "first", args);
+  await access(write(name, data));
+  let rebuilt = "", offset = 0;
+  for (;;) {
+    const page = await access({ ...read(name), offset });
+    if (typeof page === "string") {
+      rebuilt += page;
+      break;
+    }
+    assert.ok(Buffer.byteLength(page.text) <= 32 * 1024);
+    assert.equal(page.nextOffset, offset + Buffer.byteLength(page.text));
+    rebuilt += page.text;
+    offset = page.nextOffset;
+  }
+  assert.equal(rebuilt, data);
+  for (const offset of [-1, 1, 0.7, 1024 ** 2 + 1, "1"])
+    await assert.rejects(access({ ...read(name), offset }));
+  await assert.rejects(access({ ...write(name), offset: 5 }));
+});
+
 test("group text tool refuses links, invalid names, oversized and cancelled writes", async (t) => {
   const cfg = await fixture(t);
   const source = path.join(cfg.workspace, "private.txt");
@@ -70,9 +95,17 @@ test("group text tool refuses links, invalid names, oversized and cancelled writ
     await assert.rejects(access(read(name)));
   }
   await assert.rejects(access(write("cancelled"), AbortSignal.abort()));
-  await assert.rejects(access(write("big.txt", "x".repeat(256 * 1024 + 1))));
+  await assert.rejects(access(write("big.txt", "x".repeat(1024 * 1024 + 1))));
+  await assert.rejects(access(write("invalid.txt", "a\0b")));
+  await assert.rejects(access(write("invalid.txt", "\ud800")));
   await access(write("test.md"));
   const root = path.join(cfg.workspace, groupFolder(cfg.qq, "first"));
+  for (const byte of [0, 255]) {
+    const bad = Buffer.alloc(80 * 1024, 65);
+    bad[bad.length - 1] = byte;
+    await writeFile(path.join(root, "bad.txt"), bad);
+    await assert.rejects(access(read("bad.txt")));
+  }
   await link(source, path.join(root, "linked.txt"));
   await symlink(
     cfg.workspace,

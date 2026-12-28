@@ -63,7 +63,7 @@ export function deliveryHint(error) {
     case 40054002:
       return "机器人已被禁言。请检查 QQ 群设置。";
     case 40034105:
-      return "QQ 拒绝群通知。请群主在机器人资料卡开启「机器人主动在群聊内发言」。";
+      return "QQ 拒绝群通知。请群主在手机 QQ 的群成员列表点机器人头像，在右上角设置中开启「机器人主动在群聊内发言」。";
     case 40034035:
       return "请在 QQ 机器人资料卡开启「允许主动发消息」。";
     case 40034102:

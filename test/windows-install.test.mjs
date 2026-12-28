@@ -63,6 +63,21 @@ test("a failed download never stops the current install; shortcut failure restor
   await assert.rejects(install({...f.opts,stop:async()=>{throw Error("in use");}}),{installCode:5});
   assert.deepEqual((await fs.readdir(path.dirname(active))).sort(),[".codex-im-owner","app"]);
 });
+test("resume the selected desktop watcher from the winning install on upgrade and rollback",async t=>{
+  const f=await fixture(t), helper={"plugins/codex-im/desktop/follow.mjs":"// helper"};
+  const versions=[];
+  const opts={...f.opts,resume:async app=>{
+    versions.push(JSON.parse(await fs.readFile(path.join(app,"package.json"),"utf8")).version);
+  }};
+  await f.release("0.3.0",helper);
+  await install(opts);
+  assert.deepEqual(versions,[]);
+  await f.release("0.3.1",helper);
+  await install(opts);
+  await f.release("0.3.2",helper);
+  await assert.rejects(install({...opts,shortcuts:async()=>{throw Error("blocked");}}),/blocked/);
+  assert.deepEqual(versions,["0.3.1","0.3.1"]);
+});
 test("refuse unmarked install root and mismatched payload without touching user files",async t=>{
   const f=await fixture(t), other=path.join(f.local,"Programs","Codex IM");
   await fs.mkdir(other,{recursive:true}); await fs.writeFile(path.join(other,"mine"),"do not change");

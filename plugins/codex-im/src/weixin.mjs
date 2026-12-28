@@ -1,4 +1,5 @@
 import { weixinText } from "./format.mjs";
+import { messageText } from "./message-text.mjs";
 import { weixinTyping } from "./typing.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
@@ -228,7 +229,12 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       signal,
     );
   }
-  async function sendFile(file, ctx, signal, { proactive = false } = {}) {
+  async function sendFile(
+    file,
+    ctx,
+    signal,
+    { proactive = false, image = false } = {},
+  ) {
     requireContext(ctx, proactive); // Before reserving or uploading any bytes.
     const item = await uploadAttachment(
       file,
@@ -236,6 +242,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       call,
       fetcher,
       signal,
+      image,
     );
     await sendItem(item, ctx, signal);
   }
@@ -273,16 +280,29 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
         )
           continue;
         const items = Array.isArray(m.item_list) ? m.item_list : [];
-        const text = items
-          .filter((i) => i?.type === 1 && typeof i.text_item?.text === "string")
-          .map((i) => i.text_item.text)
-          .join("\n");
-        const attachments = items.filter((i) => i?.type === 2 || i?.type === 4);
+        const texts = [],
+          voices = [],
+          attachments = [];
+        let ref;
+        for (const item of items) {
+          ref ??= item?.ref_msg;
+          if (item?.type === 1 && typeof item.text_item?.text === "string")
+            texts.push(item.text_item.text);
+          else if (item?.type === 3) voices.push(item.voice_item?.text);
+          else if (item?.type === 2 || item?.type === 4) attachments.push(item);
+        }
+        const quoted = ref?.message_item;
+        const quote =
+          quoted?.text_item?.text ??
+          quoted?.voice_item?.text ??
+          ref?.title ??
+          (ref?.svr_id ? "（微信未提供引用原文）" : undefined);
+        const content = messageText(texts.join("\n"), voices, quote);
         const id = m.message_id ?? m.client_id;
         const time = Number(m.create_time_ms);
         if (
           !id ||
-          (!text.trim() && !attachments.length) ||
+          (!content.text.trim() && !attachments.length) ||
           typeof m.context_token !== "string" ||
           !m.context_token.trim() ||
           !Number.isFinite(time) ||
@@ -292,7 +312,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
         const incoming = {
           id: String(id),
           sender: m.from_user_id,
-          text,
+          ...content,
           reply: m.context_token,
         };
         if (attachments.length) {
@@ -315,6 +335,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
     identity: "weixin:" + auth.bot + ":" + auth.owner,
     owner: auth.owner,
     typing: weixinTyping(call, auth.owner),
+    pushStatus: () => "微信通知窗口约为你最近一次发消息后的 24 小时。",
     send,
     sendFile,
     listen,

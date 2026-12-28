@@ -110,6 +110,8 @@ async function removeGenerated(root,p) {
 
 export async function install({setup,local,fetch=fetchDeps,shortcuts=register,stop=async app=>{
   await child(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--stop"],{cwd:app});
+},resume=async app=>{
+  await child(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--resume-follow"],{cwd:app});
 }}) {
   const [major,minor] = process.versions.node.split(".").map(Number);
   if (major<22 || major===22 && minor<16) throw error(2);
@@ -136,7 +138,7 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
   const lock = path.join(root,".install-lock");
   const handle = await fs.open(lock,"wx").catch(()=>{throw error(6);});
   const stage = path.join(root,".stage-"+randomUUID()), backup = path.join(root,".backup-"+randomUUID());
-  let saved=false, switched=false;
+  let stopped=false, saved=false, switched=false;
   try {
     await fs.mkdir(stage);
     try { await copyVerified(source,stage,manifest); } catch { throw error(3); }
@@ -148,7 +150,7 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
       // Only replace a previous installation we created, never an arbitrary same-named directory.
       const oldMarker = path.join(current,marker);
       if (!(await exists(oldMarker)) || await fs.readFile(await checkedFile(current,marker),"utf8") !== product) throw error(6);
-      try { await stop(current); } catch { throw error(5); }
+      try { await stop(current); stopped=true; } catch { throw error(5); }
       await fs.rename(current,backup); saved=true;
     }
     await fs.writeFile(path.join(stage,marker),product,{flag:"wx"});
@@ -159,6 +161,11 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
     if (saved) await fs.rename(backup,current);
     throw cause;
   } finally {
+    // The previous manager suspended its shell listener before the swap.
+    // Let the winning installation (including rollback) reattach if selected.
+    if (stopped && await exists(path.join(current,"plugins/codex-im/desktop/follow.mjs"))) {
+      await resume(current).catch(()=>{});
+    }
     try { await removeGenerated(root,stage); } finally { await handle.close(); await fs.unlink(lock); }
   }
   if (saved) await removeGenerated(root,backup).catch(()=>{}); // locked old files do not invalidate the successful upgrade

@@ -1304,6 +1304,11 @@ ol li::marker {
   margin-bottom: 19px;
   padding-bottom: 19px;
 }
+#startupMode {
+  width: auto;
+  max-width: 100%;
+  flex: none;
+}
 .formfoot > span:first-child {
   margin-right: auto;
   color: var(--sub);
