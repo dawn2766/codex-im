@@ -47,7 +47,9 @@ End Select`;
 try {
   for (const d of [local,extracted,menu,desktop,startup]) await mkdir(d);
   const opts={env,windowsHide:true,timeout:120000};
-  await exec(path.join(process.env.SystemRoot,"System32","tar.exe"),["-xf",zip,"-C",extracted],opts);
+  // Use CreateProcessW for the Unicode working directory. Some Windows tar
+  // builds decode the -C argument through the system ANSI code page.
+  await exec(path.join(process.env.SystemRoot,"System32","tar.exe"),["-xf",zip],{...opts,cwd:extracted});
   await exec(wscript,[path.join(extracted,"Install Codex IM.vbs"),"--check-node"],opts);
   const {install}=await import(pathToFileURL(path.join(setup,"install.mjs")).href);
   const shortcuts=async app=>exec(cscript,["//Nologo","//B",path.join(setup,"shortcuts.vbs"),app,menu,desktop],opts);
