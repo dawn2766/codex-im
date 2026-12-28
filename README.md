@@ -129,4 +129,4 @@ codex plugin add codex-im@codex-im-labs
 
 [0.7.1 更新说明](docs/release-v0.7.1.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
-感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 展示的多渠道配置体验，以及 [SwanLab](https://github.com/SwanHubX/SwanLab) 的开源文档设计。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。
+感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 为多渠道配置提供设计参考。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

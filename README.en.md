@@ -125,4 +125,4 @@ For proactive posts, enable a specific group alias in settings and ask the group
 
 [0.7.1 release notes](docs/release-v0.7.1.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
-Independent community software, unaffiliated with OpenAI or Tencent. Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) and [SwanLab](https://github.com/SwanHubX/SwanLab) for inspiration. [MIT license](LICENSE). Third-party packages retain their respective licenses.
+Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.
