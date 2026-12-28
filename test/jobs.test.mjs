@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { ApiError } from "../plugins/codex-im/src/net.mjs";
-import { createJobs, isJobCommand } from "../plugins/codex-im/src/jobs.mjs";
+import { imTools } from "../plugins/codex-im/src/im-tools.mjs";
+import {
+  assertReplyWindow,
+  createJobs,
+  isJobCommand,
+  scheduledPrompt,
+} from "../plugins/codex-im/src/jobs.mjs";
 
 const member = { group: "g1", sender: "m1" };
 const minute = 60000;
@@ -255,6 +261,57 @@ test("reject malformed or excessive requests and cap concurrent additions", asyn
 const dm = { sender: "alice+wx@im:personal" };
 const task = { action: "create", kind: "task", when: "1m", text: "整理日报" };
 
+test("stopping a turn before the queued state update prevents the write", async (t) => {
+  const { open, store } = setup(t);
+  const jobs = open({ privateChat: true });
+  const turn = new AbortController();
+  const writing = jobs.tool(dm, task, turn.signal);
+  turn.abort();
+  assert.doesNotMatch(await writing, /^好，/);
+  assert.equal(store.data.privateJobs, undefined);
+  assert.match(await jobs.tool(dm, task), /^好，/);
+  assert.equal(store.data.privateJobs.length, 1);
+});
+
+test("a model can correct invalid job arguments before the first dispatch only", async (t) => {
+  const { open, store } = setup(t);
+  const jobs = open();
+  const schedule = t.mock.fn((args) => jobs.tool(member, args));
+  const tools = imTools({ schedule }, { group: true, interactive: true });
+  const call = (args) => tools.call({ tool: "im_schedule", arguments: args });
+  assert.match(await call({ ...task, when: "bad" }), /时间无效/);
+  assert.match(await call({ ...task, sender: "another" }), /参数不匹配/);
+  assert.equal(schedule.mock.callCount(), 0);
+  const [saved, parallel, skipped] = await Promise.all([
+    call(task),
+    call(Object.fromEntries(Object.entries(task).reverse())),
+    call({ ...task, when: "2m" }),
+  ]);
+  assert.match(saved, /^好，1 分钟后/);
+  assert.equal(parallel, saved);
+  assert.match(skipped, /未执行/);
+  assert.equal(await tools.receipt, saved + "\n" + skipped);
+  assert.equal(await call({ ...task, when: "3m" }), skipped);
+  assert.equal(await call(task), saved);
+  assert.equal(schedule.mock.callCount(), 1);
+  assert.equal(store.data.groupJobs.length, 1);
+});
+
+test("an unconfirmed schedule stays locked even when the model corrects its input", async (t) => {
+  const schedule = t.mock.fn(async () => {
+    throw Error("unknown");
+  });
+  const tools = imTools({ schedule }, { interactive: true });
+  const call = (args) => tools.call({ tool: "im_schedule", arguments: args });
+  const unknown = await call(task);
+  assert.match(unknown, /未确认/);
+  assert.equal(await call(task), unknown);
+  const second = await call({ ...task, when: "2m" });
+  assert.match(second, /未执行/);
+  assert.equal(await tools.receipt, unknown + "\n" + second);
+  assert.equal(schedule.mock.callCount(), 1);
+});
+
 test("private and group schedulers share a store without sharing access or delivery", async (t) => {
   const { open, store, tick, sent } = setup(t);
   store.data.identity = "weixin:bot:" + dm.sender;
@@ -459,6 +516,24 @@ test("permission lookup does not consume a relative countdown or roll an absolut
   assert.equal(store.data.groupJobs[0].at, Date.now() + 1000);
 });
 
+test("a clock boundary at validation cannot move an absolute request to tomorrow", async (t) => {
+  const { open, store } = setup(t);
+  let advance = false;
+  const jobs = open({
+    permission() {
+      if (advance) {
+        advance = false;
+        t.mock.timers.tick(1);
+      }
+      return "workspace-write";
+    },
+  });
+  t.mock.timers.tick(9999);
+  advance = true;
+  assert.match(await jobs.command(member, "/remind 18:00 集合"), /时间已过/);
+  assert.equal(store.data.groupJobs, undefined);
+});
+
 test("a tool acknowledges durable storage only after commit and never on failure", async (t) => {
   const { open, store } = setup(t);
   const { tool } = open({ privateChat: true });
@@ -533,4 +608,294 @@ test("a rejected group delivery leaves an ephemeral, sender-only hint without jo
     assert.doesNotMatch(await jobs.command(user, "/jobs"), /异常/);
   await tick(24 * 60 * minute);
   assert.doesNotMatch(await jobs.command(member, "/jobs"), /异常/);
+});
+
+test("Chinese fixed-count requests create one isolated task and label each run", async (t) => {
+  const { open, tick, store, sent } = setup(t);
+  const jobs = open({ allowsPush: async () => false });
+  const request = {
+    ...member,
+    id: "series-request",
+    reply: "series-request",
+    replyUntil: Date.now() + 55 * minute,
+  };
+  const text = "每过1分钟讲一个地狱笑话，连续讲3个。🐸";
+  assert.equal(isJobCommand(text), true);
+  assert.equal(
+    await jobs.command(request, text),
+    "好，每隔 1 分钟给你讲一个地狱笑话，共 3 次。",
+  );
+  const [{ id, at, replyId, replyUntil }] = store.data.groupJobs;
+  assert.equal(at, Date.now() + minute);
+  assert.equal(replyId, request.id);
+  assert.equal(replyUntil, request.replyUntil + 5 * minute);
+  const [{ intervalMs, remaining, total }] = store.data.groupJobs;
+  assert.deepEqual([intervalMs, remaining, total], [minute, 3, 3]);
+  assert.ok((await jobs.command(member, "/jobs")).includes(id));
+  await tick(minute);
+  assert.deepEqual(
+    [sent[0].runIndex, sent[0].total, sent[0].replySeq],
+    [1, 3, 2],
+  );
+  assert.equal(sent[0].text, "讲一个地狱笑话");
+  assert.match(scheduledPrompt(sent[0]), /^讲一个地狱笑话.*第 1 次，共 3 次/s);
+  assert.equal(store.data.groupJobs[0].remaining, 2);
+  assert.equal(store.data.groupJobs[0].replySeq, 3);
+  await tick(minute);
+  assert.deepEqual([sent[1].runIndex, sent[1].replySeq], [2, 3]);
+  await tick(minute);
+  assert.deepEqual([sent[2].runIndex, sent[2].replySeq], [3, 4]);
+  assert.match(scheduledPrompt(sent[2]), /^讲一个地狱笑话.*第 3 次，共 3 次/s);
+  assert.deepEqual(store.data.groupJobs, []);
+});
+
+test("fixed-count slash schedules can be edited, listed and cancelled without catch-up", async (t) => {
+  const { open, store, tick, sent } = setup(t);
+  let jobs = open();
+  const receipt = await jobs.command(
+    member,
+    "/schedule every 10s 3 Write a short update",
+  );
+  const id = receipt.match(/\d{6}/)[0];
+  assert.match(await jobs.command(member, "/jobs"), /每隔 10 秒.*剩余 3\/3/);
+  assert.match(
+    await jobs.command(
+      member,
+      "/edit " + id + " every 20s 2 Write a fresh update",
+    ),
+    /每隔 20 秒.*共 2 次/,
+  );
+  assert.deepEqual(
+    [
+      store.data.groupJobs[0].intervalMs,
+      store.data.groupJobs[0].remaining,
+      store.data.groupJobs[0].total,
+    ],
+    [20000, 2, 2],
+  );
+  assert.match(
+    await jobs.command(member, "/edit " + id + " every 5s 2 too soon"),
+    /时间无效/,
+  );
+  const baseline = Date.now();
+  await jobs.close();
+  await tick(25000);
+  jobs = open();
+  await tick(1);
+  assert.equal(sent.length, 0);
+  assert.equal(store.data.groupJobs[0].remaining, 1);
+  assert.equal(store.data.groupJobs[0].at, baseline + 40000);
+  await tick(baseline + 40000 - Date.now());
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].runIndex, 2);
+  assert.deepEqual(store.data.groupJobs, []);
+  const again = await jobs.command(member, "/remind every 1m 3 drink water");
+  const secondId = again.match(/\d{6}/)[0];
+  assert.match(await jobs.command(member, "/cancel " + secondId), /已取消提醒/);
+  assert.deepEqual(store.data.groupJobs, []);
+});
+
+test("QQ series with a short reply window use successive reply numbers and reject late delivery", async (t) => {
+  const { open, tick, store, sent } = setup(t);
+  const jobs = open({ allowsPush: async () => false });
+  const request = {
+    ...member,
+    id: "short-series",
+    reply: "short-series",
+    replyUntil: Date.now() + 54 * minute,
+  };
+  assert.match(
+    await jobs.command(request, "/remind every 1m 3 stand up"),
+    /每隔 1 分钟.*共 3 次/,
+  );
+  const [{ replyId }] = store.data.groupJobs;
+  assert.equal(replyId, request.id);
+  await tick(minute);
+  await tick(minute);
+  await tick(minute);
+  assert.deepEqual(
+    sent.map((job) => job.replySeq),
+    [2, 3, 4],
+  );
+  assert.throws(
+    () => assertReplyWindow({ replyId: "expired", replyUntil: Date.now() }),
+    /reply window has expired/i,
+  );
+});
+
+test("Chinese series identify task or reminder, tolerate native QQ faces and leave ordinary chat alone", async (t) => {
+  const { open, store } = setup(t);
+  const jobs = open();
+  for (const text of [
+    "每分钟提醒我喝水，共3次",
+    "每隔一分钟讲一个笑话，连续三次",
+    "每过1分钟讲一个地狱笑话，连续讲3个。[<face,id=42/>]",
+    '每过1分钟讲一个地狱笑话，连续讲3个。<faceType=1,faceId="42",ext="abc=">',
+  ])
+    assert.match(await jobs.command(member, text), /^好，/);
+  assert.deepEqual(
+    store.data.groupJobs.map((j) => [j.kind, j.text, j.intervalMs, j.total]),
+    [
+      ["remind", "喝水", minute, 3],
+      ["task", "讲一个笑话", minute, 3],
+      ["task", "讲一个地狱笑话", minute, 3],
+      ["task", "讲一个地狱笑话", minute, 3],
+    ],
+  );
+  for (const text of [
+    "怎么设置每分钟提醒我喝水，共3次",
+    "每分钟提醒我喝水，共3次好吗？",
+    "每隔一分钟讲一个笑话，不要连续讲三次",
+    "每分钟跑一圈，连续三次",
+    "每过1分钟讲一个笑话，连续讲3个。<@OTHER>",
+    "每分钟提醒一次",
+  ])
+    assert.equal(isJobCommand(text), false, text);
+});
+
+test("QQ leaves five minutes to generate and reserves only unused reply numbers", async (t) => {
+  const { open, tick, sent, store } = setup(t);
+  const jobs = open({ allowsPush: async () => false });
+  const m = {
+    ...member,
+    id: "request",
+    reply: "request",
+    replyUntil: Date.now() + 55 * minute,
+  };
+  for (const request of [
+    "/schedule every 10s 4 news",
+    "/remind every 19m 3 water",
+    "/schedule every 3301s 1 update",
+  ])
+    assert.match(await jobs.command(m, request), /没设上/);
+  assert.match(
+    await jobs.command({ ...m, replyBudget: 2 }, "/schedule every 1m 3 report"),
+    /没设上/,
+  );
+  assert.match(await jobs.command(m, "/schedule every 55m 1 report"), /^好，/);
+  assert.equal(store.data.groupJobs[0].replyUntil, Date.now() + 60 * minute);
+  for (let i = 0; i < 55; i++) await tick(minute);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].replySeq, 2);
+  await tick(5 * minute - 1);
+  assert.doesNotThrow(() => assertReplyWindow(sent[0]));
+  await tick(1);
+  assert.throws(() => assertReplyWindow(sent[0]), /expired/);
+});
+
+test("a slow model turn skips obsolete slots, preserves the last run and never stores results", async (t) => {
+  const { open, tick, store, sent } = setup(t);
+  const wait = Promise.withResolvers();
+  const jobs = open({
+    async execute(job) {
+      sent.push(job);
+      if (job.runIndex === 1) await wait.promise;
+      return "private model output";
+    },
+  });
+  await jobs.command(
+    {
+      ...member,
+      id: "task",
+      reply: "task",
+      replyUntil: Date.now() + 55 * minute,
+    },
+    "/schedule every 10s 3 generate a joke",
+  );
+  await tick(10000);
+  try {
+    assert.equal(store.data.groupJobs[0].remaining, 2);
+    await tick(25000);
+    assert.equal(sent.length, 1);
+  } finally {
+    wait.resolve();
+    await setImmediate();
+  }
+  await tick(1);
+  assert.deepEqual(
+    sent.map((j) => [j.runIndex, j.replySeq]),
+    [
+      [1, 2],
+      [3, 4],
+    ],
+  );
+  assert.equal(store.data.groupJobs.length, 0);
+  assert.doesNotMatch(JSON.stringify(store.data), /private model output/);
+});
+
+test("bad intervals, overflow dates and inconsistent saved series are rejected", async (t) => {
+  const { open, store, tick, sent } = setup(t);
+  const jobs = open();
+  for (const when of [
+    "every 1m 0",
+    "every 9s 1",
+    "every 10s 33",
+    "every 1m -3",
+    "every 1m 3.5",
+    "every 8640000000000s 1",
+    "every 3000000000000s 3",
+  ])
+    assert.match(await jobs.tool(member, { ...task, when }), /时间无效/);
+  await jobs.command(
+    {
+      ...member,
+      id: "request",
+      reply: "request",
+      replyUntil: Date.now() + 55 * minute,
+    },
+    "/schedule every 1m 3 report",
+  );
+  await jobs.close();
+  const [good] = store.data.groupJobs;
+  store.data.groupJobs = [
+    { total: 4 },
+    { total: 0 },
+    { remaining: 4 },
+    { intervalMs: 3000 },
+    { intervalMs: undefined },
+    { remaining: 0 },
+    { remaining: 2.5 },
+    { daily: "08:00" },
+    { replySeq: 3 },
+    { replyId: undefined },
+    { replySeq: undefined },
+    { replyUntil: good.at },
+    { replyUntil: undefined },
+  ].map((change, i) => ({ ...good, ...change, id: String(123450 + i) }));
+  open();
+  await tick(1);
+  assert.deepEqual(store.data.groupJobs, []);
+  assert.deepEqual(sent, []);
+});
+
+test("a full WeChat series list with long text fits one message and edits can switch recurrence", async (t) => {
+  const { open, store } = setup(t);
+  store.data.identity = "weixin:test:" + dm.sender;
+  const jobs = open({ privateChat: true });
+  for (let i = 0; i < 16; i++)
+    assert.match(
+      await jobs.tool(dm, {
+        ...task,
+        when: "every 99999999999s 32",
+        text: "😀".repeat(500),
+      }),
+      /^好，/,
+    );
+  const list = await jobs.command(dm, "/jobs");
+  assert.ok(list.length <= 1800);
+  for (const { id } of store.data.privateJobs) assert.ok(list.includes(id));
+  const [{ id }] = store.data.privateJobs;
+  await jobs.command(dm, "/edit " + id + " daily 08:00 revised");
+  const edited = store.data.privateJobs.find((j) => j.id === id);
+  assert.equal(edited.daily, "08:00");
+  assert.equal(edited.text, "revised");
+  for (const key of [
+    "intervalMs",
+    "remaining",
+    "total",
+    "replyId",
+    "replySeq",
+    "replyUntil",
+  ])
+    assert.equal(Object.hasOwn(edited, key), false);
 });

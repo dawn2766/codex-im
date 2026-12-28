@@ -24,7 +24,7 @@ const specs = [
   {
     name: "status",
     description:
-      "Read local pairing, Dot chat grants, allowed notification channels and default, QQ group aliases, permissions and export limits. Does not verify live subscriptions or delivery.",
+      "Read pairing, Dot grants and notification channels, QQ group aliases, permissions, export limits and whether each channel has private and group identity prompts. Does not verify live subscriptions or delivery.",
     inputSchema: noArgs,
     annotations: { readOnlyHint: true },
   },
@@ -50,9 +50,9 @@ const specs = [
         channel,
         format: {
           type: "string",
-          enum: ["file", "image"],
+          enum: ["file", "image", "video"],
           description:
-            "Default file preserves the original. Use image only for a requested inline preview of a static JPG or PNG up to 20 MiB.",
+            "Default file preserves the original. For an explicit preview request, use image for a static JPG or PNG up to 20 MiB, or video for MP4 (up to 30 MB on QQ). The configured file limit applies to all formats.",
         },
         path: {
           type: "string",
@@ -127,6 +127,7 @@ function errorMessage(e, name) {
 export async function handle(
   m,
   api = { notify, notifyFile, notifyGroup, status, openSettings },
+  signal,
 ) {
   if (m?.id == null) return;
   const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result }),
@@ -188,20 +189,23 @@ export async function handle(
   try {
     const dm = () =>
       channelName(Object.hasOwn(a, "channel") ? a.channel : channel.default);
+    const options = signal ? { signal } : {};
     const call = {
       status: async () => JSON.stringify(await api.status()),
       open_settings: () => api.openSettings(),
-      notify: () => api.notify(dm(), boundedText(a.text)),
+      notify: () => api.notify(dm(), boundedText(a.text), options),
       notify_group: () =>
         api.notifyGroup(
           a.alias ?? { groupOpenid: a.groupOpenid },
           boundedText(a.text),
           a.member,
+          options,
         ),
-      notify_file: () =>
-        a.format === "image"
-          ? api.notifyFile(dm(), a.path, { image: true })
-          : api.notifyFile(dm(), a.path),
+      notify_file: () => {
+        if (a.format === "image" || a.format === "video")
+          options[a.format] = true;
+        return api.notifyFile(dm(), a.path, options);
+      },
     };
     const text = await call[name]();
     return ok({ content: [{ type: "text", text }] });
@@ -217,18 +221,58 @@ export async function handle(
     });
   }
 }
-export async function serve(input = process.stdin, output = process.stdout) {
+export async function serve(
+  input = process.stdin,
+  output = process.stdout,
+  api,
+) {
+  // Keep outgoing operations ordered and hold at most one attachment in memory.
+  // A slow upload must still allow pings, status reads and cancellation.
+  const pending = new Map();
+  let queue = Promise.resolve();
+  const write = (response) => output.write(JSON.stringify(response) + "\n");
+  const error = (code, message) =>
+    write({ jsonrpc: "2.0", id: null, error: { code, message } });
   for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-    let r;
+    let m;
     try {
-      r = await handle(JSON.parse(line));
+      m = JSON.parse(line);
     } catch {
-      r = {
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32700, message: "Parse error" },
-      };
+      error(-32700, "Parse error");
+      continue;
     }
-    if (r) output.write(JSON.stringify(r) + "\n");
+    if (
+      m?.jsonrpc !== "2.0" ||
+      typeof m.method !== "string" ||
+      (m.id !== undefined &&
+        typeof m.id !== "string" &&
+        !Number.isSafeInteger(m.id)) ||
+      pending.has(m.id)
+    ) {
+      error(-32600, "Invalid Request");
+      continue;
+    }
+    if (m.id === undefined) {
+      if (m.method === "notifications/cancelled")
+        pending.get(m.params?.requestId)?.abort();
+      continue;
+    }
+    if (m.method !== "tools/call" || m.params?.name === "status") {
+      write(await handle(m, api));
+      continue;
+    }
+    const controller = new AbortController();
+    pending.set(m.id, controller);
+    queue = queue.then(async () => {
+      const { signal } = controller;
+      try {
+        if (signal.aborted) return;
+        const result = await handle(m, api, signal);
+        if (!signal.aborted) write(result);
+      } finally {
+        pending.delete(m.id);
+      }
+    });
   }
+  await queue;
 }

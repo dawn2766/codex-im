@@ -141,7 +141,7 @@ export async function connectDot(
   deps = {},
 ) {
   if (!cfg.dot?.tunnelId || !(await dotChannels(cfg)).includes(name)) return;
-  const { startTunnel } = await import("./tunnel.mjs");
+  const { startTunnel, loopbackRequest } = await import("./tunnel.mjs");
   const { createDotEvents } = await import("./dot-events.mjs");
   const auth = await credential("dot"),
     account = cfg.dot;
@@ -159,9 +159,14 @@ export async function connectDot(
     timer,
     active,
     closing;
-  const update = (state) => {
-    if (state !== last) {
-      last = state;
+  const update = (state, peerFilter) => {
+    // The desktop reports the shared tunnel. A DM shows whether that
+    // subscription accepts this particular channel, including after failover.
+    const filter =
+      state === "subscribed" && (hub?.status().channel ?? peerFilter);
+    const local = filter && filter !== name ? "filtered" : state;
+    if (local !== last) {
+      last = local;
       report(state);
     }
   };
@@ -326,6 +331,7 @@ export async function connectDot(
           box.seal("result", {
             nonce: payload.nonce,
             status: status(),
+            filter: hub.status().channel,
             activity,
           }),
         );
@@ -343,17 +349,15 @@ export async function connectDot(
     const deadline = AbortSignal.timeout(data.inspect ? 400 : 5000);
     let response;
     try {
-      response = await fetch(url + "/private", {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.any([closed, deadline]),
-        headers: { "Content-Type": "application/octet-stream" },
-        body: box.seal("request", { ...data, at: Date.now(), nonce }),
-      });
+      response = await loopbackRequest(
+        url + "/private",
+        AbortSignal.any([closed, deadline]),
+        box.seal("request", { ...data, at: Date.now(), nonce }),
+      );
       if (response.status !== 200) throw Error("No Dot host.");
-      const result = box.open("result", await response.text());
+      const result = box.open("result", response.data);
       if (result.nonce !== nonce) throw Error("Invalid Dot host.");
-      update(result.status);
+      update(result.status, result.filter);
       return result.activity;
     } catch (err) {
       if (data.inspect && deadline.aborted) return "unavailable";
@@ -363,7 +367,7 @@ export async function connectDot(
       if (
         data.message &&
         response?.status !== 404 &&
-        err.cause?.code !== "ECONNREFUSED"
+        err.code !== "ECONNREFUSED"
       )
         throw Object.assign(Error("Dot acknowledgement lost."), {
           code: "DOT_RELAY_UNCONFIRMED",
@@ -453,6 +457,7 @@ export async function connectDot(
     async send(text, context) {
       if (!context || closed.aborted) throw Error("No source.");
       await active;
+      if (last === "filtered") throw Error("Dot channel not subscribed.");
       const body = {
         message: { message_id: randomUUID(), channel: name, text },
         context,

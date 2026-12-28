@@ -113,6 +113,7 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
       "y",
       "2",
       [/身份提示词/, "  Help with code  "],
+      [/QQ 群聊身份/, "  Team helper  "],
       "2",
       "/out/reports",
       "1",
@@ -144,6 +145,8 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
     ["verified", "workspace-write", "Help with code", "/out/reports", true],
   );
   assert.equal(auth.secret, "demo-not-real");
+  assert.equal(next.qq.groupPrompt, "Team helper");
+  assert.doesNotMatch(h.logs.join(""), /Team helper/);
   assert.ok(!h.logs.join("").includes("demo-not-real"));
 });
 test("QR failure requires explicit manual fallback; unknown owner must prove DM possession", async () => {
@@ -190,7 +193,7 @@ test("previous binding and unknown settings survive; permission changes do not r
   const h = harness({
     prev,
     bound: true,
-    answers: ["2", "", "y", "1", "Review carefully", "1", "", ""],
+    answers: ["2", "", "y", "1", "Review carefully", "", "1", "", ""],
     overrides: { qqQR: () => assert.fail(), qqOwner: () => assert.fail() },
   });
   await h.run();
@@ -208,17 +211,25 @@ test("wizard keeps or removes the private prompt on request, without printing it
   for (const answer of ["", "-"]) {
     const prev = fakeConfig();
     prev.weixin.prompt = "private local instructions";
+    prev.weixin.groupPrompt = "group instructions";
     const h = harness({
       prev,
       bound: true,
-      answers: ["1", "", "y", "1", answer, "1", "", ""],
+      answers: ["1", "", "y", "1", answer, answer, "1", "", ""],
     });
     await h.run();
     assert.equal(
       h.writes[0].next.weixin.prompt,
       answer === "-" ? "" : prev.weixin.prompt,
     );
-    assert.doesNotMatch(h.logs.join("\n"), /private local instructions/);
+    assert.equal(
+      h.writes[0].next.weixin.groupPrompt,
+      answer === "-" ? "" : prev.weixin.groupPrompt,
+    );
+    assert.doesNotMatch(
+      h.logs.join("\n"),
+      /private local instructions|group instructions/,
+    );
   }
 });
 test("aborted replacement does not persist an identity, secret or permission change", async () => {

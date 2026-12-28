@@ -30,6 +30,7 @@ import {
   listenerFootprint,
 } from "../plugins/codex-im/desktop/startup.mjs";
 import { makeStore } from "../plugins/codex-im/src/bridge.mjs";
+import { status } from "../plugins/codex-im/src/services.mjs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
@@ -363,6 +364,97 @@ test("group grants are separate from DM permissions and full access requires loc
   const { qq } = await config();
   assert.equal(qq.permission, "read-only");
   assert.equal(qq.groupPermission, "danger-full-access");
+});
+
+test("channel group prompts update live without changing private profiles or startup fingerprints", async (t) => {
+  let release;
+  t.after(() => release?.());
+  const { api, dir } = await fixture(t);
+  await save("config.json", {
+    workspace: dir,
+    qq: {
+      prompt: "private",
+      settingsEpoch: "keep",
+      groupPermission: "danger-full-access",
+    },
+    weixin: { prompt: "other private" },
+  });
+  const prior = await config();
+  const { config: settings, revision } = await api.snapshot();
+  assert.equal(settings.qq.groupPrompt, "");
+  assert.equal(settings.weixin.groupPrompt, "");
+  for (const groupPrompt of [null, 2, {}, "🌟".repeat(2001), "bad\u0001"]) {
+    await assert.rejects(
+      api.configure({
+        config: { ...settings, qq: { ...settings.qq, groupPrompt } },
+        revision,
+      }),
+      { statusCode: 400 },
+    );
+  }
+  release = await acquire("qq");
+  await save("qq.auth.json", { fixture: true });
+  const scope = await listenerFootprint("qq");
+  const supervisor = {
+    status: () => assert.fail("unexpected listener change"),
+  };
+  const value = "群助理\n" + "🌟".repeat(1996);
+  settings.qq.groupPrompt = value;
+  settings.weixin.groupPrompt = "微信预设";
+  await api.configure({ config: settings, revision }, supervisor);
+  assert.equal(await listenerFootprint("qq"), scope);
+  assert.deepEqual(await config(), {
+    ...prior,
+    qq: { ...prior.qq, groupPrompt: value },
+    weixin: { ...prior.weixin, groupPrompt: "微信预设" },
+  });
+  const summary = await status();
+  assert.deepEqual(summary.groupIdentityPromptConfigured, {
+    qq: true,
+    weixin: true,
+  });
+  assert.doesNotMatch(JSON.stringify(summary), /群助理|微信预设|private/);
+  const live = await api.snapshot();
+  assert.equal(live.config.qq.groupPrompt, value);
+  delete live.config.qq.groupPrompt;
+  delete live.config.weixin.groupPrompt;
+  live.config.qq.groups = [{ id: "g", alias: "Team" }];
+  await api.configure(
+    { config: live.config, revision: live.revision },
+    supervisor,
+  );
+  assert.equal((await config()).qq.groupPrompt, value);
+  const clear = await api.snapshot();
+  clear.config.qq.groupPrompt = "   ";
+  await api.configure(
+    { config: clear.config, revision: clear.revision },
+    supervisor,
+  );
+  assert.equal((await config()).qq.groupPrompt, "");
+  assert.equal((await config()).weixin.groupPrompt, "微信预设");
+  assert.deepEqual((await status()).groupIdentityPromptConfigured, {
+    qq: false,
+    weixin: true,
+  });
+});
+
+test("existing full access only needs fresh confirmation when re-enabling group replies", async (t) => {
+  const { api } = await fixture(t);
+  const prior = await config();
+  Object.assign(prior.qq, {
+    permission: "danger-full-access",
+    groupPermission: "danger-full-access",
+    groupReplies: false,
+  });
+  await save("config.json", prior);
+  const first = await api.snapshot();
+  first.config.qq.model = "proxy/alias";
+  await api.configure({ config: first.config, revision: first.revision });
+  const second = await api.snapshot();
+  second.config.qq.groupReplies = true;
+  const body = { config: second.config, revision: second.revision };
+  await assert.rejects(api.configure(body), /Confirm full access/);
+  await api.configure({ ...body, allowFull: true });
 });
 
 test("editing just QQ aliases keeps live listeners, threads and login settings intact", async (t) => {
@@ -708,6 +800,7 @@ test("local model is passed as data to Codex turn/start; defaults and privileges
   assert.equal(reqs[0].sandboxPolicy.type, "readOnly");
   assert.equal(reqs[0].approvalPolicy, "on-request");
   assert.throws(() => modelName("--flag"));
+  assert.equal(modelName("proxy/model@v2+fast"), "proxy/model@v2+fast");
   assert.throws(() => modelName("test\nno"));
 });
 

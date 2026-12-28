@@ -19,6 +19,57 @@ export const previewCandidate = (name, size) =>
   size <= 20 * MiB &&
   Buffer.byteLength(name) <= 255 &&
   /^\.(?:png|jpe?g)$/i.test(path.extname(name));
+// Above 30 MB QQ may silently change a requested video into a file card.
+export const videoCandidate = (name, size, channel) =>
+  size > 0 &&
+  size <= (channel === "qq" ? 30_000_000 : MAX_FILE_MIB * MiB) &&
+  Buffer.byteLength(name) <= 255 &&
+  path.extname(name).toLowerCase() === ".mp4";
+
+// Lightweight ISO BMFF inspection. Skip media data by length and only descend
+// through moov/trak/mdia to a real video handler. Never decode user media.
+export function isMP4Video(bytes) {
+  let boxes = 0,
+    video = false,
+    payload = false;
+  const tag = (i) => bytes.toString("latin1", i, i + 4);
+  const boxPath = ["moov", "trak", "mdia", "hdlr"];
+  function scan(start, end, level) {
+    while (start < end) {
+      if (++boxes > 65536 || end - start < 8) return false;
+      let size = bytes.readUInt32BE(start);
+      const type = tag(start + 4);
+      let body = start + 8;
+      if (size === 1) {
+        if (end - body < 8) return false;
+        size = Number(bytes.readBigUInt64BE(body));
+        body += 8;
+      } else if (size === 0) size = end - start;
+      const next = start + size;
+      if (next < body || next > end) return false;
+      if (start === 0) {
+        const len = next - body;
+        if (type !== "ftyp" || len < 8 || len > 4096 || len % 4) return false;
+        let mp4 = false;
+        for (let i = body; i < next; i += 4)
+          if (
+            i !== body + 4 &&
+            /^(?:isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(tag(i))
+          )
+            mp4 = true;
+        if (!mp4) return false;
+      } else if (level === 0 && type === "mdat" && next > body) payload = true;
+      else if (type === boxPath[level]) {
+        if (type === "hdlr") {
+          if (next - body >= 12 && tag(body + 8) === "vide") video = true;
+        } else if (!scan(body, next, level + 1)) return false;
+      }
+      start = next;
+    }
+    return true;
+  }
+  return scan(0, bytes.length, 0) && video && payload;
+}
 export const FILE_TRANSFER_MS = 300_000;
 export function transferSignal(signal) {
   const deadline = AbortSignal.timeout(FILE_TRANSFER_MS);
@@ -90,9 +141,15 @@ export function validFilenameRequest(s) {
 }
 // Only a locally enabled export root may be used. Capture and validate the bytes
 // once before any provider request; pass a descriptor, never a provider-side path.
-export async function readExport(cfg, channel, request, { image = false } = {}) {
+export async function readExport(
+  cfg,
+  channel,
+  request,
+  { image = false, video = false } = {},
+) {
   try {
-    return await selectExport(cfg, channel, request, image);
+    if (image && video) throw Error("Choose either an image or video preview.");
+    return await selectExport(cfg, channel, request, image, video);
   } catch (e) {
     throw new FileSelectionError(
       e instanceof FileSelectionError
@@ -151,7 +208,7 @@ export async function exportDirectory(cfg) {
     );
   return { configuredRoot, root, lexicalPrivate, secretDir, scope };
 }
-async function selectExport(cfg, channel, request, image) {
+async function selectExport(cfg, channel, request, image, video) {
   const { configuredRoot, root, lexicalPrivate, secretDir, scope } =
     await exportDirectory(cfg);
   const raw = validFilenameRequest(request);
@@ -209,10 +266,17 @@ async function selectExport(cfg, channel, request, image) {
       throw Error(
         "Choose a static PNG or JPEG up to 20 MiB with a name up to 255 UTF-8 bytes.",
       );
-    if (before.size > cap * MiB || before.size < 1)
+    if (
+      video &&
+      !videoCandidate(path.basename(candidate), before.size, channel)
+    )
       throw Error(
-        `File must contain 1 byte to ${cap} MiB for this channel.`,
+        channel === "qq"
+          ? "Choose an MP4 video up to 30 MB or send the original file."
+          : "Choose an MP4 video within the export limit.",
       );
+    if (before.size > cap * MiB || before.size < 1)
+      throw Error(`File must contain 1 byte to ${cap} MiB for this channel.`);
     const handle = await open(
       candidate,
       constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
@@ -247,6 +311,8 @@ async function selectExport(cfg, channel, request, image) {
         (await realpath(candidate)) !== actual
       )
         throw Error("File changed during reading. Select the finalized file.");
+      if (video && !isMP4Video(data))
+        throw Error("Choose an MP4 containing a video track and media data.");
       return { name: path.basename(candidate), bytes: data };
     } finally {
       await handle.close();

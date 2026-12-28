@@ -134,12 +134,17 @@ export async function ensureTunnelClient({
   }
 }
 
-// Use a direct loopback socket even when the host has an HTTP proxy configured.
-function probe(url, signal) {
+// Health checks and encrypted peer traffic must stay on the local socket
+// even when Node routes fetch and its global HTTP agent through a proxy.
+export function loopbackRequest(url, signal, body) {
   return new Promise((resolve, reject) => {
-    const req = http.get(url, {
+    const req = http.request(url, {
       agent: false,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+      signal,
+      ...(body !== undefined && {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+      }),
     }, async (res) => {
       try {
         let data = "";
@@ -154,8 +159,12 @@ function probe(url, signal) {
       }
     });
     req.on("error", reject);
+    req.end(body);
   });
 }
+
+const probe = (url, signal) =>
+  loopbackRequest(url, AbortSignal.any([signal, AbortSignal.timeout(2500)]));
 
 async function health(base, signal) {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base)) throw Error();

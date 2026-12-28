@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { readState, save, stateFile } from "./config.mjs";
-import { createJobs, isJobCommand } from "./jobs.mjs";
+import {
+  assertReplyWindow,
+  createJobs,
+  isJobCommand,
+  scheduledPrompt,
+} from "./jobs.mjs";
 import { ReplyPages } from "./replies.mjs";
 import { withQuote } from "./message-text.mjs";
+import { imToolSchema, mentionsInterval } from "./im-tools.mjs";
 import {
   permissionName,
   modelName,
@@ -17,7 +23,17 @@ const dotUnavailable = "此私聊未授权 Dot。请在电脑的 Dot 设置中�
 const dotIssues = {
   starting: "Dot 正在连接。稍后用 /status 查看。",
   listening: "Dot 尚未订阅。请将电脑上的订阅指令发到 Dot 主会话。",
+  filtered:
+    "Dot 目前只订阅了另一个私聊。请在主会话停止旧订阅，再订阅全部已授权私聊。",
   error: "Dot 已离线。请在电脑上检查隧道连接。",
+};
+const providerIssues = {
+  EPROVIDERPIN:
+    "固定对话属于其他模型服务商。请在电脑上取消固定或改用当前服务商的对话。",
+  EPROVIDERAUTH:
+    "服务商拒绝了本次请求。请检查本机 Codex 的登录状态、API 密钥和模型访问权限。",
+  EPROVIDERMODEL: "服务商找不到所选模型。发 /model 查看或直接指定模型 ID。",
+  EPROVIDERRATE: "模型服务商限流或额度不足。请稍后重试或检查账户额度。",
 };
 const dotActivity = {
   sending: "正在向 Dot 投递消息。",
@@ -38,6 +54,7 @@ const help = [
   "",
   "本机定时 · Dot 模式也可用指令",
   "/remind 10m 休息",
+  "/schedule every 1m 3 讲一个笑话",
   "/schedule daily 09:00 整理计划",
   "/jobs 查看 · /cancel 编号 取消",
   "/edit 编号 时间 [新正文]",
@@ -48,6 +65,7 @@ const help = [
   "/more 继续阅读长回复",
   "/file 相对路径 获取已授权的文件",
   "/image 相对路径 直接查看 JPG、PNG 图片",
+  "/video 相对路径 发送 MP4 视频",
   "",
   "私聊设置 · 不带参数可查看选项",
   "/model 模型 ID",
@@ -78,34 +96,49 @@ const fileFailed = "未确认文件送达。请先核对收件记录、导出目
 
 // Only the incoming text can authorize a transfer. Ignore quoted examples
 // and refuse ambiguous instructions. /file remains the exact-path alternative.
-function fileRequested(text) {
+function fileRequest(text) {
   const input = text
     .normalize("NFKC")
     .replace(/`[^`]*`|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’/gu, " ")
     .replace(/\s+/g, " ");
   if (
-    /(?:不|别|勿|禁止|无需|取消|如何|怎么|解释).{0,24}(?:发|传|返回|附件)/u.test(
+    /(?:不|别|勿|禁止|无需|取消|如何|怎么|解释)[^,。!?;]{0,24}(?:发|传|返回|附上|附件)/u.test(
       input,
     ) ||
-    /(?:发|传)(?:送)?给(?!我)|群聊|邮箱|邮件|(?:发|传).{0,6}(?:消息|提醒|通知|验证码|链接)/u.test(
+    /[发传](?:送?到.{0,8}群|[^,。!?;]{0,32}给(?!我)|.{0,6}(?:消息|提醒|通知|验证码|链接))|邮箱|邮件/u.test(
       input,
     ) ||
-    /\b(?:not|never|don['’]t|without|explain|email|how to|message|reminder|link)\b/iu.test(
+    /\b(?:not|never|don['’]t|without|explain|email|how to|message|reminder|link|(?:send|share|return|attach) [^,!?;]{0,64}\bto (?!me\b)\w+)\b/iu.test(
       input,
     )
   )
-    return false;
-  return (
-    /(?:发|传)(?:送)?(?:给我|我|过来)|给我(?:发|传)|(?:作为|以)附件(?:形式)?(?:发|返回)/u.test(
+    return;
+  // A text request like "send me another explanation" should keep its
+  // conversation history even when the owner has enabled file export.
+  const deliverable =
+    /文件|附件|截图|图片|照片|原图|图表|视频|报告|[周月日年简]报|文档|表格|幻灯片|演示稿|压缩包|脚本|源码|(?:整理|生成|导出|打包)(?:完成|好|完)?后|(?:\b(?:attachments?|files?|screenshots?|images?|pictures?|photos?|videos?|reports?|slides?|documents?|spreadsheets?|archives?|pdf|xlsx?|docx?|pptx?|csv|zip)|\.[a-z0-9]{1,10})\b/iu.test(
+      input,
+    );
+  if (
+    (deliverable &&
+      /(?:发|传)(?:送)?(?:给我|我|过来)|给我(?:发|传)|\b(?:send|share|return|attach) me\b/iu.test(
+        input,
+      )) ||
+    /(?:作为|以)附件(?:形式)?(?:发|返回)/u.test(input) ||
+    /(?:发送|返回|附上|发回|(?<![开研转])发|(?<![上宣])传)\s*(?:一[份张个段]|这个|该)?(?:文件|附件|截图|图片|照片|原图|图表|视频|[^\s,。!?;]+\.\w+\b)/u.test(
       input,
     ) ||
-    /(?:发送|返回|附上|发回)\s*(?:(?:一份|这个|该)?(?:文件|附件)|\S+\.\w+\b)/u.test(
-      input,
-    ) ||
-    /\b(?:send|share|return|attach) (?:me\b|(?:the |a |this )?(?:attachment|file|[\w.-]+\.\w+)\b)/iu.test(
+    /\b(?:send|share|return|attach) (?:the |an? |this )?(?:attachment|file|screenshot|image|picture|photo|video|report|pdf|[\w.-]+\.\w+)\b/iu.test(
       input,
     )
-  );
+  )
+    return {
+      image:
+        /\b(?:image|picture|photo|screenshot|preview|png|jpe?g)\b|图片|照片|预览|截图|原图|图表/iu.test(
+          input,
+        ),
+      video: /\b(?:video|mp4)\b|视频/iu.test(input),
+    };
 }
 
 function revision(epoch, settings) {
@@ -245,14 +278,19 @@ export class Bridge {
         // A fresh engine gets only the private preferences, never this chat's
         // thread, live RPC, attachment paths or scheduling tool.
         try {
-          output = await runScheduled(job, { ...this.options }, signal);
+          output = await runScheduled(
+            { ...job, text: scheduledPrompt(job) },
+            { ...this.options },
+            signal,
+          );
         } catch {
-          output = "任务 " + job.id + " 未能完成。";
+          output = "这次任务未能完成。";
         }
       }
       if (!output || signal.aborted) return;
       if (this.verifyConfig && !(await this.verifyConfig())) return;
       if (signal.aborted || !inScope()) return;
+      assertReplyWindow(job);
       const context = this.service.identity.startsWith("weixin:")
         ? this.store.data.reply
         : undefined;
@@ -261,7 +299,9 @@ export class Bridge {
       const text =
         points.length > 1800 ? points.slice(0, 1799).join("") + "…" : output;
       if (job.replyId && this.service.identity.startsWith("qq:"))
-        await this.service.send(text, job.replyId, signal, { sequence: 2 });
+        await this.service.send(text, job.replyId, signal, {
+          sequence: job.replySeq ?? 2,
+        });
       else await this.service.send(text, context, signal, { proactive: true });
     } finally {
       this.scheduledControllers.delete(controller);
@@ -342,7 +382,7 @@ export class Bridge {
         : []),
       this.prepareFile
         ? (this.jobs ? "im_send_file 需本条明确要求 · " : "") +
-          "/file 文件 · /image 图片"
+          "/file 文件 · /image 图片 · /video 视频"
         : "文件导出已关闭",
     ];
     try {
@@ -394,36 +434,46 @@ export class Bridge {
         throw Error("Turn ended.");
     };
   }
-  async sendExport(path, reply, signal, check, image = false) {
+  async sendExport(path, reply, signal, check, image = false, video = false) {
     if (!reply || typeof path !== "string" || !path.trim()) return fileFailed;
     let descriptor;
     try {
       await check();
-      descriptor = await this.prepareFile(path, { image });
+      const options = video ? { video: true } : { image };
+      descriptor = await this.prepareFile(path, options);
       await check();
-      await this.service.sendFile(descriptor, reply, signal, { image });
+      await this.service.sendFile(descriptor, reply, signal, options);
       return fileSent;
     } catch (error) {
-      if (!image) return fileFailed;
+      if (!image && !video) return fileFailed;
       if (error.publicMessage) return error.publicMessage;
+      if (video)
+        return descriptor
+          ? "未确认视频送达，请先核对聊天记录。"
+          : "请检查导出目录和大小上限。视频需为 MP4，QQ 最多 30 MB。要发送原件可用 /file。";
       return descriptor
         ? "未确认图片送达，请先核对聊天记录。"
         : "请检查导出目录和大小上限。预览支持 20 MiB 以内的静态 JPG、PNG，原文件可用 /file 发送。";
     }
   }
-  turnTools(m, text, controller, signal) {
+  turnTools(m, text, controller, signal, stopTyping) {
     const check = this.guard(m, signal, controller);
     const allowed =
       !m.loadAttachments &&
       !m.transcript &&
       !m.quote &&
       this.prepareFile &&
-      fileRequested(text);
+      fileRequest(text);
     return {
       fileRequest: !!allowed,
       schedule: async (args) => {
         await check();
-        return this.jobs.tool(m, args);
+        if (m.replyUntil && ["create", "update"].includes(args?.action)) {
+          stopTyping?.();
+          if (stopTyping?.usedReply)
+            return this.jobs.tool({ ...m, replyBudget: 2 }, args, signal);
+        }
+        return this.jobs.tool(m, args, signal);
       },
       imStatus: async () => {
         await check();
@@ -437,11 +487,24 @@ export class Bridge {
           "本轮工具 im_status、im_schedule" + (allowed ? "、im_send_file" : ""),
         ].join("\n");
       },
-      sendFile: async (path) => {
+      sendFile: async (path, format = "file") => {
         if (!this.prepareFile) return "请先在电脑上开启文件导出。";
         if (!allowed)
           return "本条消息未明确要求发送文件。可用 /file 相对路径。";
-        return this.sendExport(path, m.reply, signal, check);
+        if (format === "video" && !allowed.video)
+          return "本条消息未明确要求发送视频。";
+        if (format === "image" && !allowed.image)
+          return "本条消息未明确要求发送图片预览。";
+        if (!["file", "image", "video"].includes(format))
+          return "文件发送格式无效。";
+        return this.sendExport(
+          path,
+          m.reply,
+          signal,
+          check,
+          format === "image",
+          format === "video",
+        );
       },
     };
   }
@@ -512,16 +575,15 @@ export class Bridge {
       return "模型 ID 格式无效。发送 /model 查看列表。";
     }
     const target = models.find((m) => (model ? m.id === model : m.isDefault));
-    if (models.length && !target && arg !== "default")
-      return "没有找到该模型。发送 /model 查看列表。";
     const effort = this.options.effort;
     const reset =
-      effort && target?.efforts.length && !target.efforts.includes(effort);
+      effort && target?.efforts?.length && !target.efforts.includes(effort);
     await this.change({ model, ...(reset ? { effort: "" } : {}) });
     return (
       "模型已设为 " +
       (model || "Codex 默认") +
       "。" +
+      (model && !target ? "\n自定义模型，实际可用性由服务商决定。" : "") +
       (reset ? "\n原推理强度不适用，已恢复默认。" : "")
     );
   }
@@ -614,19 +676,30 @@ export class Bridge {
   async record(m) {
     if (this.signal?.aborted || (this.store.data.seen || []).includes(m.id))
       return;
-    await this.store.update((s) => ({
-      seen: [...(s.seen || []).slice(-511), m.id],
-      ...(m.reply ? { reply: m.reply } : {}),
-    }));
+    await this.store.update((s) => {
+      const seen = [...(s.seen || []).slice(-511), m.id];
+      if (!m.reply) return { seen };
+      if (!this.service.identity?.startsWith("weixin:"))
+        return { seen, reply: m.reply };
+      // Keep the newest time and token together, including out-of-order polls.
+      const now = Date.now();
+      const at = Number.isSafeInteger(m.receivedAt)
+        ? Math.min(m.receivedAt, now)
+        : now;
+      if (s.lastInboundAt <= now && at < s.lastInboundAt) return { seen };
+      return { seen, reply: m.reply, lastInboundAt: at };
+    });
     if (this.verifyConfig && !(await this.verifyConfig()))
       return this.reply("设置已更改。请在电脑上重新启动接收。", m.reply);
     if (m.notice) {
       this.confirmUntil = 0;
       return this.reply(m.notice, m.reply);
     }
-    const text = m.text.trim();
+    let text = m.text.trim();
     if (Array.from(text).length > 6000)
       return this.reply("消息限 6,000 字符，请分开发送。", m.reply);
+    if (this.collecting && !isJobCommand(text) && this.collecting.add(m))
+      return;
     const [cmd] = text.split(/\s+/, 1);
     const arg = text.slice(cmd.length).trim();
     if (cmd !== "/permission") this.confirmUntil = 0;
@@ -642,7 +715,11 @@ export class Bridge {
     }
     if (text === "/status") {
       const activity = dotActivity[await this.dot?.activity?.()];
-      const push = await this.service.pushStatus?.(undefined, this.signal);
+      const push = await this.service.pushStatus?.(
+        undefined,
+        this.signal,
+        this.store.data.lastInboundAt,
+      );
       if (!this.verifyConfig || (await this.verifyConfig()))
         return this.reply(
           [this.summary(false, activity), push].filter(Boolean).join("\n"),
@@ -700,26 +777,32 @@ export class Bridge {
           : "已有任务在执行，请稍候。",
         m.reply,
       );
-    if ((cmd === "/file" || cmd === "/image") && this.engine === "codex") {
+    if (
+      (cmd === "/file" || cmd === "/image" || cmd === "/video") &&
+      this.engine === "codex"
+    ) {
       if (!this.prepareFile)
         return this.reply("请先在电脑上开启文件导出。", m.reply);
       if (!arg)
         return this.reply(
           cmd === "/image"
             ? "/image 相对路径\n例如 /image 图表.png"
-            : "/file 相对路径\n例如 /file 周报.pdf",
+            : cmd === "/video"
+              ? "/video 相对路径\n例如 /video 片段.mp4"
+              : "/file 相对路径\n/image 图片.png 预览 · /video 视频.mp4 原生发送",
           m.reply,
         );
-      const check = this.guard(m, this.signal);
-      this.begin(async () => {
+      this.begin(async (controller, signal) => {
         const result = await this.sendExport(
           arg,
           m.reply,
-          this.signal,
-          check,
+          signal,
+          this.guard(m, signal, controller),
           cmd === "/image",
+          cmd === "/video",
         );
-        if (result !== fileSent) await this.reply(result, m.reply);
+        if (!signal.aborted && result !== fileSent)
+          await this.reply(result, m.reply);
       });
       return;
     }
@@ -733,19 +816,23 @@ export class Bridge {
       );
     }
 
-    const controller = new AbortController();
     this.pages.close();
-    this.taskController = controller;
-    const signal = this.signal
-      ? AbortSignal.any([controller.signal, this.signal])
-      : controller.signal;
-    this.begin(async () => {
+    this.begin(async (controller, signal) => {
       let output, attachments;
-      const stopTyping = this.service.typing?.start(
-        m.reply,
-        signal,
-        this.codex.turnMs,
-      );
+      if (!text && m.loadAttachments && this.service.collectMedia) {
+        this.collecting = this.service.collectMedia(m, signal);
+        if (this.collecting) {
+          m = await this.collecting.ready;
+          this.collecting = undefined;
+          text = m.text.trim();
+          if (signal.aborted) return;
+        }
+      }
+      // Reserve all four C2C replies for a confirmation and three results.
+      const stopTyping =
+        m.replyUntil && mentionsInterval(text)
+          ? undefined
+          : this.service.typing?.start(m.reply, signal, this.codex.turnMs);
       try {
         if (m.loadAttachments) {
           attachments = await m.loadAttachments(signal);
@@ -757,7 +844,7 @@ export class Bridge {
             );
         }
         const tools = this.jobs
-          ? this.turnTools(m, text, controller, signal)
+          ? this.turnTools(m, text, controller, signal, stopTyping)
           : {};
         if (m.loadAttachments || m.quote) tools.referenceOnly = true;
         output = await this.codex.run(
@@ -766,7 +853,12 @@ export class Bridge {
           (id, registered) =>
             this.store.update({
               thread: id,
-              ...(this.jobs ? { toolThread: registered ? id : null } : {}),
+              ...(this.jobs
+                ? {
+                    toolThread: registered ? id : null,
+                    toolSchema: imToolSchema,
+                  }
+                : {}),
             }),
           signal,
           { ...this.options, ...tools },
@@ -776,7 +868,8 @@ export class Bridge {
         output =
           m.loadAttachments && !attachments
             ? error?.publicMessage || "无法读取附件，请检查格式和大小后重发。"
-            : "任务未完成。发送 /config 检查模型和权限。";
+            : providerIssues[error?.code] ||
+              "任务未完成。请用 /config 核对模型和权限，并检查本机 Codex 的服务商和登录状态。";
       } finally {
         stopTyping?.();
         this.taskController = null;
@@ -796,16 +889,22 @@ export class Bridge {
     });
   }
   begin(task) {
+    const controller = new AbortController();
+    const signal = this.signal
+      ? AbortSignal.any([controller.signal, this.signal])
+      : controller.signal;
+    this.taskController = controller;
     this.busy = true;
     this.active = Promise.resolve()
       .then(() => {
-        this.signal?.throwIfAborted();
-        return task();
+        if (!signal.aborted) return task(controller, signal);
       })
       .catch(() =>
         console.error("Delivery or execution not confirmed; not replayed."),
       )
       .finally(() => {
+        this.taskController = null;
+        this.collecting = undefined;
         this.busy = false;
         this.active = null;
       });

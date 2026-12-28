@@ -9,7 +9,13 @@ import { boundedText, readState, validId } from "./config.mjs";
 import { ReplyPages } from "./replies.mjs";
 import { permissionName } from "./permissions.mjs";
 import { groupFile, groupFolder } from "./group-files.mjs";
-import { createJobs, isJobCommand, openId } from "./jobs.mjs";
+import {
+  assertReplyWindow,
+  createJobs,
+  isJobCommand,
+  openId,
+  scheduledPrompt,
+} from "./jobs.mjs";
 
 export { openId };
 
@@ -95,7 +101,7 @@ export async function recentGroups(qq) {
 }
 
 const help =
-  "@机器人 提问，可带图片、文本附件或引用消息。回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
+  "@机器人 提问，可带图片、文本附件或引用消息。回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule every 1m 3 讲一个笑话\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
 const labels = {
   "read-only": "只读",
   "workspace-write": "工作区读写",
@@ -172,13 +178,17 @@ export function createGroupRouter({
     }
     signal.throwIfAborted();
     const id = threads.get(key);
-    if (!id && threads.size >= 16) await forget(threads.keys().next().value);
+    // A scheduled turn is forgotten immediately after use. It must not
+    // evict a member's conversation or their unread /more pages.
+    if (source && !id && threads.size >= 16)
+      await forget(threads.keys().next().value);
     const remember = (next) => {
       threads.delete(key);
       threads.set(key, next);
     };
     if (id) remember(id);
     const options = {
+      groupPrompt: cfg.qq.groupPrompt,
       ...(source?.quote && { referenceOnly: true }),
       imStatus: source
         ? async () => {
@@ -233,7 +243,7 @@ export function createGroupRouter({
   }
 
   // Share the model queue, never a member's chat history. Simple reminders
-  // skip the model. Only a short, one-off reminder can reply to its request.
+  // skip the model. The scheduler reserves QQ reply IDs and sequence numbers.
   const jobs = createJobs({
     store,
     signal,
@@ -247,10 +257,13 @@ export function createGroupRouter({
         const key = "job:" + job.id + ":" + job.group;
         const task = tail.then(async () => {
           if (!(await valid())) return;
+          // Interactive turns may have held the shared model queue past
+          // QQ's reply deadline. Skip work whose result cannot be sent.
+          assertReplyWindow(job);
           try {
-            return await answer(job.group, key, job.text);
+            return await answer(job.group, key, scheduledPrompt(job));
           } catch {
-            return "任务 " + job.id + " 未能完成。";
+            return "这次任务未能完成。";
           } finally {
             await forget(key);
           }
@@ -262,11 +275,12 @@ export function createGroupRouter({
         output = await task;
       }
       if (!output || !(await valid())) return;
-      const points = [...output];
+      assertReplyWindow(job);
+      const points = [...output.slice(0, 1800 * 2 + 1)];
       const post =
         points.length > 1800 ? points.slice(0, 1796).join("") + "…" : output;
       if (job.replyId)
-        return service.replyGroup(
+        await service.replyGroup(
           {
             group: job.group,
             sender: job.sender,
@@ -275,14 +289,15 @@ export function createGroupRouter({
           },
           post,
           signal,
-          2,
+          job.replySeq ?? 2,
         );
-      await service.sendGroup(
-        { groupOpenid: job.group },
-        post,
-        undefined,
-        signal,
-      );
+      else
+        await service.sendGroup(
+          { groupOpenid: job.group },
+          post,
+          undefined,
+          signal,
+        );
     },
   });
   if (cfg.qq.groupReplies !== false) jobs.start();
@@ -327,7 +342,13 @@ export function createGroupRouter({
         const state =
           running === key ? "回答中" : threads.has(key) ? "续聊中" : "新对话";
         answer =
-          "群聊 · " + state + " · " + labels[permission] + "\n回复全群可见。";
+          "群聊 · " +
+          state +
+          " · " +
+          labels[permission] +
+          "\n群聊身份提示词" +
+          (cfg.qq.groupPrompt ? "已设置" : "未设置") +
+          " · 回复全群可见。";
         if (service.pushStatus)
           answer += "\n" + (await service.pushStatus(m.group, signal));
       } else if (text === "/tools") answer = toolInfo();

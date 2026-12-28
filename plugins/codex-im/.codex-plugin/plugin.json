@@ -1,6 +1,6 @@
 {
   "name": "codex-im",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "用 QQ 和微信私聊给本机 Codex 派任务，收发附件并接收通知。可连接同一个 Dot 主会话，或单独启用 QQ 群聊。",
   "author": {
     "name": "dawn2766"
@@ -18,7 +18,7 @@
   "interface": {
     "displayName": "Codex IM",
     "shortDescription": "用 QQ 或微信与 Codex、Dot 对话",
-    "longDescription": "扫码绑定本人 QQ 和微信，按私聊设置本机 Codex 的模型、推理强度、权限和身份提示词。可让本机 Codex 阅读私聊上传的图片和文档。通知与文件默认发 QQ，也可指定微信。支持自定义 MCP 和事件订阅的账号可接入同一个 Dot 主会话，原路回复并按授权发送文字通知。QQ 群聊按成员隔离。",
+    "longDescription": "扫码绑定本人 QQ 和微信，按私聊设置 Codex 的模型、推理强度、权限和身份提示词。收发图片、视频和文档，安排提醒和定时任务。QQ 群聊共用群身份，每位成员在每个群有独立对话。通知与文件默认发 QQ，也可指定微信。支持自定义 MCP 和事件订阅的账号可将两个私聊接入同一个 Dot 主会话。",
     "developerName": "dawn2766",
     "category": "Communication",
     "brandColor": "#087B76",

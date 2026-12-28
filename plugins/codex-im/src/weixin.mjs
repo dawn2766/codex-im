@@ -1,7 +1,7 @@
 import { weixinText } from "./format.mjs";
 import { messageText } from "./message-text.mjs";
 import { weixinTyping } from "./typing.mjs";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { createRequire } from "node:module";
@@ -36,7 +36,11 @@ const qrStatuses = new Set([
   "expired",
   "verify_code_blocked",
 ]);
-const base_info = { channel_version: version, bot_agent: "CodexIM/" + version };
+// Tencent parses the upstream adapter version before the host suffix.
+const base_info = {
+  channel_version: "3.0.0-beta-1/codex-im-" + version,
+  bot_agent: "CodexIM/" + version,
+};
 function headers(token) {
   return {
     "Content-Type": "application/json",
@@ -182,6 +186,124 @@ export async function login({
   }
   throw Error("QR expired; run pairing again.");
 }
+
+function messageId(value) {
+  if (typeof value === "string") return value.trim() || undefined;
+  if (Number.isSafeInteger(value) && value > 0) return String(value);
+}
+
+// Tencent/openclaw-weixin's partial_text counts occurrences of each marker.
+// Some clients count the end from the start marker, others from the beginning.
+function selectedText(text, { start, startindex, end, endindex, quotemd5 }) {
+  function find(marker, index, offset) {
+    if (typeof marker !== "string" || !marker || !Number.isSafeInteger(index))
+      return -1;
+    for (let i = 0; i <= index; i++) {
+      const found = text.indexOf(marker, offset);
+      if (found < 0 || i === index) return found;
+      offset = found + marker.length;
+    }
+    return -1;
+  }
+  const from = find(start, startindex, 0);
+  if (from < 0) return;
+  for (const offset of [0, from + start.length]) {
+    const to = find(end, endindex, offset);
+    if (to < from) continue;
+    const value = text.slice(from, to + end.length);
+    if (
+      !quotemd5 ||
+      (typeof quotemd5 === "string" &&
+        createHash("md5").update(value).digest("hex") ===
+          quotemd5.toLowerCase())
+    )
+      return value;
+  }
+}
+
+const mediaFields = new Map([
+  [2, ["image_item", "图片"]],
+  [4, ["file_item", "文件"]],
+  [5, ["video_item", "视频"]],
+]);
+
+// Read just one level of references in this event. Never resolve an ID from
+// history, treat a quote as the sender's own text, or fetch the voice clip.
+function quoteText(ref, fallback) {
+  const item = ref.message_item;
+  const title = typeof ref.title === "string" ? ref.title.trim() : "";
+  const media = mediaFields.get(item?.type);
+  if (media) {
+    const [field, label] = media;
+    const source = item[field]?.media;
+    const attached =
+      fallback && (source?.full_url || source?.encrypt_query_param);
+    if (attached) fallback.set(attached, item);
+    return [
+      title,
+      attached
+        ? "（引用" + label + "见附件）"
+        : "（引用" + label + "未附原件）",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  const text = [item?.text_item?.text, item?.voice_item?.text].find(
+    (s) => typeof s === "string" && s.trim(),
+  );
+  if (text && ref.partial_text)
+    return selectedText(text, ref.partial_text) || "（未能定位微信引用的选段）";
+  return (
+    text ||
+    title ||
+    (item?.type === 3
+      ? "（微信未提供引用语音的转写）"
+      : "（微信未提供引用原文）")
+  );
+}
+
+function incomingContent(items) {
+  const texts = [],
+    voices = [],
+    attachments = [],
+    refs = [];
+  let itemId;
+  for (const item of items) {
+    itemId ??= messageId(item?.msg_id);
+    if (item?.ref_msg) refs.push(item.ref_msg);
+    if (item?.type === 1 && typeof item.text_item?.text === "string")
+      texts.push(item.text_item.text);
+    else if (item?.type === 3) voices.push(item.voice_item?.text);
+    else if (mediaFields.has(item?.type)) attachments.push(item);
+  }
+  const content = messageText(texts.join("\n"), voices);
+  if (
+    !refs.length ||
+    content.notice ||
+    (!content.text.trim() && !attachments.length)
+  ) {
+    return { itemId, content, attachments };
+  }
+  // A reference can be repeated on several items in one event. Download
+  // each quoted media ticket once, and only in the absence of direct files.
+  const fallback = attachments.length ? undefined : new Map();
+  const quotes = new Set(refs.map((ref) => quoteText(ref, fallback)));
+  content.quote = [...quotes].join("\n").trim();
+  if (fallback) for (const item of fallback.values()) attachments.push(item);
+  return { itemId, content, attachments };
+}
+
+// A local estimate, never an authorization check. Older stores have no timestamp.
+export function weixinWindow(at) {
+  const now = Date.now();
+  if (!Number.isSafeInteger(at) || at <= 0 || at > now) return null;
+  const until = at + 86400000;
+  return {
+    estimatedUntil: new Date(until).toISOString(),
+    expired: until <= now,
+  };
+}
+
 export function weixinChannel(auth, { fetcher = fetch } = {}) {
   const base = origin(auth.base);
   if (!validId(auth.owner) || !auth.token)
@@ -233,9 +355,10 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
     file,
     ctx,
     signal,
-    { proactive = false, image = false } = {},
+    { proactive = false, image = false, video = false } = {},
   ) {
     requireContext(ctx, proactive); // Before reserving or uploading any bytes.
+    if (image && video) throw Error("Choose either an image or video preview.");
     const item = await uploadAttachment(
       file,
       auth.owner,
@@ -243,8 +366,56 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       fetcher,
       signal,
       image,
+      video,
     );
     await sendItem(item, ctx, signal);
+  }
+  // WeChat sends a multiselect and its caption as separate messages, often
+  // across polls. Keep the tickets private to this account and the live turn.
+  const media = new WeakMap();
+  function collectMedia(first, signal) {
+    const items = media.get(first);
+    if (!items || first.text.trim() || first.quote || items.length > 9) return;
+    let current = first,
+      settled = false;
+    const { promise, resolve } = Promise.withResolvers();
+    const timer = setTimeout(finish, 3000);
+    timer.unref?.();
+    function finish() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve({ ...current, loadAttachments: first.loadAttachments });
+    }
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+    return {
+      ready: promise,
+      add(next) {
+        if (settled) return false;
+        const extra = media.get(next);
+        if (
+          next.sender !== first.sender ||
+          next.quote ||
+          next.notice ||
+          next.text.trimStart().startsWith("/") ||
+          (next.loadAttachments && !extra) ||
+          !(
+            next.receivedAt >= current.receivedAt &&
+            next.receivedAt - first.receivedAt <= 3000
+          )
+        ) {
+          finish();
+          return false;
+        }
+        // A tenth item rejects this batch as a whole in loadAttachments.
+        if (extra) items.push(...extra.slice(0, 10 - items.length));
+        current = next;
+        if (next.text.trim() || items.length > 9) finish();
+        return true;
+      },
+    };
   }
   async function listen(accept, signal, store) {
     let n = 0;
@@ -262,7 +433,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
         if (signal.aborted) break;
         if (
           e instanceof ApiError &&
-          (e.code === -14 || e.status === 401 || e.status === 403)
+          (Number(e.code) === -14 || e.status === 401 || e.status === 403)
         )
           throw Object.assign(Error("iLink login invalid. Pair again."), {
             code: "EREPAIRREQUIRED",
@@ -272,6 +443,9 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       }
       const messages = Array.isArray(batch.msgs) ? batch.msgs : [];
       for (const m of messages) {
+        // A partially consumed batch must be read again on restart. The
+        // bridge has already persisted receipts for its accepted prefix.
+        if (signal.aborted) return;
         if (
           m?.message_type !== 1 ||
           m.from_user_id !== auth.owner ||
@@ -279,43 +453,28 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
           m.room_id
         )
           continue;
-        const items = Array.isArray(m.item_list) ? m.item_list : [];
-        const texts = [],
-          voices = [],
-          attachments = [];
-        let ref;
-        for (const item of items) {
-          ref ??= item?.ref_msg;
-          if (item?.type === 1 && typeof item.text_item?.text === "string")
-            texts.push(item.text_item.text);
-          else if (item?.type === 3) voices.push(item.voice_item?.text);
-          else if (item?.type === 2 || item?.type === 4) attachments.push(item);
-        }
-        const quoted = ref?.message_item;
-        const quote =
-          quoted?.text_item?.text ??
-          quoted?.voice_item?.text ??
-          ref?.title ??
-          (ref?.svr_id ? "（微信未提供引用原文）" : undefined);
-        const content = messageText(texts.join("\n"), voices, quote);
-        const id = m.message_id ?? m.client_id;
         const time = Number(m.create_time_ms);
         if (
-          !id ||
-          (!content.text.trim() && !attachments.length) ||
           typeof m.context_token !== "string" ||
           !m.context_token.trim() ||
           !Number.isFinite(time) ||
           Math.abs(Date.now() - time) > 300000
         )
           continue;
+        const { itemId, content, attachments } = incomingContent(
+          Array.isArray(m.item_list) ? m.item_list : [],
+        );
+        const id = messageId(m.message_id) ?? itemId ?? messageId(m.client_id);
+        if (!id || (!content.text.trim() && !attachments.length)) continue;
         const incoming = {
-          id: String(id),
+          id,
+          receivedAt: time,
           sender: m.from_user_id,
           ...content,
           reply: m.context_token,
         };
         if (attachments.length) {
+          media.set(incoming, attachments);
           incoming.loadAttachments = async (taskSignal) => {
             const { loadAttachments } = await import("./inbound.mjs");
             return loadAttachments("weixin", attachments, taskSignal, fetcher);
@@ -323,19 +482,35 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
         }
         await accept(incoming);
       }
-      if (
+      if (signal.aborted) return;
+      const advanced =
         typeof batch.get_updates_buf === "string" &&
-        store.data.cursor !== batch.get_updates_buf
-      )
-        await store.update({ cursor: batch.get_updates_buf });
-      if (!messages.length) await pause(300, signal);
+        batch.get_updates_buf &&
+        store.data.cursor !== batch.get_updates_buf;
+      if (advanced) await store.update({ cursor: batch.get_updates_buf });
+      if (!signal.aborted && (!messages.length || !advanced))
+        await pause(300, signal);
     }
   }
   return {
     identity: "weixin:" + auth.bot + ":" + auth.owner,
     owner: auth.owner,
     typing: weixinTyping(call, auth.owner),
-    pushStatus: () => "微信通知窗口约为你最近一次发消息后的 24 小时。",
+    collectMedia,
+    pushStatus(_group, _signal, lastInboundAt) {
+      const estimate = weixinWindow(lastInboundAt);
+      if (!estimate) return "微信回复窗口约为最近一次私聊后的 24 小时。";
+      if (estimate.expired)
+        return "微信 24 小时回复窗口可能已过，请私聊机器人刷新。";
+      const time = new Date(estimate.estimatedUntil).toLocaleString("sv-SE", {
+        hour12: false,
+      });
+      return (
+        "微信 24 小时回复窗口预计至 " +
+        time.slice(0, 16) +
+        "（电脑时间）。再次私聊可刷新。"
+      );
+    },
     send,
     sendFile,
     listen,

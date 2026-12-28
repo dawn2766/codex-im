@@ -177,6 +177,7 @@ async function checkIMTools(cfg, legacyThread) {
   };
   const update = { action: "update", id: "123456", when: "30m" };
   const receipt = "已添加提醒 123456 · 休息";
+  const codeReceipt = "已添加提醒 123456 · 提交代码";
   const revised = "已更新提醒 123456 · 30 分钟后休息";
   const actions = [];
   const schedule = async (args) => {
@@ -185,7 +186,9 @@ async function checkIMTools(cfg, legacyThread) {
       ? "当前提醒 123456"
       : args.action === "update"
         ? revised
-        : receipt;
+        : args.text === "提交代码"
+          ? codeReceipt
+          : receipt;
   };
   const files = [];
   const options = {
@@ -203,15 +206,20 @@ async function checkIMTools(cfg, legacyThread) {
   try {
     // The old thread was created with no IM tool definitions. The isolated
     // helper must not expose history or replace the user's thread binding.
+    const codeReminder = {
+      ...reminder,
+      text: "提交代码",
+      when: "tomorrow 09:00",
+    };
     const legacy = await scriptedTurn(
       client,
       legacyThread,
-      "十分钟后提醒我休息",
+      "明早九点提醒我提交代码",
       options,
-      [["im_schedule", reminder]],
+      [["im_schedule", codeReminder]],
     );
-    assert.equal(legacy.answer, receipt);
-    assert.deepEqual(actions, [reminder]);
+    assert.equal(legacy.answer, codeReceipt);
+    assert.deepEqual(actions, [codeReminder]);
     assert.deepEqual(legacy.names.sort(), privateTools);
     assert.doesNotMatch(
       JSON.stringify(legacy.first.input),
@@ -220,14 +228,14 @@ async function checkIMTools(cfg, legacyThread) {
     const original = await scriptedTurn(
       client,
       legacyThread,
-      "继续之前的对话",
+      "如何实现提醒我功能？",
       options,
       [],
     );
     assert.match(JSON.stringify(original.first.input), /Question 0/);
     assert.doesNotMatch(
       JSON.stringify(original.first.input),
-      /十分钟后提醒我休息/,
+      /明早九点提醒我提交代码/,
     );
     await client.forget(legacyThread);
 
@@ -242,6 +250,10 @@ async function checkIMTools(cfg, legacyThread) {
     );
     assert.deepEqual(files, []);
     assert.deepEqual(attachment.registered, privateTools);
+    assert.match(
+      JSON.stringify(attachment.first.input),
+      /IM tools are unavailable/,
+    );
 
     // A normal private turn keeps native tools. The original mutation receipt
     // must win over the model's synthetic final answer ("OK").
@@ -265,7 +277,7 @@ async function checkIMTools(cfg, legacyThread) {
     assert.equal(first.answer, receipt);
     assert.deepEqual(
       actions,
-      [reminder, reminder],
+      [codeReminder, reminder],
       "Duplicate submission in one turn",
     );
     const next = await scriptedTurn(
@@ -284,6 +296,18 @@ async function checkIMTools(cfg, legacyThread) {
     assert.match(next.reports[1], /当前提醒 123456/);
     assert.deepEqual(actions.slice(2), [{ action: "list" }, update]);
     assert.equal(next.answer, revised);
+    const quote = await scriptedTurn(
+      client,
+      first.thread,
+      "分析引用",
+      { ...options, referenceOnly: true },
+      [],
+    );
+    const history = JSON.stringify(quote.first.input);
+    assert.match(
+      history.slice(history.lastIndexOf("把刚才的提醒推迟")),
+      /IM tools are unavailable/,
+    );
 
     // Keep the same client and its registration marker, but force a fresh
     // app-server process to recover this thread and its dynamic tools.
@@ -309,10 +333,14 @@ async function checkIMTools(cfg, legacyThread) {
       first.thread,
       "把 note.txt 发给我",
       options,
-      [["im_send_file", { path: "note.txt" }]],
+      [
+        ["im_send_file", { path: "note.txt" }],
+        ["im_schedule", reminder],
+      ],
     );
     assert.match(file.reports[0], /文件已模拟发送/);
-    assert.equal(file.answer, "文件已模拟发送");
+    assert.match(file.reports[1], /未执行/);
+    assert.match(file.answer, /^文件已模拟发送\n.*未执行/);
     assert.deepEqual(files, ["note.txt"]);
     const blocked = await scriptedTurn(
       client,
@@ -369,7 +397,13 @@ async function checkIMTools(cfg, legacyThread) {
         { kind: "document", name: "note.txt", text: "attachment-text" },
       ],
     );
-    const content = media.first.input.findLast((i) => i.role === "user").content;
+    const content = media.first.input.findLast(
+      (i) => i.role === "user",
+    ).content;
+    assert.match(
+      JSON.stringify(media.first.input),
+      /only group_files list and read/,
+    );
     assert.match(JSON.stringify(content), /attachment-text/);
     assert.match(
       content.find((p) => p.type === "input_image")?.image_url ?? "",
@@ -471,7 +505,7 @@ try {
       // Scope checks to the latest user message. Earlier messages stay in
       // the thread history even after the owner clears the active preference.
       const cases = group
-        ? [undefined, "OWNER_ONLY_OVERLAY"]
+        ? [undefined, "GROUP_ONLY", "GROUP_ONLY_UPDATE\nline 2", ""]
         : [undefined, "OWNER_ONLY_UPDATE\nline 2", "", undefined];
       for (const [index, prompt] of cases.entries()) {
         const question = "Question " + index;
@@ -483,7 +517,9 @@ try {
             thread = id;
           },
           undefined,
-          { prompt },
+          group
+            ? { prompt: "OWNER_ONLY_OVERLAY", groupPrompt: prompt }
+            : { prompt, groupPrompt: "GROUP_ONLY" },
         );
         assert.equal(answer, "OK");
         const request = requests.at(-1);
@@ -491,13 +527,15 @@ try {
         assert.equal(request.reasoning?.effort, "high");
         const latest = request.input.filter((i) => i.role === "user").at(-1);
         assert.equal(latest.content.at(-1).text, question);
-        const active = group ? "" : (prompt ?? "OWNER_ONLY");
+        const active = group ? prompt : (prompt ?? "OWNER_ONLY");
         assert.equal(latest.content.length, active ? 2 : 1);
         if (active)
           assert.ok(latest.content[0].text.includes(JSON.stringify(active)));
         for (const item of request.input) {
           if (group || item.role !== "user")
             assert.doesNotMatch(JSON.stringify(item), /OWNER_ONLY/);
+          if (!group || item.role !== "user")
+            assert.doesNotMatch(JSON.stringify(item), /GROUP_ONLY/);
         }
         if (group) assert.deepEqual(exposedTools(request), []);
       }
@@ -507,7 +545,7 @@ try {
       client.close();
     }
   }
-  assert.equal(requests.length, 6);
+  assert.equal(requests.length, 8);
   for (const mode of ["workspace-write", "read-only", "danger-full-access"]) {
     const opts = {
       ...cfg,
@@ -524,10 +562,14 @@ try {
         () => {},
         undefined,
         {
+          groupPrompt: "GROUP_MODE_" + mode,
           groupFile: (args) => groupFile(opts, "fixture", args),
         },
       );
       assert.equal(ans, "OK");
+      assert.ok(
+        JSON.stringify(requests[from].input).includes("GROUP_MODE_" + mode),
+      );
       const tools = exposedTools(requests[from]);
       if (mode === "danger-full-access")
         assert.ok(

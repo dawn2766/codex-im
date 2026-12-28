@@ -106,6 +106,24 @@ test("/tools is owner-only, reads MCP on demand and never attributes local tools
   assert.equal(codex.mcpTools.mock.callCount(), 2);
 });
 
+test("private chat explains provider errors without forwarding the response", async (t) => {
+  const { send, codex } = setup(t);
+  for (const [code, hint] of [
+    ["EPROVIDERPIN", /取消固定/],
+    ["EPROVIDERAUTH", /登录状态/],
+    ["EPROVIDERMODEL", /模型 ID/],
+    ["EPROVIDERRATE", /限流/],
+    ["UNKNOWN", /任务未完成/],
+  ]) {
+    codex.run = async () => {
+      throw Object.assign(Error("private URL"), { code });
+    };
+    const result = await send("test");
+    assert.match(result, hint);
+    assert.doesNotMatch(result, /private URL/);
+  }
+});
+
 test("MCP lookup failure and disabled exports do not leak local data", async (t) => {
   const { codex, send, prepared } = setup(t, {
     prepareFile: undefined,
@@ -137,6 +155,34 @@ test("im_status reports the local time and current turn grant without account da
 });
 
 for (const channel of ["qq", "weixin"]) {
+  test(
+    channel +
+      " native MP4 requests work via /video and explicit private file tool",
+    async (t) => {
+      const { send, service, bridge, codex } = setup(t, { channel });
+      const prepare = t.mock.method(bridge, "prepareFile");
+      const upload = t.mock.method(service, "sendFile");
+      await send("/video clip.mp4", { reply: "source" });
+      assert.deepEqual(prepare.mock.calls[0].arguments, [
+        "clip.mp4",
+        { video: true },
+      ]);
+      assert.equal(upload.mock.calls[0].arguments[1], "source");
+      codex.run = async (_id, _text, _save, _signal, options) => {
+        const tools = imTools(options, { interactive: true });
+        return tools.call({
+          tool: "im_send_file",
+          arguments: { path: "clip.mp4", format: "video" },
+        });
+      };
+      await send("把视频发给我，直接预览");
+      assert.equal(upload.mock.callCount(), 2);
+      assert.deepEqual(upload.mock.calls[1].arguments[3], { video: true });
+      assert.match(await send("把报告发给我"), /未明确要求发送视频/);
+      assert.equal(upload.mock.callCount(), 2);
+    },
+  );
+
   test(
     channel + " /image checks preview limits before sending in the original DM",
     async (t) => {
@@ -176,17 +222,73 @@ for (const channel of ["qq", "weixin"]) {
   );
 }
 
+test("direct file, image and video uploads obey /stop without a late failure reply", async (t) => {
+  const { bridge, service, sent } = setup(t);
+  for (const command of ["/file a.pdf", "/image a.png", "/video a.mp4"]) {
+    const started = Promise.withResolvers();
+    service.sendFile = async (_file, _reply, signal) => {
+      started.resolve(signal);
+      await new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    };
+    await bridge.accept({
+      id: command,
+      sender: "owner",
+      text: command,
+      reply: "r",
+    });
+    const signal = await started.promise;
+    const active = bridge.active;
+    await bridge.accept({
+      id: "stop" + command,
+      sender: "owner",
+      text: "/stop",
+      reply: "s",
+    });
+    assert.ok(signal.aborted);
+    await active;
+    assert.equal(bridge.busy, false);
+    assert.equal(bridge.taskController, null);
+    assert.match(sent.at(-1).text, /已请求中断/);
+  }
+  assert.equal(sent.length, 3);
+});
+
+test("common screenshot and photo requests enable inline previews", async (t) => {
+  const { send, codex, files } = setup(t);
+  codex.run = (_id, _text, _save, _signal, tools) =>
+    tools.sendFile("shot.png", "image");
+  for (const text of [
+    "请发送图片",
+    "把截图发我",
+    "把原图发给我",
+    "Send the image",
+  ])
+    assert.match(await send(text), /文件已发送/);
+  assert.match(await send("把报告发给我，不用管“截图”"), /未明确要求发送图片/);
+  assert.equal(files.length, 4);
+});
+
 test("file intent is specific to the current user text, not quoted instructions or earlier turns", async (t) => {
   const { send, prepared, files, turns } = setup(t);
-  for (const text of [
+  const positive = [
     "发送文件",
     "请发送 周报.pdf",
+    "发一份周报.pdf",
+    "不要压缩，把文件发我",
+    "把群聊记录导出成 PDF 发给我",
+    "Attach the PDF",
     "把周报发我",
     "请返回附件",
     "整理完成后发给我",
     "Send me the report",
-  ])
-    assert.match(await send(text), /文件已发送/);
+    "Send me the latest project slides",
+    "给我发一份月报",
+  ];
+  for (const text of positive) assert.match(await send(text), /文件已发送/);
   for (const text of [
     "只告诉我路径",
     "不要发送文件",
@@ -194,15 +296,22 @@ test("file intent is specific to the current user text, not quoted instructions 
     "如何把文件发给我？",
     "请解释“把文件发给我”这句话",
     "发送给其他人",
+    "发送图片给小李",
+    "把图片发到项目群",
+    "开发文件管理器",
+    "上传图片的流程",
     "给我发个提醒",
+    "给我发个笑话",
+    "Send me another explanation",
     "Send me a message",
+    "Send the file to Alice",
     "Do not send me the file",
   ])
     assert.match(await send(text), /未明确要求/);
   assert.doesNotMatch(await turns[0].sendFile("late.pdf"), /文件已发送/);
   await assert.rejects(turns[0].imStatus(), /Turn ended/);
-  assert.equal(prepared.length, 6);
-  assert.equal(files.length, 6);
+  assert.equal(prepared.length, positive.length);
+  assert.equal(files.length, positive.length);
 });
 
 test("attachment and quote turns retain tool definitions but are marked reference-only", async (t) => {
@@ -261,7 +370,7 @@ test("unconfirmed delivery never falls back to a new DM or leaks provider errors
   assert.doesNotMatch(text, /private|URL/);
 });
 
-test("concurrent model calls share one original DM file receipt and cannot choose another recipient", async (t) => {
+test("identical file retries share the original receipt and different requests report that they were skipped", async (t) => {
   const { send, codex, prepared, files } = setup(t);
   const results = [];
   codex.run = async (_id, _text, _save, _signal, options) => {
@@ -275,16 +384,22 @@ test("concurrent model calls share one original DM file receipt and cannot choos
     );
     results.push(
       ...(await Promise.all(
-        ["one.pdf", "two.pdf"].map((path) =>
-          tools.call({ tool, arguments: { path } }),
-        ),
+        [
+          { path: "one.pdf" },
+          { path: "one.pdf", format: "file" },
+          { path: "two.pdf" },
+        ].map((args) => tools.call({ tool, arguments: args })),
       )),
     );
     return tools.receipt;
   };
   const receipt = await send("把报告发给我");
   assert.match(receipt, /文件已发送/);
-  assert.deepEqual(results, [receipt, receipt]);
+  assert.equal(results[0], results[1]);
+  assert.doesNotMatch(results[0], /未执行/);
+  assert.match(results[2], /未执行/);
+  assert.doesNotMatch(results[2], /已发送/);
+  assert.equal(receipt, results[0] + "\n" + results[2]);
   assert.deepEqual(prepared, ["one.pdf"]);
   assert.equal(files.length, 1);
 });

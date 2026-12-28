@@ -70,6 +70,7 @@ async function fixture(dir) {
       "import {acquire} from " + JSON.stringify(configModule) + ";",
       "const [name,id,mode]=process.argv.slice(2);",
       "const unlock=await acquire(name,{managedId:id});",
+      "if(mode==='offline')process.exit(17);",
       "process.on('disconnect',async()=>{await unlock();process.exit(0);});",
       "process.on('message',async m=>{if(m?.type==='stop' && mode!=='stall'){await unlock();process.disconnect();process.exit(0);}});",
       "if(mode==='gateway')process.on('message',m=>{if(['ready','retrying'].includes(m.type))process.send({type:m.type});});",
@@ -250,6 +251,32 @@ test("crashed owned workers release stale locks, retry with a finite budget, the
     assert.match((await recentEvents()).join("\n"), /qq retrying/);
   } finally {
     await m.close();
+    await tmp.close();
+  }
+});
+test("an offline restart after a healthy session keeps the remaining reconnect budget", async (t) => {
+  const tmp = await temp(t),
+    f = await fixture(tmp.dir),
+    kids = [];
+  const manager = createSupervisor({
+    spawnWorker(name, id) {
+      const mode = ["crash", "offline", "normal"][kids.length];
+      return startMock(f, mode, kids)(name, id);
+    },
+    check: configured,
+    scope: async () => "same-binding",
+    backoff: [10, 10],
+  });
+  try {
+    await manager.start("qq");
+    await waitFor(async () => {
+      const { state } = await manager.status("qq");
+      return state === "error" || (kids.length === 3 && state === "running");
+    });
+    assert.equal((await manager.status("qq")).state, "running");
+    assert.equal(kids.length, 3);
+  } finally {
+    await manager.close();
     await tmp.close();
   }
 });

@@ -174,7 +174,7 @@
         </button>
         <button type="button" data-view="groups">
           <svg class="icon" aria-hidden="true"><use href="#i-groups"></use></svg
-          ><span data-i="groupNav">QQ 群聊</span>
+          ><span data-i="groupNav">群聊</span>
         </button>
         <button type="button" data-view="dot">
           <svg class="icon" aria-hidden="true"><use href="#i-dot"></use></svg
@@ -723,117 +723,196 @@
           >
         </section>
         <section data-panel="groups" hidden>
-          <div class="section-title"><h2 data-i="groups">QQ 群聊</h2></div>
-          <p class="intro" data-i="groupIntro">
-            启动 QQ 接收，邀请机器人进群，@ 它即可提问。
-          </p>
-          <div class="surface">
-            <div class="line">
-              <label class="checkline"
-                ><input name="groupReplies" type="checkbox" /><span
-                  data-i="groupReplies"
-                  >回复群里的 @ 消息</span
-                ></label
-              >
+          <div class="section-title">
+            <h2 data-i="groups">群聊</h2>
+            <div
+              class="segmented"
+              role="group"
+              aria-label="群聊渠道 / Group channel"
+            >
+              <button type="button" data-group-switch="qq" aria-pressed="true">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-qq"></use>
+                </svg>
+                <span data-i="qq">QQ</span>
+              </button>
               <button
                 type="button"
-                class="text-action"
-                data-go="overview"
-                id="goQQ"
-                data-target="qqMain"
-              ></button>
+                data-group-switch="weixin"
+                aria-pressed="false"
+              >
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-weixin"></use>
+                </svg>
+                <span data-i="weixin">微信</span>
+              </button>
             </div>
-            <p class="hint" data-i="replyHint">
-              所有群成员都可以提问和安排定时任务。回复和任务结果全群可见。
+          </div>
+          <section data-group-panel="weixin" hidden>
+            <p class="intro" data-i="wxGroupIntro">
+              微信目前仅支持私聊。这里可以预设微信群的身份，暂不用于收发消息。
             </p>
-            <div class="row permission">
-              <div>
-                <label for="groupPermission" data-i="groupPermission"
-                  >群聊权限</label
-                >
-                <p class="hint" id="groupAccessHint"></p>
-              </div>
-              <select
-                name="groupPermission"
-                id="groupPermission"
-                aria-describedby="groupAccessHint"
-              >
-                <option value="read-only" data-i="readonly">只读</option>
-                <option value="workspace-write" data-i="groupWrite">
-                  工作区读写
-                </option>
-                <option value="danger-full-access" data-i="full">
-                  完全权限
-                </option>
-              </select>
-            </div>
-            <div class="row permission">
-              <div>
-                <h3 data-i="groupJobs">定时任务</h3>
-                <p class="hint" data-i="jobsHint">
-                  @ 机器人说「每周五下午五点整理周报」。请保持 QQ
-                  接收开启，并允许机器人在群里主动发言。
-                </p>
-              </div>
-              <button
-                type="button"
-                class="text-action"
-                data-go="commands"
-                data-i="jobsExamples"
-              >
-                查看指令
-              </button>
-            </div>
-            <section class="requests">
+            <div class="surface prompt">
               <div class="line">
-                <h3 data-i="requests">最近互动</h3>
-                <small data-i="recentHint">近 24 小时</small>
+                <label for="weixin-groupPrompt" data-i="wxGroupPrompt"
+                  >微信群身份提示词</label
+                >
+                <small data-counter></small>
               </div>
-              <div id="candidates"></div>
-            </section>
-          </div>
-          <div class="line subhead">
-            <h3 data-i="groupDirectory">群通讯录</h3>
-            <button type="button" class="quiet" id="addGroup" data-i="addGroup">
-              按 OpenID 添加
-            </button>
-          </div>
-          <p class="hint" data-i="addressHint">
-            请本机 Codex 给群发消息时，指定一个群 OpenID
-            或已保存的别名即可。群主需在 QQ 里允许机器人主动发言。
-          </p>
-          <div id="groupList"></div>
-          <template id="groupTemplate">
-            <div class="surface group formgrid">
-              <label
-                ><span data-i="groupId">群 OpenID</span
-                ><input
-                  data-group="id"
-                  required
-                  maxlength="64"
-                  pattern="[a-zA-Z0-9_\-]{1,64}"
-                  spellcheck="false"
-              /></label>
-              <label
-                ><span data-i="alias">群别名</span
-                ><input
-                  data-group="alias"
-                  maxlength="32"
-                  pattern="[a-zA-Z0-9_\p{Script=Han}\-]{1,32}"
-                  spellcheck="false"
-                  data-ph="aliasPh"
-                  placeholder="选填，例如项目组"
-              /></label>
+              <p class="hint" id="wxGroupPromptHelp" data-i="wxGroupPromptHelp">
+                所有微信群共用。留空清除，不影响微信私聊和 QQ。
+              </p>
+              <textarea
+                id="weixin-groupPrompt"
+                name="weixin-groupPrompt"
+                aria-describedby="wxGroupPromptHelp"
+                rows="4"
+                data-ph="groupPromptPh"
+                placeholder="你是项目组的技术助理。讨论方案时先给建议，再列出需要大家确认的问题。"
+                maxlength="4000"
+                dir="auto"
+              ></textarea>
+            </div>
+          </section>
+          <section data-group-panel="qq">
+            <p class="intro" data-i="groupIntro">
+              启动 QQ 接收，邀请机器人进群，@ 它即可提问。
+            </p>
+            <div class="surface prompt">
+              <div class="line">
+                <label for="qq-groupPrompt" data-i="groupPrompt"
+                  >QQ 群身份提示词</label
+                >
+                <small data-counter></small>
+              </div>
+              <p class="hint" id="groupPromptHelp" data-i="groupPromptHelp">
+                所有 QQ 群共用，从下一次群回复或群定时任务生效。留空清除，不影响
+                QQ 私聊和微信。
+              </p>
+              <textarea
+                id="qq-groupPrompt"
+                name="qq-groupPrompt"
+                aria-describedby="groupPromptHelp"
+                rows="4"
+                data-ph="groupPromptPh"
+                placeholder="你是项目组的技术助理。讨论方案时先给建议，再列出需要大家确认的问题。"
+                maxlength="4000"
+                dir="auto"
+              ></textarea>
+            </div>
+            <div class="surface">
+              <div class="line">
+                <label class="checkline"
+                  ><input name="groupReplies" type="checkbox" /><span
+                    data-i="groupReplies"
+                    >回复群里的 @ 消息</span
+                  ></label
+                >
+                <button
+                  type="button"
+                  class="text-action"
+                  data-go="overview"
+                  id="goQQ"
+                  data-target="qqMain"
+                ></button>
+              </div>
+              <p class="hint" data-i="replyHint">
+                所有群成员都可以提问和安排定时任务。回复和任务结果全群可见。
+              </p>
+              <div class="row permission">
+                <div>
+                  <label for="groupPermission" data-i="groupPermission"
+                    >群聊权限</label
+                  >
+                  <p class="hint" id="groupAccessHint"></p>
+                </div>
+                <select
+                  name="groupPermission"
+                  id="groupPermission"
+                  aria-describedby="groupAccessHint"
+                >
+                  <option value="read-only" data-i="readonly">只读</option>
+                  <option value="workspace-write" data-i="groupWrite">
+                    工作区读写
+                  </option>
+                  <option value="danger-full-access" data-i="full">
+                    完全权限
+                  </option>
+                </select>
+              </div>
+              <div class="row permission">
+                <div>
+                  <h3 data-i="groupJobs">定时任务</h3>
+                  <p class="hint" data-i="jobsHint">
+                    @ 机器人说「每周五下午五点整理周报」。请保持 QQ
+                    接收开启，并允许机器人在群里主动发言。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="text-action"
+                  data-go="commands"
+                  data-i="jobsExamples"
+                >
+                  查看指令
+                </button>
+              </div>
+              <section class="requests">
+                <div class="line">
+                  <h3 data-i="requests">最近互动</h3>
+                  <small data-i="recentHint">近 24 小时</small>
+                </div>
+                <div id="candidates"></div>
+              </section>
+            </div>
+            <div class="line subhead">
+              <h3 data-i="groupDirectory">群通讯录</h3>
               <button
                 type="button"
-                class="quiet danger-text"
-                data-remove
-                data-i="remove"
+                class="quiet"
+                id="addGroup"
+                data-i="addGroup"
               >
-                移除
+                按 OpenID 添加
               </button>
             </div>
-          </template>
+            <p class="hint" data-i="addressHint">
+              请本机 Codex 给群发消息时，指定一个群 OpenID
+              或已保存的别名即可。群主需在 QQ 里允许机器人主动发言。
+            </p>
+            <div id="groupList"></div>
+            <template id="groupTemplate">
+              <div class="surface group formgrid">
+                <label
+                  ><span data-i="groupId">群 OpenID</span
+                  ><input
+                    data-group="id"
+                    required
+                    maxlength="64"
+                    pattern="[a-zA-Z0-9_\-]{1,64}"
+                    spellcheck="false"
+                /></label>
+                <label
+                  ><span data-i="alias">群别名</span
+                  ><input
+                    data-group="alias"
+                    maxlength="32"
+                    pattern="[a-zA-Z0-9_\p{Script=Han}\-]{1,32}"
+                    spellcheck="false"
+                    data-ph="aliasPh"
+                    placeholder="选填，例如项目组"
+                /></label>
+                <button
+                  type="button"
+                  class="quiet danger-text"
+                  data-remove
+                  data-i="remove"
+                >
+                  移除
+                </button>
+              </div>
+            </template>
+          </section>
         </section>
         <section data-panel="runtime" hidden>
           <div class="section-title">
@@ -1289,9 +1368,15 @@
               <h3 id="startupTitle" data-i="startupTitle">启动方式</h3>
               <p class="hint" id="startupSummary"></p>
             </div>
-            <select id="startupMode" aria-labelledby="startupTitle" aria-describedby="startupSummary">
+            <select
+              id="startupMode"
+              aria-labelledby="startupTitle"
+              aria-describedby="startupSummary"
+            >
               <option value="codex" data-i="startupCodex">随 Codex 启停</option>
-              <option value="login" data-i="startupLogin">登录 Windows 时启动</option>
+              <option value="login" data-i="startupLogin">
+                登录 Windows 时启动
+              </option>
               <option value="manual" data-i="startupManual">手动启动</option>
             </select>
           </div>

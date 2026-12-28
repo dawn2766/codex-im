@@ -61,6 +61,46 @@ test("QQ send failure does not retry or expose upstream body", async () => {
   );
   assert.equal(n, 2);
 });
+test("a QQ 401 expires only the rejected token and never replays a message", async () => {
+  const late = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const sends = [];
+  let tokens = 0;
+  const service = qqChannel(
+    { owner: "self", appId: "app" },
+    {
+      secret: "fixture",
+      async fetcher(url, opts) {
+        if (url.endsWith("/getAppAccessToken"))
+          return json({ access_token: "key-" + ++tokens, expires_in: 7200 });
+        const text = JSON.parse(opts.body).content;
+        sends.push([text, opts.headers.Authorization]);
+        if (text === "late") {
+          started.resolve();
+          await late.promise;
+        }
+        return ["late", "rejected"].includes(text)
+          ? json({}, 401)
+          : json({ id: "ok" });
+      },
+    },
+  );
+  const pending = assert.rejects(service.send("late"), /401/);
+  await started.promise;
+  await assert.rejects(service.send("rejected"), /401/);
+  await Promise.all([service.send("first"), service.send("second")]);
+  late.resolve();
+  await pending;
+  await service.send("last");
+  assert.equal(tokens, 2);
+  assert.deepEqual(sends, [
+    ["late", "QQBot key-1"],
+    ["rejected", "QQBot key-1"],
+    ["first", "QQBot key-2"],
+    ["second", "QQBot key-2"],
+    ["last", "QQBot key-2"],
+  ]);
+});
 test("SDK uses second message argument, permits only fresh human C2C and no other event shapes", async () => {
   let cb,
     stops = 0;
@@ -238,7 +278,13 @@ test("iLink preserves int64 message ID, rejects groups/strangers/stale and attac
   await svc.listen(async (x) => accepted.push(x), ac.signal, store);
   assert.equal(store.data.cursor, "next");
   assert.deepEqual(accepted, [
-    { id: "9233372036854775811", sender: "owner", text: "你好", reply: "ctx" },
+    {
+      id: "9233372036854775811",
+      sender: "owner",
+      text: "你好",
+      reply: "ctx",
+      receivedAt: now,
+    },
   ]);
   await assert.rejects(svc.send("hello"), /No reply context/);
   await svc.send("reply", "ctx");
@@ -247,14 +293,25 @@ test("iLink preserves int64 message ID, rejects groups/strangers/stale and attac
   assert.equal(sent.msg.item_list[0].text_item.text, "reply");
 });
 test("iLink revoked credentials stop polling instead of request storm", async () => {
-  const s = weixinChannel(
-    { owner: "owner", token: "fake" },
-    { fetcher: async () => json({ ret: -14 }) },
-  );
-  await assert.rejects(
-    s.listen(() => {}, new AbortController().signal, { data: {} }),
-    /Pair again/,
-  );
+  for (const [response, status] of [
+    [{ ret: -14 }, 200],
+    [{ errcode: "0", ret: "-14" }, 200],
+    [{ ret: 0, errcode: "-14" }, 400],
+  ]) {
+    let calls = 0;
+    const s = weixinChannel(
+      { owner: "owner", token: "fake" },
+      {
+        fetcher: async () =>
+          ++calls === 1 ? json(response, status) : json({}, 401),
+      },
+    );
+    await assert.rejects(
+      s.listen(() => {}, new AbortController().signal, { data: {} }),
+      { code: "EREPAIRREQUIRED" },
+    );
+    assert.equal(calls, 1);
+  }
 });
 test("backoff is bounded", () => {
   assert.ok(retryDelay(100) < 30300);

@@ -5,12 +5,13 @@ import {
   validId,
   credential,
   weixinAuth,
+  readJSON,
   readState,
   file,
 } from "./config.mjs";
 import { qqChannel } from "./qq.mjs";
 import { groupList } from "./qq-groups.mjs";
-import { weixinChannel } from "./weixin.mjs";
+import { weixinChannel, weixinWindow } from "./weixin.mjs";
 import { readExport, fileLimitMiB } from "./files.mjs";
 
 export async function channel(name, cfg) {
@@ -44,55 +45,65 @@ async function revision(name) {
 }
 async function destination(
   name,
-  { cfg, serviceFactory = channel, image },
+  { cfg, serviceFactory = channel, image, video, signal },
   request,
 ) {
   channelName(name);
   const expected = await revision(name);
   cfg ??= await config();
+  signal?.throwIfAborted();
   const attachment =
     request === undefined
       ? undefined
-      : await readExport(cfg, name, request, { image });
+      : await readExport(cfg, name, request, { image, video });
+  signal?.throwIfAborted();
   const service = await serviceFactory(name, cfg);
-  const context =
-    name === "weixin"
-      ? (await readState(name, service.identity)).reply
-      : undefined;
+  const state =
+    name === "weixin" ? await readState(name, service.identity) : {};
   if (expected !== (await revision(name)))
     throw Error("Binding or settings changed. Delivery cancelled.");
-  return { service, context, attachment };
+  signal?.throwIfAborted();
+  const expired = weixinWindow(state.lastInboundAt)?.expired;
+  return { service, context: state.reply, attachment, expired };
 }
-const accepted =
-  "Accepted by the service. Receipt on the device is unconfirmed.";
+const accepted = (expired) =>
+  "Accepted by the service. Receipt on the device is unconfirmed." +
+  (expired
+    ? " The estimated WeChat 24-hour window has elapsed. DM /status to refresh it."
+    : "");
 export async function notify(name, text, options = {}) {
-  const { service, context } = await destination(name, options);
-  await service.send(text, context, undefined, { proactive: true });
-  return accepted;
+  const { service, context, expired } = await destination(name, options);
+  await service.send(text, context, options.signal, { proactive: true });
+  return accepted(expired);
 }
 export async function notifyGroup(target, text, member, options = {}) {
   const { service } = await destination("qq", options);
-  await service.sendGroup(target, text, member);
-  return accepted;
+  await service.sendGroup(target, text, member, options.signal);
+  return accepted();
 }
 export async function notifyFile(name, request, options = {}) {
   if (typeof request !== "string") throw Error("Specify one file.");
-  const { service, context, attachment } = await destination(
+  const { service, context, attachment, expired } = await destination(
     name,
     options,
     request,
   );
-  await service.sendFile(attachment, context, undefined, {
+  await service.sendFile(attachment, context, options.signal, {
     proactive: true,
     ...(options.image && { image: true }),
+    ...(options.video && { video: true }),
   });
   return (
-    (options.image ? "Image preview " : "Native file ") +
+    (options.image
+      ? "Image preview "
+      : options.video
+        ? "Video preview "
+        : "Native file ") +
     attachment.name +
     " (" +
     attachment.bytes.length +
     " bytes): " +
-    accepted
+    accepted(expired)
   );
 }
 export async function status() {
@@ -110,13 +121,18 @@ export async function status() {
     const { dotAccess } = await import("./dot.mjs");
     dot = await dotAccess(c);
   }
+  const weixinPaired = await exists("weixin.auth.json");
+  const lastInboundAt = weixinPaired
+    ? (await readJSON("weixin.state.json", {}).catch(() => ({})))?.lastInboundAt
+    : undefined;
   return {
     workspaceConfigured: !!c.workspace,
     qqConfigured:
       validId(c.qq?.appId) &&
       validId(c.qq?.owner) &&
       (!!process.env.CODEX_IM_QQ_SECRET || (await exists("qq.auth.json"))),
-    weixinPaired: await exists("weixin.auth.json"),
+    weixinPaired,
+    weixinReplyWindow: weixinWindow(lastInboundAt),
     dotConfigured,
     dotAuthorizedChannels: dot.channels,
     dotNotificationChannel: dot.defaultChannel,
@@ -132,6 +148,10 @@ export async function status() {
     identityPromptConfigured: {
       qq: Boolean(c.qq?.prompt),
       weixin: Boolean(c.weixin?.prompt),
+    },
+    groupIdentityPromptConfigured: {
+      qq: Boolean(c.qq?.groupPrompt),
+      weixin: Boolean(c.weixin?.groupPrompt),
     },
     nativeFilesEnabled:
       c.filesEnabled === true && !!(c.fileRoot || c.workspace),

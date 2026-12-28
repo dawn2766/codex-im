@@ -43,6 +43,7 @@ export async function uploadAttachment(
   fetcher,
   signal,
   image = false,
+  video = false,
 ) {
   const { name, bytes } = file || {};
   if (
@@ -59,7 +60,9 @@ export async function uploadAttachment(
     );
   const uploadSignal = transferSignal(signal);
   uploadSignal.throwIfAborted();
+  if (image && video) throw Error("Choose either an image or video preview.");
   if (image) (await import("./inbound.mjs")).validatePreview(file);
+  if (video) (await import("./inbound.mjs")).validateVideo(file, "weixin");
   const [rawfilemd5] = await fileDigests(bytes, uploadSignal, "md5");
   const key = randomBytes(16);
   const keyHex = key.toString("hex");
@@ -69,7 +72,7 @@ export async function uploadAttachment(
     "getuploadurl",
     {
       filekey: fileKey,
-      media_type: image ? 1 : 3,
+      media_type: image ? 1 : video ? 2 : 3,
       to_user_id: owner,
       rawsize: bytes.length,
       rawfilemd5,
@@ -117,6 +120,7 @@ export async function uploadAttachment(
     encrypt_type: 1,
   };
   if (image) return { type: 2, image_item: { media, mid_size: filesize } };
+  if (video) return { type: 5, video_item: { media, video_size: filesize } };
   return {
     type: 4,
     file_item: { file_name: name, len: String(bytes.length), media },

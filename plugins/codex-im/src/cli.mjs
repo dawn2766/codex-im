@@ -22,6 +22,7 @@ import { createGroupRouter } from "./qq-groups.mjs";
 import { detectCodex, runSetup, persistPairing } from "./setup.mjs";
 import { pairQQ } from "./qq.mjs";
 import { login } from "./weixin.mjs";
+import { imToolSchema } from "./im-tools.mjs";
 import { serve } from "./mcp.mjs";
 import { Codex } from "./codex.mjs";
 import { Bridge, makeStore } from "./bridge.mjs";
@@ -73,12 +74,20 @@ async function listen(name) {
   const codexPath = await detectCodex(c.codexPath);
   if (!codexPath && c.codexPath)
     throw Error("Codex executable missing. Re-detect it in local settings.");
-  const runtime = { ...c, workspace, codexPath };
+  const runtime = {
+    workspace,
+    codexPath,
+    turnTimeoutMinutes: c.turnTimeoutMinutes,
+  };
+  const groupConfig = { ...runtime, qq: c.qq };
   client = new Codex({
     ...runtime,
     permission,
+    pinnedThread: c[name].threadId,
     imTools: true,
-    toolThread: store.data.toolThread,
+    // The saved dynamic tool schema on older threads lacks media formats.
+    toolThread:
+      store.data.toolSchema === imToolSchema ? store.data.toolThread : null,
   });
   const relevant = (cfg) => ({
     workspace: cfg.workspace,
@@ -90,8 +99,14 @@ async function listen(name) {
     channel: listenerProfile(cfg, name),
     dot: cfg.dot,
   });
-  const verifyConfig = async () =>
-    isDeepStrictEqual(relevant(c), relevant(await config()));
+  const expected = relevant(c);
+  const verifyConfig = async () => {
+    const latest = await config();
+    if (!isDeepStrictEqual(expected, relevant(latest))) return false;
+    // The group router snapshots this value at the start of each turn.
+    groupConfig.qq = latest.qq;
+    return true;
+  };
   let dot;
   if (c.dot?.tunnelId) {
     try {
@@ -152,7 +167,7 @@ async function listen(name) {
   const groups =
     name === "qq"
       ? createGroupRouter({
-          cfg: runtime,
+          cfg: groupConfig,
           service: s,
           store,
           signal: ac.signal,
@@ -273,13 +288,24 @@ try {
       );
     console.log(await notifyGroup(target, args.join(" "), member));
   } else if (cmd === "notify-file") {
-    if (args.length !== 1)
-      throw Error('Use notify-file qq|weixin "path/to/file" (one path).');
-    console.log(await notifyFile(channelName(name), args[0]));
+    const preview = args.length === 2 ? args.shift() : undefined;
+    if (
+      args.length !== 1 ||
+      (preview !== undefined && !["--image", "--video"].includes(preview))
+    )
+      throw Error(
+        'Use notify-file qq|weixin [--image|--video] "path/to/file" (one path).',
+      );
+    console.log(
+      await notifyFile(channelName(name), args[0], {
+        image: preview === "--image",
+        video: preview === "--video",
+      }),
+    );
   } else if (cmd === "listen") await listen(name);
   else {
     console.log(
-      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
+      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin [--image|--video] PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }

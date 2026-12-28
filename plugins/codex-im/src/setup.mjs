@@ -386,6 +386,7 @@ export async function runSetup({
       ? old.permission
       : "read-only";
     let prompt = promptText(old.prompt);
+    let groupPrompt = promptText(old.groupPrompt);
     let fileRoot = prior.fileRoot || "";
     let filesEnabled = prior.filesEnabled === true;
     say(
@@ -397,7 +398,7 @@ export async function runSetup({
         (filesEnabled ? "已启用" : "关闭") +
         "。不会自动发送文件。",
     );
-    if (await yes("更改默认权限或私聊身份提示词？")) {
+    if (await yes("更改此渠道的私聊权限、私聊身份或群聊身份提示词？")) {
       permission =
         PERMISSIONS[
           Number(
@@ -410,6 +411,7 @@ export async function runSetup({
         ];
       if (
         permission === "danger-full-access" &&
+        permission !== old.permission &&
         !(await yes(
           "完全权限会关闭 Codex 沙箱和命令审批，可读写工作区以外的文件并联网。确认允许？",
         ))
@@ -421,6 +423,15 @@ export async function runSetup({
         )
       ).trim();
       if (entered) prompt = entered === "-" ? "" : promptText(entered);
+      const shared = (
+        await ask(
+          (chan === "qq"
+            ? "QQ 群聊身份提示词"
+            : "微信群聊身份提示词预设（目前仅支持私聊）") +
+            "（本渠道所有群共用，最多 2000 字，回车保留，输入 - 清除）",
+        )
+      ).trim();
+      if (shared) groupPrompt = shared === "-" ? "" : promptText(shared);
     }
     // Migrated v0.1 installations never gain file egress implicitly.
     const fileChoice = await pick(
@@ -459,7 +470,7 @@ export async function runSetup({
       fileRoot,
       filesEnabled,
       fileMaxMiB: prior.fileMaxMiB ?? defaults.fileMaxMiB,
-      [chan]: { ...old, permission, prompt },
+      [chan]: { ...old, permission, prompt, groupPrompt },
     };
     if (old.permission !== permission || old.prompt !== prompt)
       next[chan].settingsEpoch = randomUUID();

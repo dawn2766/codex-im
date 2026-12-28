@@ -11,16 +11,23 @@ import { isUtf8 } from "node:buffer";
 import { debuglog } from "node:util";
 import { publicIPv4 } from "./net.mjs";
 import { MAX_FILE_BYTES, MAX_FILE_MIB } from "./config.mjs";
-import { fileDigests, previewCandidate, transferSignal } from "./files.mjs";
+import {
+  fileDigests,
+  FileSelectionError,
+  isMP4Video,
+  previewCandidate,
+  transferSignal,
+  videoCandidate,
+} from "./files.mjs";
 
 const maxItems = 9;
 const isolatedHint =
   "本群仅支持静态图片和合计 64 KiB 以内的 UTF-8 文本。请将其他文档转换为图片或分段发文字。";
 const unsupported =
-  "仅支持静态 JPG、PNG、WebP、GIF 图片，PDF、DOCX、XLSX、PPTX 和常见 UTF-8 文本。请转换后重发。";
+  "仅支持静态 JPG、PNG、WebP、GIF 图片，PDF、DOCX、XLSX、PPTX 和常见 UTF-8 文本。私聊还支持 MP4 视频。请转换后重发。";
 const invalid = "附件格式、内容或大小不符。请检查文件，重新发送原件。";
 const unavailable = "附件下载失败或已过期。请检查网络后重新发送。";
-class AttachmentError extends Error {
+class AttachmentError extends FileSelectionError {
   constructor(message) {
     super(message);
     this.publicMessage = message;
@@ -102,9 +109,13 @@ function download(channel, url, signal) {
 async function receive(channel, file, budget, signal, fetcher, tooLarge) {
   const { url, key } = file;
   const declared = file.image ? 0 : Number(file.size || 0);
-  const max = Math.min(declared || budget, budget);
+  const max = Math.min(
+    budget,
+    file.wireSize ? file.wireSize - 1 : declared || budget,
+  );
   const excess = max < budget ? invalid : tooLarge;
   const wireLimit = key ? max - (max % 16) + 16 : max;
+  if (file.wireSize) check(file.wireSize <= wireLimit, tooLarge);
   const response =
     fetcher === fetch
       ? await download(channel, url, signal)
@@ -126,7 +137,7 @@ async function receive(channel, file, budget, signal, fetcher, tooLarge) {
     if (expected != null) {
       check(/^\d+$/.test(expected) && Number(expected) > 0);
       check(Number(expected) <= wireLimit, excess);
-      if (declared) check(Number(expected) === wireLimit);
+      if (declared || file.wireSize) check(Number(expected) === wireLimit);
     }
     // Grow a single plaintext buffer only as bytes arrive. WeChat's AES
     // padding counts on the wire but not against the per-message allowance.
@@ -151,6 +162,7 @@ async function receive(channel, file, budget, signal, fetcher, tooLarge) {
       append(decrypt ? decrypt.update(chunk) : chunk);
     }
     check(received && (expected == null || Number(expected) === received));
+    if (file.wireSize) check(received === file.wireSize);
     if (decrypt) append(decrypt.final());
     return Buffer.from(data, 0, length);
   } catch (err) {
@@ -166,9 +178,14 @@ async function receive(channel, file, budget, signal, fetcher, tooLarge) {
 // image_item.aeskey (hex). Only images may arrive without encryption.
 function weixin(item) {
   const image = item.type === 2;
-  const file = image ? item.image_item : item.file_item;
+  const video = item.type === 5;
+  const file = image
+    ? item.image_item
+    : video
+      ? item.video_item
+      : item.file_item;
   const media = file?.media;
-  check(media && (image || item.type === 4));
+  check(media && (image || video || item.type === 4));
   let key;
   if (image && file.aeskey) {
     check(
@@ -192,6 +209,20 @@ function weixin(item) {
       "https://novac2c.cdn.weixin.qq.com/c2c/download?encrypted_query_param=" +
       encodeURIComponent(query);
   }
+  // Unlike file_item.len, video_size includes the final AES padding block.
+  if (video) {
+    const wireSize = file.video_size;
+    if (wireSize != null)
+      check(
+        Number.isSafeInteger(wireSize) && wireSize > 0 && wireSize % 16 === 0,
+      );
+    if (file.video_md5)
+      check(
+        typeof file.video_md5 === "string" &&
+          /^[a-f0-9]{32}$/i.test(file.video_md5),
+      );
+    return { video, url, wireSize, md5: file.video_md5, key };
+  }
   return {
     image,
     url,
@@ -205,7 +236,9 @@ function weixin(item) {
 const images = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 // Source files and patches are always stored with a .txt extension.
 const sourceText = new Set(
-  "diff patch py ts js tsx jsx mjs cjs css html go rs java c h cpp sql toml ini".split(" "),
+  "diff patch py ts js tsx jsx mjs cjs css html go rs java c h cpp sql toml ini".split(
+    " ",
+  ),
 );
 const texts = new Set([
   ...sourceText,
@@ -224,21 +257,29 @@ const office = {
   xlsx: "xl/workbook.xml",
   pptx: "ppt/presentation.xml",
 };
-function describe(channel, item) {
+function describe(channel, item, group) {
   let file;
   if (channel === "weixin") file = weixin(item);
   else {
     const mime = item.content_type?.toLowerCase();
     const image = mime?.startsWith("image/");
+    const video =
+      mime === "video/mp4" || mime === "video" || mime === "application/mp4";
     if (image) check(images.has(mime.slice(6)), unsupported);
     check(
-      !mime || image || /^(?:application\/|text\/|file$)/.test(mime),
+      !mime || image || video || /^(?:application\/|text\/|file$)/.test(mime),
       unsupported,
     );
-    file = { image, url: item.url, name: item.filename, size: item.size };
+    file = {
+      image,
+      video,
+      url: item.url,
+      name: item.filename,
+      size: item.size,
+    };
   }
   const { name, size } = file;
-  check(file.image || name, unsupported);
+  check(file.image || file.video || name, unsupported);
   if (name) {
     check(
       typeof name === "string" &&
@@ -249,8 +290,14 @@ function describe(channel, item) {
     file.ext = path.extname(name).slice(1).toLowerCase();
     if (images.has(file.ext)) file.image = true;
   }
+  if (file.video || file.ext === "mp4") {
+    check(!group, "MP4 视频仅支持私聊。");
+    check(!file.image && (!file.ext || file.ext === "mp4"));
+    file.video = true;
+  }
   check(
     file.image ||
+      file.video ||
       file.ext === "pdf" ||
       texts.has(file.ext) ||
       Object.hasOwn(office, file.ext),
@@ -287,6 +334,7 @@ function imageFormat(data) {
       check(data[i++] === 0xff);
       while (data[i] === 0xff) i++;
       const marker = data[i++];
+      check(i + 2 <= data.length);
       const length = data.readUInt16BE(i);
       check(length >= 2 && i + length <= data.length);
       if (marker >= 0xc0 && marker <= 0xc2) {
@@ -302,6 +350,7 @@ function imageFormat(data) {
     }
   }
   if (ascii(data, 0, 8) === "\x89PNG\r\n\x1a\n") {
+    check(data.length >= 33);
     check(data.readUInt32BE(8) === 13 && ascii(data, 12, 4) === "IHDR");
     for (let i = 33; i + 12 <= data.length;) {
       const type = ascii(data, i + 4, 4);
@@ -351,6 +400,7 @@ function imageFormat(data) {
         return picture("gif", data.readUInt16LE(6), data.readUInt16LE(8));
       if (block === 0x2c) {
         check(++frames === 1, unsupported);
+        check(i + 10 <= data.length);
         picture("gif", data.readUInt16LE(i + 4), data.readUInt16LE(i + 6));
         i += 10 + table(data[i + 8]);
       } else {
@@ -373,6 +423,15 @@ export function validatePreview({ name, bytes }) {
     ext === "png"
       ? ascii(bytes, bytes.length - 8, 4) === "IEND"
       : bytes.readUInt16BE(bytes.length - 2) === 0xffd9,
+  );
+}
+
+export function validateVideo({ name, bytes }, channel) {
+  check(
+    videoCandidate(name, bytes.length, channel) && isMP4Video(bytes),
+    channel === "qq"
+      ? "请发送含视频轨道且不超过 30 MB 的 MP4。也可用 /file 发送原件。"
+      : "请发送含视频轨道的 MP4。也可用 /file 发送原件。",
   );
 }
 
@@ -431,11 +490,14 @@ async function validate(file, bytes, signal) {
   if (file.md5)
     check(
       typeof file.md5 === "string" &&
-        (await fileDigests(bytes, signal, "md5"))[0] ===
-          file.md5.toLowerCase(),
+        (await fileDigests(bytes, signal, "md5"))[0] === file.md5.toLowerCase(),
     );
   if (file.image) return imageFormat(bytes);
   if (Number(file.size)) check(bytes.length === Number(file.size));
+  if (file.video) {
+    check(isMP4Video(bytes), "请发送包含视频轨道的完整 MP4 文件。");
+    return "mp4";
+  }
   if (file.ext === "pdf")
     check(
       /^%PDF-[12]\.\d/.test(ascii(bytes, 0, 8)) &&
@@ -488,8 +550,10 @@ export async function loadAttachments(
       Array.isArray(items) && items.length && items.length <= maxItems,
       tooLarge,
     );
-    const sources = items.map((item) => describe(channel, item));
-    let reserved = sources.reduce((n, file) => n + Number(file.size || 0), 0);
+    const sources = items.map((item) => describe(channel, item, group));
+    const minimum = (file) =>
+      file.wireSize ? Math.max(1, file.wireSize - 16) : Number(file.size || 0);
+    let reserved = sources.reduce((n, file) => n + minimum(file), 0);
     check(reserved <= limit, tooLarge);
     let budget = limit;
     let inline = 64 * 1024;
@@ -503,7 +567,7 @@ export async function loadAttachments(
     }
     for (const file of sources) {
       signal.throwIfAborted();
-      reserved -= Number(file.size || 0);
+      reserved -= minimum(file);
       check(budget > reserved, tooLarge);
       const onlyText = isolated && !file.image;
       if (onlyText) check(inline > 0, isolatedHint);
@@ -534,7 +598,7 @@ export async function loadAttachments(
       const result = {
         path: target,
         name: file.name || filename,
-        kind: file.image ? "image" : "document",
+        kind: file.image ? "image" : file.video ? "video" : "document",
         size: bytes.length,
       };
       if (texts.has(ext) && bytes.length <= inline) {

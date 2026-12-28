@@ -11,18 +11,18 @@
 
 ## Quick start
 
-Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
+Use a working local Codex installation with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
 
 ```sh
 codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin **0.13.0**, append `--ref v0.13.0` to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin **0.14.0**, append `--ref v0.14.0` to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
-3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. For QQ, also review replies and permissions under **QQ groups**. In **Connections**, start the listener and DM the bot `/status`.
+3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. For QQ, also review replies and permissions under **Groups → QQ**. In **Connections**, start the listener and DM the bot `/status`.
 
 **Keep your computer online and awake.** Closing settings leaves active listeners running. Start each account manually the first time.
 
@@ -55,11 +55,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.13.0**, run the following commands instead.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.14.0**, run the following commands instead.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.13.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.14.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -103,18 +103,20 @@ Dot processes text events asynchronously and may request approval. A question ca
 
 Under **Private chats**, choose Codex or Dot separately for WeChat and QQ. For Codex, load the available models or enter an ID. Saving a profile resets command overrides for that DM.
 
+**Model providers.** Leave model and reasoning blank to follow local Codex settings. You can enter a third-party model ID even if the picker omits it. Changing the provider ID starts a fresh automatic conversation and keeps the previous history in Codex. [Provider changes and sign-in](docs/PROTOCOL.md#model-providers)
+
 <img src="plugins/codex-im/assets/settings.png" width="100%" alt="Private chats with WeChat and QQ tabs, default chat, local model, reasoning effort, permission limit and identity prompt">
 
 Open **Commands**, search by command or description, then click a result to copy it. Add any arguments before sending it in WeChat or QQ. You can also DM the bot `/help`.
 
 | Command | Effect |
 | --- | --- |
-| `/help`, `/status`, `/config` | Inspect commands, current work and effective settings. `/status` checks proactive messaging permission on QQ and explains WeChat’s 24-hour reply window |
+| `/help`, `/status`, `/config` | Inspect commands, current work and effective settings. `/status` checks proactive messaging permission on QQ and estimates when WeChat’s 24-hour reply window ends |
 | `/tools` | Check local Codex capabilities and loaded MCP servers |
 | `/more` | Read up to three more parts of the latest local Codex reply |
 | `/dot message` | Send one question to Dot without switching the default destination |
 | `/engine`, `/engine dot`, `/engine codex` | Check the current and default chat or switch subsequent messages. Use `/engine default` to restore the local default |
-| `/new`, `/stop` | Start a new local Codex thread unless the current one is pinned, or interrupt a local task. Manage Dot tasks and context in the main conversation |
+| `/new`, `/stop` | Start a new local thread unless pinned, or interrupt a task or upload. Already sent messages stay delivered. Manage Dot tasks in the main conversation |
 | `/model`, `/model ID` | List available models or switch to an ID |
 | `/effort`, `/effort high` | List reasoning levels for the model or select a level |
 | `/permission read`, `/permission write`, `/permission full` | Change access within the local ceiling. Elevating to full requires `/permission full confirm` within 60 seconds |
@@ -122,6 +124,7 @@ Open **Commands**, search by command or description, then click a result to copy
 | `/reset` | Restore local model, reasoning and identity defaults while retaining current access |
 | `/file weekly.pdf` | Send one file from the approved local export directory to your DM in Codex mode |
 | `/image chart.png` | Send a JPG or PNG from the same folder as a native image in Codex mode |
+| `/video clip.mp4` | Send a native MP4 video from the same folder in Codex mode. QQ limits this to 30 MB |
 
 Switch to `/engine codex` before changing the model, reasoning, permissions or identity prompt. The prompt travels as a separate user input block on each local DM turn. Clearing it stops future injection. Earlier messages remain in Codex. Changing local preferences does not change Dot’s settings.
 
@@ -142,17 +145,21 @@ In a WeChat or QQ DM with local Codex, try “Schedule a summary of progress.md 
 | Send | What happens |
 | --- | --- |
 | `/remind 1m Drink water` | Send text in a minute without a model call |
+| `/schedule every 1m 3 Tell a joke` | Ask Codex to tell one joke at minutes 1, 2 and 3 |
+| `/remind every 1m 3 Drink water` | Send “Drink water” once a minute, three times |
 | `/schedule 18:00 Review the plan` | Ask Codex to work once at the next 18:00 |
 | `/remind 2030-05-01 08:30 Pack passport` | Send on a specific date |
 | `/schedule daily 09:00 List today's tasks` | Run every morning at 09:00 |
 | `/schedule weekly 5 17:00 Write a report` | Run every Friday at 17:00 |
 | `/jobs`, `/edit 123456 18:00 [new text]`, `/cancel 123456` | List, update or cancel. Use the actual ID. Omit the new text to keep the original |
 
+**For a fixed number of runs**, use `every INTERVAL COUNT` with `/schedule`, `/remind` or `/edit`. Choose 1–32 runs at least 10 seconds apart. The first run follows one full interval. The whole series shares one ID. Use `/jobs` to see how many runs remain or `/cancel` to cancel the rest.
+
 **Results return only to the originating chat.** WeChat and QQ DMs have separate lists. Group members manage only their own jobs in that group, and everyone sees the results. In Dot mode, natural language goes to Dot’s scheduler. These slash commands still manage local jobs.
 
 Keep the listener running. It uses your computer’s clock. Text reminders can go out while a scheduled model task is running. Future jobs survive restarts. Missed occurrences are skipped. Changing permissions or workspace invalidates affected jobs. Scheduled tasks cannot create more jobs. Keep sensitive information out of job text. WeChat’s 24-hour window applies.
 
-In QQ DMs and groups, a one-time text reminder due within 55 minutes of the original message can reply directly to it. Later reminders, recurring reminders and scheduled model tasks need permission for proactive posts. Check with `/status`. [Scheduling details](docs/PROTOCOL.md#local-im-schedules)
+In QQ DMs and groups, tasks and reminders can reply to the creation or edit message for 1–3 runs if the last is due within 55 minutes of that message. Leave time for Codex to finish. Longer schedules, more runs and all daily or weekly schedules need permission for proactive posts. Check with `/status`. A QQ DM typing indicator may leave room for just two results. For three runs, use a direct command such as `/schedule every 1m 3 Tell a joke`. [Scheduling details](docs/PROTOCOL.md#local-im-schedules)
 
 ## Notifications and attachments
 
@@ -168,12 +175,16 @@ For an automation created in the Codex desktop app, include the destination in t
 
 In a paired QQ or WeChat DM, switch to `/engine codex`. In a QQ group, select the bot from the @ menu. Send attachments alone for a summary or add a question such as “Which error in this screenshot should I fix first?” Dot accepts only text.
 
-| Local Codex chat | Per message | Accepted attachments |
-| --- | --- | --- |
-| WeChat and QQ DMs | 9 files totaling 200 MiB | Static images, UTF-8 text and source code, PDF, DOCX, XLSX and PPTX |
-| QQ group mentions | 9 files totaling 50 MiB | Static images and up to 64 KiB of text combined. Groups already granted full access can use the DM formats |
+**In WeChat, send two screenshots, then ask “What changed?”** Within three seconds of the first attachment, local Codex can combine more attachments and one typed or transcribed question into a single turn. This works automatically. Slash commands stay separate.
 
-All attachments share a five-minute download timeout. File export can stay off. The listener cleans up temporary files after the turn. Text and analysis may remain in Codex history. [Formats, dimensions and permissions](docs/PROTOCOL.md#incoming-attachments)
+You can also quote a passage or an attachment if WeChat includes the source text or media. Attachments in the new message take priority over quoted media.
+
+| Local Codex chat | Per batch | Accepted attachments |
+| --- | --- | --- |
+| WeChat and QQ DMs | 9 files totaling 200 MiB | Static images, MP4 video, UTF-8 text and source code, PDF, DOCX, XLSX and PPTX |
+| QQ group mentions | 9 files totaling 50 MiB | Static images and up to 64 KiB of text combined. Full access also permits documents and larger text files. Video is limited to DMs |
+
+Each batch shares a five-minute download timeout. Codex receives a temporary path for videos. Frame analysis depends on available local tools and permissions. File export can stay off. The listener cleans up temporary files after the turn. Text and analysis may remain in Codex history. [Formats, dimensions and permissions](docs/PROTOCOL.md#incoming-attachments)
 
 ### From the computer to your phone
 
@@ -181,9 +192,13 @@ File export is off by default. Enable it under **Workspace & files** and choose 
 
 **Image previews.** Send `/image chart.png` in a DM or ask desktop Codex to send the chart as a native image. Static JPG and PNG previews must fit within 20 MiB, the export limit and the [image dimensions](docs/PROTOCOL.md#incoming-attachments). Use `/file` for the original file.
 
+**Video messages.** Send `/video clip.mp4` in a DM. WeChat uses the configured export limit. QQ also has a 30 MB cap. Desktop `notify_file` and private `im_send_file` send the original by default. For an explicit preview request, use `format=image` or `format=video`.
+
 ## QQ groups
 
-Invite a group-capable bot and start the QQ listener. Under **QQ groups**, check **Reply to group mentions**. New installations enable replies by default. If QQ was already paired before this switch was introduced, turn it on explicitly after upgrading. Anyone in a group with the bot can then select it from QQ’s @ menu and ask a question.
+Invite a group-capable bot and start the QQ listener. Under **Groups → QQ**, check **Reply to group mentions**. New installations enable replies by default. If QQ was already paired before this switch was introduced, turn it on explicitly after upgrading. Anyone in a group with the bot can then select it from QQ’s @ menu and ask a question.
+
+**Each channel has its own group identity prompt.** Under **Groups → QQ**, try “You are our technical lead. Recommend a solution and list open questions.” All QQ groups use it from the next reply or scheduled Codex task. Clear and save to remove it. DMs and Dot keep their own settings. WeChat currently supports DMs only, so its group prompt is a saved preset.
 
 **The reply switch and group permissions apply to all members of every group the bot joins.** Replies are public within the group. Each person has a separate conversation per group. Members share the group’s text directory. Incoming attachments are temporary. Group permissions are independent of DM permissions. Mention the bot with `/permission` to inspect them. Only the local owner can change them in settings.
 
@@ -192,12 +207,12 @@ Invite a group-capable bot and start the QQ listener. Under **QQ groups**, check
 
 Mention the bot with `/status` to check the group’s proactive messaging switch, `/tools` to inspect available capabilities, `/more` to continue or `/new` to start fresh. For [scheduled tasks](#scheduled-tasks-and-reminders), keep QQ reception and group replies enabled.
 
-**For a proactive post**, give local Codex a saved group alias or the group OpenID. No local switch, registration or recent activity is required. To mention one person, explicitly specify their member OpenID for that group. The group owner must allow proactive posts in QQ. Platform limits can still block delivery. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
+**For a proactive post**, give local Codex a saved group alias or the group OpenID. No local switch, registration or recent activity is required. To mention one person, explicitly specify their member OpenID for that group. The group owner must allow proactive posts in QQ. If `/status` still shows them as disabled, have the owner open the group’s member list in mobile QQ, select the bot and check the group-specific permission in the top-right settings. Platform limits can still block delivery. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
 
 Under **Recent activity**, copy a group OpenID or expand **Last sender** to check the member OpenID. This list shows up to 32 groups from the last 24 hours. For frequent destinations, select **Set alias** and save. Alias changes take effect immediately. To block proactive posts, the group owner can revoke permission in QQ.
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.13.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.13.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.14.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.14.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

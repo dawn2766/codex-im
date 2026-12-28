@@ -462,7 +462,7 @@ async function checkShortcuts(b, label) {
   await openView(b, "overview", label);
   // Avoid calling the machine's Codex or enumerating the user's real models.
   assert.equal(
-    await b.js(`(() => {
+    await b.js(`(async () => {
     document.querySelector('[data-profile="qq"]').click();
     const root = document.querySelector('[data-chat="qq"]');
     const input = root.querySelector('[data-field=model]');
@@ -470,10 +470,16 @@ async function checkShortcuts(b, label) {
     const toggle = root.querySelector('[data-load]');
     const effort = root.querySelector('[data-field=effort]');
     const initial=input.value;
-    catalog=[{id:"example",displayName:"Sample",efforts:["medium","high"]}];
+    const priorApi = api;
+    let model = "example";
+    api = async name => {
+      if (name !== "models") throw Error("Unexpected request");
+      return { models: [{ id: model, displayName:"Sample", efforts:["medium","high"] }] };
+    };
     try {
       if (!root.getClientRects().length || !select.hidden) return "wrong profile";
       toggle.click();
+      await Promise.resolve();
       if (select.hidden || !input.hidden) return "missing picker";
       select.value="example";
       select.dispatchEvent(new Event('input',{bubbles:true}));
@@ -481,10 +487,17 @@ async function checkShortcuts(b, label) {
         return "model did not propagate";
       toggle.click();
       if (input.hidden || input.value!=="example") return "lost selection";
+      model = "gateway/other";
+      toggle.click();
+      await Promise.resolve();
+      if (select.options[1].value !== model || select.value !== "example")
+        return "provider refresh lost custom ID";
+      toggle.click();
       input.value=initial;
       input.dispatchEvent(new Event("input",{bubbles:true}));
       return state.dirty ? "draft not reset" : "ok";
     } finally {
+      api = priorApi;
       clearCatalog();
       setFields(state.snap);
     }
@@ -867,6 +880,25 @@ try {
       path.join(root, ".codex", "im"),
     );
     await openView(b, "groups");
+    assert.deepEqual(
+      await b.js(`(() => {
+        const prompt = field("qq-groupPrompt");
+        const change = value => {
+          prompt.value = value;
+          prompt.dispatchEvent(new Event("input", {bubbles:true}));
+          return prompt.checkValidity();
+        };
+        const checks = [change("🌟".repeat(2001)), change("🌟".repeat(2000)), change("群助理")];
+        $("[data-group-switch=weixin]").click();
+        const wx = field("weixin-groupPrompt");
+        if (prompt.getClientRects().length || !wx.getClientRects().length || wx.value) return "wrong group profile";
+        wx.value = "微信预设";
+        wx.dispatchEvent(new Event("input", {bubbles:true}));
+        $("[data-group-switch=qq]").click();
+        return [...checks, state.changes, field("qq-prompt").value, prompt.value];
+      })()`),
+      [false, true, true, ["groups"], "", "群助理"],
+    );
     assert.equal(
       await b.js("field('groupPermission').value"),
       "workspace-write",
@@ -930,6 +962,8 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     );
     const saved = (await api(origin, "state", {}, cookie)).data.config;
     assert.equal(saved.weixin.prompt, "示例身份");
+    assert.equal(saved.qq.groupPrompt, "群助理");
+    assert.equal(saved.weixin.groupPrompt, "微信预设");
     assert.equal(saved.weixin.effort, "low");
     // Prepare a synthetic local binding and enable the real listener from the GUI.
     // All child fetches are intercepted by the offline preloader above.

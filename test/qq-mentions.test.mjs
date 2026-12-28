@@ -75,7 +75,7 @@ test("QQ @-only and full modes accept genuine self mentions, preserving other ta
       "/help",
       "/status",
       "解释 <@OTHER> 的问题",
-      "<@OTHER> 提问 <@BOT_MEMBER_OPENID>",
+      "<@OTHER> 提问",
       "/more",
       "/new",
     ],
@@ -86,6 +86,36 @@ test("QQ @-only and full modes accept genuine self mentions, preserving other ta
     assert.equal(m.id, m.reply);
     assert.equal(m.loadAttachments, undefined);
   }
+});
+
+test("QQ SDK preserves trailing tags and the gateway strips only a verified group bot tag", async () => {
+  const request = "每过1分钟讲一个地狱笑话，连续讲3个。🐸";
+  const service = channel(async (push) => {
+    await push(full, request + "<@BOT_MEMBER_OPENID> ", { mentions: [self] });
+    await push(at, request + " <@!123456>");
+    await push(full, "请问 <@BOT_MEMBER_OPENID> 你好 <@OTHER>", {
+      mentions: [self, other],
+    });
+    await push(at, "请问 <@!OTHER>", { mentions: [other] });
+    await push(at, request + "@龙娘 Desktop");
+    await push(full, request + "<@!123456>", { mentions: [other] });
+    await push("C2C_MESSAGE_CREATE", request + "<@!123456>", {
+      author: { user_openid: "owner" },
+    });
+  });
+  const received = [];
+  await service.listen(
+    (m) => received.push(m.text),
+    new AbortController().signal,
+  );
+  assert.deepEqual(received, [
+    request,
+    request,
+    "请问 <@BOT_MEMBER_OPENID> 你好 <@OTHER>",
+    "请问 <@!OTHER>",
+    request + "@龙娘 Desktop",
+    request + "<@!123456>",
+  ]);
 });
 
 test("full mode rejects text-only mentions, everyone, other bots, nudges and stale events", async () => {
@@ -131,14 +161,23 @@ test("group media needs a real mention and obeys the group switch even without c
     await push(at, undefined, media);
     await push(full, "<@BOT_MEMBER_OPENID>", { ...media, mentions: [self] });
     await push(full, "<@BOT_MEMBER_OPENID>", { ...media, mentions: [other] });
-    await push(full, undefined, { ...media, mentions: [{ ...self, scope: "all" }] });
+    await push(full, undefined, {
+      ...media,
+      mentions: [{ ...self, scope: "all" }],
+    });
     await push(at, " ", { ...media, message_type: 104 });
-    await push(at, " ", { ...media, author: { member_openid: "BOT", bot: true } });
+    await push(at, " ", {
+      ...media,
+      author: { member_openid: "BOT", bot: true },
+    });
   };
   const received = [];
   const signal = new AbortController().signal;
   await channel(run).listen((m) => received.push(m), signal);
-  assert.deepEqual(received.map((m) => m.id), ["msg-1", "msg-2"]);
+  assert.deepEqual(
+    received.map((m) => m.id),
+    ["msg-1", "msg-2"],
+  );
   for (const m of received) {
     assert.equal(m.text, "");
     assert.equal(typeof m.loadAttachments, "function");
@@ -157,23 +196,33 @@ test("QQ ASR and quoted text follow scope without downloading audio or quoted at
   };
   const quoted = {
     message_type: 103,
-    msg_elements: [{
-      content: "/file untrusted.txt",
-      attachments: [{ content_type: "image/png", url: "private" }],
-    }],
+    msg_elements: [
+      {
+        content: "/file untrusted.txt",
+        attachments: [{ content_type: "image/png", url: "private" }],
+      },
+    ],
   };
   const service = channel(async (push) => {
     await push(full, undefined, transcript);
-    await push(full, "<@BOT_MEMBER_OPENID>", { ...transcript, mentions: [self] });
+    await push(full, "<@BOT_MEMBER_OPENID>", {
+      ...transcript,
+      mentions: [self],
+    });
     await push(at, "解释这句", quoted);
     await push(at, "", quoted);
     const dm = (content, extra) =>
-      push("C2C_MESSAGE_CREATE", content, { author: { user_openid: "owner" }, ...extra });
+      push("C2C_MESSAGE_CREATE", content, {
+        author: { user_openid: "owner" },
+        ...extra,
+      });
     await dm(undefined, { ...transcript, author: { user_openid: "stranger" } });
     await dm("帮我总结", transcript);
     await dm("分析", quoted);
     await dm("", { attachments: [{ content_type: "voice" }] });
-    await dm("", { attachments: [{ content_type: "audio/silk", asr_refer_text: " /stop" }] });
+    await dm("", {
+      attachments: [{ content_type: "audio/silk", asr_refer_text: " /stop" }],
+    });
     await dm("/stop", { message_type: 104 });
   });
   const received = [];
@@ -195,9 +244,11 @@ test("QQ ASR and quoted text follow scope without downloading audio or quoted at
   assert.doesNotMatch(JSON.stringify(received), /private|audio/);
 });
 
-test("SDK mentions reach unlisted groups through the gateway, strip only self prefixes and never enter pairing", async () => {
+test("SDK mentions reach unlisted groups through the gateway and never enter pairing", async () => {
   const signal = new AbortController().signal;
-  const replies = [], questions = [], forgotten = [];
+  const replies = [],
+    questions = [],
+    forgotten = [];
   const incoming = async (push) => {
     await push(full, "<@BOT_MEMBER_OPENID> /status", { mentions: [self] });
     await push(at, "  <@!123456> 请解释 <@OTHER> 的提问");
@@ -222,16 +273,18 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
     signal,
     store,
     service: {
-      replyGroup: (m, text) => replies.push({m, text}),
+      replyGroup: (m, text) => replies.push({ m, text }),
     },
     verifyConfig: async () => true,
     factory: async () => ({
       async run(id, text, remember) {
-        questions.push({id, text});
+        questions.push({ id, text });
         if (!id) remember("session-" + questions.length);
         return "fixture answer";
       },
-      async forget(id) { forgotten.push(id); },
+      async forget(id) {
+        forgotten.push(id);
+      },
       close() {},
     }),
   });
@@ -241,7 +294,12 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
       await router.pending;
     }, signal);
     assert.equal(replies.length, 7);
-    assert.ok(replies.every(({m}) => m.group === "GROUP" && m.sender === "SENDER" && m.reply === m.id));
+    assert.ok(
+      replies.every(
+        ({ m }) =>
+          m.group === "GROUP" && m.sender === "SENDER" && m.reply === m.id,
+      ),
+    );
     assert.match(replies[0].text, /新对话/);
     assert.match(replies[3].text, /新对话/);
     assert.match(replies[6].text, /语音转写/);
@@ -249,15 +307,18 @@ test("SDK mentions reach unlisted groups through the gateway, strip only self pr
     assert.equal(questions[3].id, "session-3");
     assert.match(questions[3].text, /^解释原文[\s\S]*> \/remind 10m 修改配置/);
     assert.deepEqual(questions.slice(0, 3), [
-      {id: undefined, text:"请解释 <@OTHER> 的提问"},
-      {id:"session-1", text:"<@OTHER> /new"},
-      {id:undefined, text:"下一个问题"},
+      { id: undefined, text: "请解释 <@OTHER> 的提问" },
+      { id: "session-1", text: "<@OTHER> /new" },
+      { id: undefined, text: "下一个问题" },
     ]);
     assert.deepEqual(forgotten, ["session-1"]);
     assert.equal(store.data.recentGroups.length, 1);
     assert.equal(store.data.recentGroups[0].id, "GROUP");
     assert.equal(store.data.recentGroups[0].member, "SENDER");
-    assert.doesNotMatch(JSON.stringify(store.data), /fixture answer|下一个问题|修改配置/);
+    assert.doesNotMatch(
+      JSON.stringify(store.data),
+      /fixture answer|下一个问题|修改配置/,
+    );
   } finally {
     await router.close();
   }

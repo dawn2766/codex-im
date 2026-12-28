@@ -74,7 +74,7 @@ function fixture(t, options = {}) {
     });
     return child;
   });
-  mock(http, "get", (url, opts, respond) => {
+  mock(http, "request", (url, opts, respond) => {
     const req = new EventEmitter();
     probes.push({ url, opts });
     const step = options.steps?.[sleeps.length] || {};
@@ -92,7 +92,7 @@ function fixture(t, options = {}) {
     }) : "ready";
     const stream = Readable.from([Buffer.from(body)]);
     stream.statusCode = poll ? 200 : (step.status || 200);
-    queueMicrotask(() => respond(stream));
+    req.end = () => queueMicrotask(() => respond(stream));
     return req;
   });
   mock(timers, "setTimeout", async (delay) => {

@@ -85,6 +85,7 @@ function publicConfig(c) {
     model: c[n].model || "",
     effort: c[n].effort || "",
     prompt: c[n].prompt || "",
+    groupPrompt: c[n].groupPrompt || "",
     ...(n === "qq"
       ? {
           groups: groupList(c.qq.groups),
@@ -134,6 +135,7 @@ async function validate(input, prior, detect) {
       ["permission", "model"],
       [
         "prompt",
+        "groupPrompt",
         "effort",
         "engine",
         ...(n === "qq" ? ["groups", "groupReplies", "groupPermission"] : []),
@@ -237,6 +239,11 @@ async function validate(input, prior, detect) {
       );
       next[n] = {
         ...prior[n],
+        groupPrompt: promptText(
+          input[n].groupPrompt === undefined
+            ? prior[n].groupPrompt
+            : input[n].groupPrompt,
+        ),
         ...(n === "qq"
           ? {
               groupPermission:
@@ -377,7 +384,7 @@ export function createSettings(overrides = {}) {
     let release;
     try {
       const scope = beforeLock ? await beforeLock() : channel;
-      // Address-book edits still use the setup commit lock and revision check.
+      // Live edits still use the setup commit lock and revision check.
       if (scope !== null) release = await ops.lock(scope);
       if (closed) bad("The manager is closing.", 409);
       const result = await fn();
@@ -553,7 +560,14 @@ export function createSettings(overrides = {}) {
           const c = await ops.read();
           const codexPath = await ops.detect(c.codexPath);
           if (!codexPath) throw Error();
-          return { models: await ops.listModels({ codexPath }) };
+          return {
+            models: await ops.listModels({
+              codexPath,
+              workspace: c.workspace
+                ? await ensureWorkspace(c.workspace)
+                : undefined,
+            }),
+          };
         } catch {
           bad(
             "无法从 Codex 获取模型。请检查可执行文件或手动填写模型 ID。Check the Codex executable or enter a model ID.",
@@ -713,14 +727,22 @@ export function createSettings(overrides = {}) {
         );
         for (const n of channels) {
           if (affected.includes(n)) continue;
-          next[n] =
-            n === "qq" ? { ...prior[n], groups: updated.qq.groups } : prior[n];
+          next[n] = {
+            ...prior[n],
+            groupPrompt: updated[n].groupPrompt,
+            ...(n === "qq" ? { groups: updated.qq.groups } : {}),
+          };
         }
         if (
           !body.allowFull &&
-          (affected.some((n) => next[n].permission === "danger-full-access") ||
-            (affected.includes("qq") &&
-              next.qq.groupPermission === "danger-full-access"))
+          (channels.some(
+            (n) =>
+              next[n].permission === "danger-full-access" &&
+              prior[n].permission !== next[n].permission,
+          ) ||
+            (next.qq.groupPermission === "danger-full-access" &&
+              (prior.qq.groupPermission !== next.qq.groupPermission ||
+                (next.qq.groupReplies && !prior.qq.groupReplies))))
         )
           bad(
             "请先在本机确认完全权限风险。Confirm full access on this computer.",
@@ -747,11 +769,8 @@ export function createSettings(overrides = {}) {
             stopped.push(n);
           }
         }
-        if (
-          !affected.length &&
-          !isDeepStrictEqual(updated.qq.groups, old.qq.groups)
-        )
-          return null;
+        // Group aliases and channel group prompts are read live.
+        if (!affected.length && !isDeepStrictEqual(updated, old)) return null;
         return affected.length === 1 ? affected[0] : undefined;
       };
       try {

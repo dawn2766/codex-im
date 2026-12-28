@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 import { Codex, GroupCodex } from "../plugins/codex-im/src/codex.mjs";
 import {
@@ -68,7 +71,13 @@ test("DM commands are scoped to the owner and local revision, retaining preferen
   assert.deepEqual(store.data, {});
   assert.match(await send(b, "/model"), /second/);
   assert.match(await send(b, "/effort"), /high/);
-  assert.match(await send(b, "/model unknown"), /没有/);
+  assert.match(
+    await send(b, "/model vendor/unknown:free"),
+    /自定义模型，实际可用性由服务商决定。/,
+  );
+  assert.equal(b.options.model, "vendor/unknown:free");
+  assert.match(await send(b, "/model invalid id"), /格式无效/);
+  assert.equal(b.options.model, "vendor/unknown:free");
   await send(b, "/effort high");
   assert.match(await send(b, "/model second"), /不适用/);
   assert.equal(b.options.effort, "");
@@ -212,7 +221,7 @@ function server(request) {
         method: "turn/completed",
         params: {
           threadId: id,
-          turn: {
+          turn: value?.turn ?? {
             id: "turn",
             status: "completed",
             items: [{ type: "agentMessage", text: "OK" }],
@@ -316,6 +325,7 @@ test("model pagination is cached and sanitized, full access maps to native polic
 test("group message text stays out of unconfirmed sessions, resume is memory-only and never inherits DM privileges", async () => {
   let attested = false;
   const events = [];
+  const turns = [];
   const rpc = server((method, p) => {
     events.push(method);
     if (method === "thread/unsubscribe") return {};
@@ -333,8 +343,9 @@ test("group message text stays out of unconfirmed sessions, resume is memory-onl
     assert.equal(method, "turn/start");
     assert.equal(p.sandboxPolicy.type, "readOnly");
     assert.deepEqual(p.environments, []);
-    assert.equal(p.input[0].text, "question");
-    assert.equal(p.input.length, 1);
+    assert.equal(p.input.at(-1).text, "question");
+    assert.doesNotMatch(JSON.stringify(p.input), /secret identity/);
+    turns.push(p.input);
   });
   const c = new GroupCodex(
     { workspace, permission: full, prompt: "secret identity" },
@@ -350,17 +361,299 @@ test("group message text stays out of unconfirmed sessions, resume is memory-onl
   await c.run(id, "question", () => {});
   await c.run(id, "question", () => assert.fail(), undefined, {
     prompt: "secret identity",
+    groupPrompt: "Chess coach",
   });
+  await c.run(id, "question", () => assert.fail(), undefined, {
+    groupPrompt: "Go coach",
+  });
+  await c.run(id, "question", () => assert.fail(), undefined, {
+    groupPrompt: "",
+  });
+  assert.deepEqual(
+    turns.map((turn) => turn.length),
+    [1, 2, 2, 1],
+  );
+  assert.match(turns[1][0].text, /Chess coach/);
+  assert.match(turns[2][0].text, /Go coach/);
+  assert.doesNotMatch(turns[2][0].text, /Chess coach/);
   await c.forget(id);
   await c.run(id, "question", () => {});
   assert.deepEqual(events.slice(2), [
     "thread/start",
     "turn/start",
     "turn/start",
+    "turn/start",
+    "turn/start",
     "thread/unsubscribe",
     "thread/start",
     "turn/start",
   ]);
+});
+
+test("switching providers starts one fresh unpinned thread, including with explicit model and effort", async () => {
+  const calls = [];
+  const factory = () =>
+    server((method, params) => {
+      calls.push(method);
+      switch (method) {
+        case "thread/read":
+          return {
+            thread: {
+              id,
+              cwd: workspace,
+              status: { type: "idle" },
+              modelProvider: "other",
+            },
+          };
+        case "config/read":
+          return { config: { model_provider: null } };
+        case "thread/unsubscribe":
+          return {};
+        case "thread/start":
+          assert.equal(params.model, "new/model");
+          return { thread: { id } };
+        case "turn/start":
+          assert.equal(params.model, "new/model");
+          assert.equal(params.effort, "low");
+          return {};
+        default:
+          assert.fail(method);
+      }
+    });
+  const cfg = { workspace, model: "new/model", effort: "low" };
+  const pinned = new Codex({ ...cfg, pinnedThread: id }, { factory });
+  await assert.rejects(pinned.run(id, "test", assert.fail), {
+    code: "EPROVIDERPIN",
+  });
+  assert.deepEqual(calls.splice(0), ["thread/read", "config/read"]);
+  const client = new Codex(cfg, { factory });
+  let bound;
+  await client.run(id, "test", (next) => {
+    bound = next;
+  });
+  assert.equal(bound, id);
+  assert.deepEqual(calls, [
+    "thread/read",
+    "config/read",
+    "thread/unsubscribe",
+    "thread/start",
+    "turn/start",
+  ]);
+});
+
+test("custom defaults survive a missing model entry or unavailable picker and refresh on account changes and disconnects", async () => {
+  let generation = 0,
+    reads = 0,
+    name = "vendor/one";
+  const factory = () => {
+    generation++;
+    return server((method, params) => {
+      switch (method) {
+        case "config/read":
+          return {
+            config: {
+              model_provider: "vendor",
+              model: name,
+              model_reasoning_effort: "low",
+              private: "sensitive",
+            },
+          };
+        case "model/list":
+          reads++;
+          if (name === "vendor/missing") throw Error("picker unavailable");
+          return { data: [{ id: "builtin", isDefault: true }] };
+        case "thread/read":
+          return {
+            thread: {
+              id,
+              cwd: workspace,
+              status: { type: "idle" },
+              modelProvider: "vendor",
+              model: "previous",
+              reasoningEffort: "high",
+            },
+          };
+        case "thread/resume":
+          return {};
+        case "turn/start":
+          assert.equal(params.model, name);
+          assert.equal(params.effort, "low");
+          return {};
+        default:
+          assert.fail(method);
+      }
+    });
+  };
+  const client = new Codex({ workspace }, { factory });
+  const getDefault = async () => {
+    const models = await client.models();
+    assert.doesNotMatch(JSON.stringify(models), /sensitive/);
+    assert.deepEqual(
+      models.filter((m) => m.isDefault).map((m) => m.id),
+      [name],
+    );
+  };
+  await getDefault();
+  await getDefault();
+  await client.run(id, "resume", assert.fail);
+  assert.equal(reads, 1);
+  name = "vendor/two";
+  client.rpc.emit("event", { method: "account/updated" });
+  await getDefault();
+  assert.equal(reads, 2);
+  client.close();
+  name = "vendor/three";
+  await getDefault();
+  assert.equal(generation, 2);
+  client.close();
+  name = "vendor/missing";
+  await client.run(id, "resume", assert.fail);
+  assert.equal(generation, 3);
+});
+
+test("changing a profile during a turn defers restart until after the turn, even when /tools is used", async (t) => {
+  const workspace = await mkdtemp(path.join(tmpdir(), "codex-im-profile-"));
+  t.after(() => rm(workspace, { recursive: true, force: true, maxRetries: 4 }));
+  const folder = path.join(workspace, ".codex");
+  await mkdir(folder);
+  const started = Promise.withResolvers();
+  let generation = 0;
+  const client = new Codex(
+    { workspace },
+    {
+      factory() {
+        generation++;
+        const rpc = server((method) => {
+          if (method === "thread/start") return { thread: { id } };
+          if (method === "mcpServerStatus/list") return { data: [] };
+          assert.fail(method);
+        });
+        const request = rpc.request;
+        rpc.request = async (method, params) => {
+          if (method !== "turn/start") return request(method, params);
+          started.resolve();
+          return { turn: { id: "active" } };
+        };
+        return rpc;
+      },
+    },
+  );
+  const result = client.run("", "task", () => {});
+  await started.promise;
+  await writeFile(path.join(folder, "config.toml"), 'model_provider="local"');
+  const before = client.rpc;
+  assert.deepEqual(await client.mcpTools(), []);
+  assert.equal(client.rpc, before);
+  assert.ok(!before.closed);
+  before.emit("event", {
+    method: "turn/completed",
+    params: {
+      threadId: id,
+      turn: {
+        id: "active",
+        status: "completed",
+        items: [{ type: "agentMessage", text: "done" }],
+      },
+    },
+  });
+  assert.equal(await result, "done");
+  await client.mcpTools();
+  assert.equal(before.closed, true);
+  assert.equal(generation, 2);
+});
+
+test("provider errors use stable hints without passing through upstream text or replaying turns", async () => {
+  for (const [codexErrorInfo, code] of [
+    ["unauthorized", "EPROVIDERAUTH"],
+    [{ httpConnectionFailed: { httpStatusCode: 403 } }, "EPROVIDERAUTH"],
+    ["modelNotFound", "EPROVIDERMODEL"],
+    ["rateLimitExceeded", "EPROVIDERRATE"],
+    [
+      { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+      "EPROVIDERRATE",
+    ],
+    ["other", undefined],
+  ]) {
+    let turns = 0;
+    const rpc = server((method) => {
+      if (method === "thread/start") return { thread: { id } };
+      assert.equal(method, "turn/start");
+      turns++;
+      return {
+        turn: {
+          id: "turn",
+          status: "failed",
+          error: { message: "sensitive", codexErrorInfo },
+        },
+      };
+    });
+    const client = new Codex({ workspace }, { factory: () => rpc });
+    await assert.rejects(
+      client.run("", "test", () => {}),
+      (e) => {
+        assert.equal(e.code, code);
+        assert.doesNotMatch(e.message, /sensitive/);
+        return true;
+      },
+    );
+    assert.equal(turns, 1);
+    assert.equal(!!rpc.closed, code === "EPROVIDERAUTH");
+  }
+});
+
+test("legacy thread helpers route reminder requests without capturing unrelated edits or explanations", async () => {
+  const rpc = server((method, p) => {
+    if (method === "thread/read")
+      return { thread: { id, cwd: workspace, status: { type: "idle" } } };
+    if (method === "thread/start") {
+      assert.equal(p.isolatedDynamicTools, true);
+      return {
+        thread: { id, ephemeral: true, environments: [] },
+        instructionSources: [],
+        sandbox: { type: "readOnly", networkAccess: false },
+        isolatedDynamicTools: true,
+      };
+    }
+    if (method === "turn/start") {
+      turns.push(p);
+      return {};
+    }
+    if (["thread/resume", "thread/unsubscribe"].includes(method)) return {};
+    assert.fail(method);
+  });
+  const turns = [];
+  const client = new Codex(
+    { workspace, imTools: true },
+    { factory: () => rpc },
+  );
+  const options = { schedule: assert.fail, prompt: "Private identity" };
+  for (const text of [
+    "明早九点提醒我提交代码",
+    "每周五提醒我开开发例会",
+    "Remind me to refactor the code",
+    "取消 123456",
+  ]) {
+    await client.run(id, text, assert.fail, undefined, options);
+    const turn = turns.at(-1);
+    assert.match(turn.additionalContext.im.value, /im_schedule/);
+    assert.equal(turn.input.length, 1);
+  }
+  for (const text of [
+    "如何实现提醒我功能？",
+    "取消上一步对标题的改动",
+    "Send me another explanation",
+    "Explain how to set a timer",
+  ]) {
+    await client.run(id, text, assert.fail, undefined, options);
+    const turn = turns.at(-1);
+    assert.equal(turn.additionalContext, undefined);
+    assert.match(turn.input[0].text, /Private identity/);
+  }
+  await client.run(id, "总结引用", assert.fail, undefined, {
+    ...options,
+    referenceOnly: true,
+  });
+  assert.equal(turns.at(-1).additionalContext, undefined);
 });
 
 test("private app-server discovery reports only tool counts and resumes registered threads after restart", async () => {

@@ -106,6 +106,7 @@ const channelDefaults = {
   model: "",
   effort: "",
   prompt: "",
+  groupPrompt: "",
 };
 export const MAX_FILE_MIB = 200;
 export const MAX_FILE_BYTES = MAX_FILE_MIB * 1024 * 1024;
@@ -128,10 +129,12 @@ export const defaults = {
   },
   weixin: { ...channelDefaults },
 };
-// Group addresses are looked up on demand for each outgoing notification.
-// They do not change listener behavior or invalidate Windows login restore.
+// Live group preferences do not restart listeners or invalidate saved
+// Windows startup fingerprints, including profiles saved before groupPrompt.
 export function listenerProfile(cfg, name) {
-  return name === "qq" ? { ...cfg.qq, groups: [] } : cfg[name];
+  const { groupPrompt, ...profile } = cfg[name];
+  if (name === "qq") profile.groups = [];
+  return profile;
 }
 export async function config() {
   const fresh = {};

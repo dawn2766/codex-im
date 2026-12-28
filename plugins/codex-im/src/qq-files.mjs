@@ -1,5 +1,6 @@
 import { MAX_FILE_BYTES, MAX_FILE_MIB } from "./config.mjs";
 import { fileChunks, fileDigests, transferSignal } from "./files.mjs";
+import { ApiError, pause } from "./net.mjs";
 
 // @tencent-connect/qqbot-nodejs 1.1.0, protocol/api/media-chunked.ts.
 // The QQ API receives metadata. Only the pre-signed COS URLs receive parts.
@@ -48,6 +49,27 @@ function partUrls(ticket, size) {
   return urls;
 }
 
+// QQ's SDK designates 40093001 as a pending part receipt. Poll that one
+// receipt only, within the upload deadline. No repeat PUT or message send.
+async function finishPart(send, part, timeout, signal) {
+  const seconds = Number.isFinite(timeout) && timeout > 0 ? timeout : 120;
+  const deadline = Date.now() + Math.min(120, seconds) * 1000;
+  for (;;) {
+    try {
+      return await send("upload_part_finish", part);
+    } catch (error) {
+      if (
+        !(error instanceof ApiError) ||
+        Number(error.code) !== 40093001 ||
+        Date.now() + 1000 > deadline
+      )
+        throw error;
+      await pause(1000, signal);
+      if (Date.now() > deadline) throw error;
+    }
+  }
+}
+
 async function uploadParts(name, bytes, send, fetcher, signal, file_type) {
   const [whole, sha1] = await fileDigests(bytes, signal, "md5", "sha1");
   const ticket = await send("upload_prepare", {
@@ -83,12 +105,13 @@ async function uploadParts(name, bytes, send, fetcher, signal, file_type) {
       signal.throwIfAborted();
       throw Error("QQ part upload failed. No attachment message was sent.");
     }
-    await send("upload_part_finish", {
+    const part = {
       upload_id,
       part_index: i + 1,
       block_size: block.length,
       md5: (await fileDigests(block, signal, "md5"))[0],
-    });
+    };
+    await finishPart(send, part, ticket.retry_timeout, signal);
   }
   return send("files", { file_type, upload_id });
 }
@@ -100,6 +123,7 @@ export async function uploadQQFile(
   fetcher,
   signal,
   image = false,
+  video = false,
 ) {
   const { name, bytes } = file ?? {};
   if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_FILE_BYTES)
@@ -117,8 +141,10 @@ export async function uploadQQFile(
     throw Error("QQ file upload needs a plain filename up to 255 UTF-8 bytes.");
   const abort = transferSignal(signal);
   abort.throwIfAborted();
+  if (image && video) throw Error("Choose either an image or video preview.");
   if (image) (await import("./inbound.mjs")).validatePreview(file);
-  const file_type = image ? 1 : 4;
+  if (video) (await import("./inbound.mjs")).validateVideo(file, "qq");
+  const file_type = image ? 1 : video ? 2 : 4;
   const send = (path, data) => post(dm + "/" + path, data, 60_000, abort);
   const result =
     bytes.length > directLimit

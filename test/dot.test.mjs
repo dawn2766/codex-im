@@ -252,21 +252,51 @@ test("a single encrypted transport serves both listeners, survives restart and b
   assert.equal(tunnels.length, 4);
 });
 
+test("a single-channel subscription is reported only in its own DM, on either host", async (t) => {
+  const { start, rpc, p, tunnels, events } = await dotFixture(t);
+  const host = await start("qq");
+  await wait(() => host.status() === "listening");
+  const filter = { ...p, arguments: { channel: "weixin" } };
+  assert.ok((await rpc("events/subscribe", filter)).result.id);
+  assert.equal(host.status(), "filtered");
+  await assert.rejects(host.send("not subscribed", "qq-context"));
+  const peer = await start("weixin");
+  await wait(() => peer.status() === "subscribed");
+  await peer.send("allowed", "wx-context");
+  await wait(() => events.length === 1);
+  await peer.close();
+  await host.close();
+
+  const replacement = await start("weixin");
+  await wait(() => replacement.status() === "subscribed");
+  const excluded = await start("qq");
+  await wait(() => excluded.status() !== "starting");
+  assert.equal(excluded.status(), "filtered");
+  await assert.rejects(excluded.send("not subscribed", "qq-context"));
+  assert.equal(excluded.status(), "filtered");
+  assert.equal(replacement.status(), "subscribed");
+  assert.equal(tunnels.length, 2);
+  assert.deepEqual(events.map((event) => event.channel), ["weixin"]);
+});
+
 test("a slow progress query does not mark Dot offline or shorten delivery deadlines", async (t) => {
   const { start, rpc, p } = await dotFixture(t);
   const primary = await start("qq");
   await wait(() => primary.status() === "listening");
   assert.ok((await rpc("events/subscribe", p)).result?.id);
+  // A global fetch proxy can reject or stall even loopback traffic.
+  const proxy = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("Proxy rejected the local request");
+  });
   const secondary = await start("weixin");
-  await wait(() => secondary.status() === "subscribed");
+  await wait(() => secondary.status() !== "starting");
+  assert.equal(secondary.status(), "subscribed");
+  assert.equal(proxy.mock.callCount(), 0);
   const deadlines = [];
   t.mock.method(AbortSignal, "timeout", (ms) => {
     deadlines.push(ms);
     return AbortSignal.abort();
   });
-  t.mock.method(globalThis, "fetch", async (_, { signal }) =>
-    signal.throwIfAborted(),
-  );
   assert.equal(await secondary.activity(), "unavailable");
   assert.equal(secondary.status(), "subscribed");
   await assert.rejects(secondary.send("test", "context"), {
@@ -516,6 +546,8 @@ test("engine switches are brief and unavailable Dot messages never fall through 
   assert.match(await send("private"), /正在连接/);
   status = "listening";
   assert.match(await send("private"), /尚未订阅/);
+  status = "filtered";
+  assert.match(await send("private"), /另一个私聊/);
   status = "subscribed";
   await send("connected");
   assert.deepEqual(events, ["connected"]);

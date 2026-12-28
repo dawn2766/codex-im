@@ -51,7 +51,7 @@ export function promptText(value = "") {
 export function modelName(value = "") {
   if (
     typeof value !== "string" ||
-    (value !== "" && !/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,127}$/.test(value))
+    (value !== "" && !/^[a-zA-Z0-9][a-zA-Z0-9._:\/@+-]{0,127}$/.test(value))
   )
     throw Error("Enter a valid Codex model identifier or leave it empty.");
   return value;

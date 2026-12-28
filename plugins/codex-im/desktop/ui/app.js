@@ -12,8 +12,8 @@ const E = {
   connecting: "Connecting locally…",
   overview: "Connections",
   settings: "Private chats",
-  groupNav: "QQ groups",
-  groups: "QQ groups",
+  groupNav: "Groups",
+  groups: "Groups",
   runtime: "Workspace & files",
   diagnostics: "Service & logs",
   yourChannels: "Connections",
@@ -24,6 +24,16 @@ const E = {
   setDot: "Connect Dot →",
   modelHelp: "You can also enter a model ID.",
   promptHelp: "Sent to the model for this chat only. Keep secrets out.",
+  groupPrompt: "QQ group identity prompt",
+  groupPromptHelp:
+    "Shared by all QQ groups from the next reply or scheduled task. Clear to remove. QQ DMs and WeChat keep their own settings.",
+  wxGroupIntro:
+    "WeChat currently supports DMs only. You can save a preset for WeChat groups here. It won’t be used yet.",
+  wxGroupPrompt: "WeChat group identity prompt",
+  wxGroupPromptHelp:
+    "Shared by all WeChat groups. Clear to remove. WeChat DMs and QQ keep their own settings.",
+  groupPromptPh:
+    "You are the team's technical assistant. Start with a recommendation, then list open questions.",
   groupReplies: "Reply to group mentions",
   replyHint:
     "Anyone can ask questions and schedule tasks. Replies and task results are visible to everyone in the group.",
@@ -513,8 +523,8 @@ const dynamic = {
     "Ask local Codex to create, list, edit or cancel a job. In a Dot chat, plain language goes to Dot. These slash commands still manage local jobs.",
   ],
   jobsDelivery: [
-    "按电脑时间执行，只回原聊天。请保持接收开启。微信有 24 小时回复窗口，QQ 群需允许主动发言。请勿填写敏感信息。",
-    "Uses this computer’s clock and replies only to the original chat. Keep the listener running. WeChat has a 24-hour window. QQ groups must allow proactive posts. Leave out sensitive information.",
+    "按电脑时间执行，只回原聊天。请保持接收开启，勿填写敏感信息。微信有 24 小时回复窗口。QQ 单次或限次任务与提醒共 1–3 次且最后一次在 55 分钟内到期时，可回复原消息，其余需允许主动通知。",
+    "Uses this computer’s clock and the original chat. Keep reception on and leave out sensitive details. WeChat has a 24-hour window. QQ can reply directly for 1–3 runs if the last is due within 55 minutes. Other schedules need proactive messaging.",
   ],
   autoStartRisk: [
     "自动恢复接收时也会使用此权限。",
@@ -766,6 +776,18 @@ const jobCommands = [
       "/schedule 10m Summarize progress",
     ],
     [
+      "/schedule every 1m 3 讲一个笑话",
+      "每分钟让 Codex 讲一个笑话，共 3 次",
+      "Ask Codex for one joke per minute, three times",
+      "/schedule every 1m 3 Tell a joke",
+    ],
+    [
+      "/remind every 1m 3 喝水",
+      "每分钟提醒一次，共 3 次。间隔至少 10 秒，可设 1–32 次",
+      "Remind every minute, three times. Use 1–32 runs at least 10 seconds apart.",
+      "/remind every 1m 3 Drink water",
+    ],
+    [
       "/remind 18:00 下班打卡",
       "下一个 18:00 提醒一次",
       "Send once at the next 18:00",
@@ -852,6 +874,11 @@ const commandGroups = [
         "/image",
         "加相对路径，直接预览静态 JPG 或 PNG",
         "Append a relative path to preview a static JPG or PNG",
+      ],
+      [
+        "/video",
+        "加相对路径，直接发送 MP4 视频。QQ 最多 30 MB",
+        "Append a relative MP4 path to send a video. QQ allows up to 30 MB.",
       ],
       [
         "/file",
@@ -984,6 +1011,7 @@ function setFields(snapshot) {
     field(ch + "-engine").value = c[ch]?.engine || "codex";
     field(ch + "-model").value = c[ch]?.model || "";
     field(ch + "-prompt").value = c[ch]?.prompt || "";
+    field(ch + "-groupPrompt").value = c[ch]?.groupPrompt || "";
     showCatalog(ch, field(ch + "-model").hidden);
     updateEfforts(ch, c[ch]?.effort || "");
   }
@@ -1011,6 +1039,7 @@ function readFields() {
       model: field(ch + "-model").value.trim(),
       effort: field(ch + "-effort").value,
       prompt: field(ch + "-prompt").value.trim(),
+      groupPrompt: field(ch + "-groupPrompt").value.trim(),
     };
   c.qq.groupReplies = field("groupReplies").checked;
   c.qq.groupPermission = field("groupPermission").value;
@@ -1028,12 +1057,23 @@ function showProfile(channel) {
 }
 for (const b of $$("[data-switch]"))
   b.addEventListener("click", () => showProfile(b.dataset.switch));
+function showGroupProfile(channel) {
+  for (const p of $$("[data-group-panel]"))
+    p.hidden = p.dataset.groupPanel !== channel;
+  for (const b of $$("[data-group-switch]"))
+    b.setAttribute("aria-pressed", String(b.dataset.groupSwitch === channel));
+}
+for (const b of $$("[data-group-switch]"))
+  b.addEventListener("click", () => showGroupProfile(b.dataset.groupSwitch));
+function paintPrompt(prompt) {
+  const length = [...prompt.value].length;
+  text($("[data-counter]", prompt.closest(".prompt")), length + " / 2000");
+  prompt.setCustomValidity(length > 2000 ? tr("tooLong") : "");
+}
 function paintProfile(id, locked) {
   const p = profiles[id];
-  const prompt = field(id + "-prompt"),
-    length = [...prompt.value].length;
-  text($("[data-counter]", p), length + " / 2000");
-  prompt.setCustomValidity(length > 2000 ? tr("tooLong") : "");
+  paintPrompt(field(id + "-prompt"));
+  paintPrompt(field(id + "-groupPrompt"));
   const permission = field(id + "-permission").value;
   const risk = $("[data-permission-hint]", p);
   text(
@@ -1087,6 +1127,7 @@ function profileChanged(a, b) {
 function changeList(current, base) {
   const list = codes.filter((c) => profileChanged(current[c], base[c]));
   if (
+    codes.some((c) => current[c].groupPrompt !== (base[c].groupPrompt ?? "")) ||
     current.qq.groupPermission !== base.qq.groupPermission ||
     current.qq.groupReplies !== base.qq.groupReplies ||
     JSON.stringify(current.qq.groups) !== JSON.stringify(base.qq.groups)
@@ -1117,6 +1158,15 @@ function paintSave(locked) {
   );
   for (const b of $$("[data-switch]"))
     b.classList.toggle("changed", state.changes.includes(b.dataset.switch));
+  for (const b of $$("[data-group-switch]")) {
+    const ch = b.dataset.groupSwitch;
+    b.classList.toggle(
+      "changed",
+      state.dirty &&
+        field(ch + "-groupPrompt").value.trim() !==
+          state.baseline[ch].groupPrompt,
+    );
+  }
   for (const b of $$("[data-view]"))
     b.classList.toggle(
       "changed",
@@ -1496,7 +1546,10 @@ function showCatalog(ch, open) {
 function clearCatalog() {
   catalog = [];
   modelError = false;
-  for (const c of codes) showCatalog(c, false);
+  for (const c of codes) {
+    showCatalog(c, false);
+    updateEfforts(c);
+  }
 }
 for (const ch of codes) {
   const root = profiles[ch],
@@ -1515,24 +1568,30 @@ for (const ch of codes) {
       updateControls();
       return;
     }
-    if (!catalog.length) {
-      loadingModels = true;
-      modelError = false;
-      updateControls();
-      const path = state.snap.config.codexPath;
-      try {
-        const r = await api("models", {}, 60000);
-        if (path !== state.snap?.config.codexPath) return;
-        if (!r.models?.length) throw Error();
-        catalog = r.models;
-        for (const c of codes) updateEfforts(c);
-      } catch {
-        clearCatalog();
-        modelError = true;
-      } finally {
-        loadingModels = false;
-        updateControls();
+    // An explicit reopen picks up provider or login changes without polling.
+    loadingModels = true;
+    modelError = false;
+    updateControls();
+    const { codexPath, workspace } = state.snap.config;
+    try {
+      const r = await api("models", {}, 60000);
+      if (
+        codexPath !== state.snap?.config.codexPath ||
+        workspace !== state.snap?.config.workspace
+      )
+        return;
+      if (!r.models?.length) throw Error();
+      catalog = r.models;
+      for (const c of codes) {
+        updateEfforts(c);
+        if (field(c + "-model").hidden) showCatalog(c, true);
       }
+    } catch {
+      clearCatalog();
+      modelError = true;
+    } finally {
+      loadingModels = false;
+      updateControls();
     }
     if (catalog.length && !state.ended && state.online) {
       showCatalog(ch, true);
@@ -1682,7 +1741,11 @@ async function refresh(force = false) {
       showProfile(
         s.channels.weixin?.bound && !s.channels.qq?.bound ? "weixin" : "qq",
       );
-    if (state.snap && state.snap.config.codexPath !== s.config.codexPath)
+    if (
+      state.snap &&
+      (state.snap.config.codexPath !== s.config.codexPath ||
+        state.snap.config.workspace !== s.config.workspace)
+    )
       clearCatalog();
     state.snap = s;
     setDot(s);
@@ -1905,7 +1968,8 @@ function diagnostic() {
           : !enabled
             ? tr("startupOff")
             : channelLabels.length
-              ? tr(follow ? "followOn" : "startupOn") + channelLabels.join(" / ")
+              ? tr(follow ? "followOn" : "startupOn") +
+                channelLabels.join(" / ")
               : tr(follow ? "followWaiting" : "startupWaiting"),
     );
     const select = $("#startupMode");
@@ -2295,6 +2359,8 @@ form.addEventListener("submit", (e) => {
   if (!state.dirty || $("#save").disabled) return;
   const invalid = $("input:invalid,textarea:invalid,select:invalid", form);
   if (invalid) {
+    const group = invalid.closest("[data-group-panel]");
+    if (group) showGroupProfile(group.dataset.groupPanel);
     const profile = invalid.closest("[data-chat]");
     if (profile) {
       showProfile(profile.dataset.chat);
@@ -2358,11 +2424,19 @@ form.addEventListener("submit", (e) => {
         profile.permission === "workspace-write"
       )
         summary.push(tr(ch) + " · " + tr("allowWrite"));
-      if (ch === "qq" && config.qq.groupPermission === "danger-full-access") {
+      if (
+        ch === "qq" &&
+        config.qq.groupPermission === "danger-full-access" &&
+        (old.qq.groupPermission !== config.qq.groupPermission ||
+          (config.qq.groupReplies && !old.qq.groupReplies))
+      ) {
         allowFull = true;
         summary.push(tr("groupFullRisk"));
       }
-      if (profile.permission === "danger-full-access") {
+      if (
+        profile.permission === "danger-full-access" &&
+        old[ch].permission !== profile.permission
+      ) {
         allowFull = true;
         summary.push(tr(ch) + " · " + tr("risk"));
       }
@@ -2435,14 +2509,19 @@ $("#quit").addEventListener("click", () =>
 $("#startupMode").addEventListener("change", (event) => {
   const mode = event.target.value;
   return run(async () => {
-    const k = { codex: "startupCodex", login: "startupLogin", manual: "startupManual" }[mode];
+    const k = {
+      codex: "startupCodex",
+      login: "startupLogin",
+      manual: "startupManual",
+    }[mode];
     const names = codes
       .filter((c) => state.snap.channels[c]?.state === "running")
       .map(tr);
-    const body = mode !== "manual"
-      ? tr(mode === "codex" ? "followBody" : "startupEnableBody") +
-        (names.length ? "\n\n" + names.join(" / ") : "")
-      : tr("startupDisableBody");
+    const body =
+      mode !== "manual"
+        ? tr(mode === "codex" ? "followBody" : "startupEnableBody") +
+          (names.length ? "\n\n" + names.join(" / ") : "")
+        : tr("startupDisableBody");
     if (await confirmLocal(k, body)) await api("startup", { mode });
   });
 });

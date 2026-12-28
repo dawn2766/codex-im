@@ -139,13 +139,22 @@ test("WeChat sends only the latest matching context when available and may omit 
     reply: "latest",
   });
   await notify("weixin", "result", options);
+  await save("weixin.state.json", {
+    identity: service.identity,
+    reply: "latest",
+    lastInboundAt: Date.now() - 25 * 3600000,
+  });
+  assert.match(
+    await notify("weixin", "requested", options),
+    /estimated WeChat 24-hour/,
+  );
   assert.deepEqual(
     sent.map((m) => m.context_token),
-    [undefined, undefined, undefined, "latest"],
+    [undefined, undefined, undefined, "latest", "latest"],
   );
   assert.deepEqual(
     sent.map((m) => m.item_list[0].type),
-    [1, 4, 1, 1],
+    [1, 4, 1, 1, 1],
   );
   assert.ok(sent.every((m) => m.to_user_id === "owner"));
 });

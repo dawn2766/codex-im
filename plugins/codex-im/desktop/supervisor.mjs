@@ -200,11 +200,13 @@ export function createSupervisor({
         } else if (external || !cleared) {
           r.wanted = false;
           mark(r, name, "external");
-        } else if (!readyAt || r.repair) {
+        } else if ((!readyAt && !r.attempts) || r.repair) {
           r.wanted = false;
           mark(r, name, "error");
         } else {
-          if (Date.now() - readyAt >= stableMs) r.attempts = 0;
+          // A gateway may still be offline when a replacement connects.
+          // Only a stable READY session earns a fresh retry budget.
+          if (readyAt && Date.now() - readyAt >= stableMs) r.attempts = 0;
           const wait = backoff[r.attempts++];
           if (wait === undefined) {
             r.wanted = false;

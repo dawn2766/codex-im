@@ -23,6 +23,8 @@ function indicator({ pulse, cancel, interval }) {
     const task = [...tasks].at(-1);
     if (!interval && task.pulsed) return;
     task.pulsed = true;
+    // A QQ pulse can consume sequence 4 even if its response is lost.
+    if (!interval) task.done.usedReply = true;
     request = new AbortController();
     try {
       await pulse(task, request.signal);

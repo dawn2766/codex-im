@@ -11,7 +11,9 @@ const env = { ...process.env, CODEX_IM_HOME: home };
 delete env.CODEX_IM_QQ_SECRET;
 await writeFile(
   path.join(home, "config.json"),
-  JSON.stringify({ qq: { prompt: "PRIVATE_FIXTURE" } }),
+  JSON.stringify({
+    qq: { prompt: "PRIVATE_FIXTURE", groupPrompt: "GROUP_FIXTURE" },
+  }),
 );
 const proc = spawn(process.execPath, [cli, "mcp"], {
   env,
@@ -58,9 +60,18 @@ try {
   assert.equal(group.inputSchema.properties.alias.type, "string");
   assert.ok(!data[2].result.isError);
   const status = JSON.parse(data[2].result.content[0].text);
-  assert.deepEqual(status.identityPromptConfigured, { qq: true, weixin: false });
-  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_FIXTURE/);
-  console.log("MCP initialized, five tools discovered, private status redacted.");
+  assert.deepEqual(status.identityPromptConfigured, {
+    qq: true,
+    weixin: false,
+  });
+  assert.deepEqual(status.groupIdentityPromptConfigured, {
+    qq: true,
+    weixin: false,
+  });
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_FIXTURE|GROUP_FIXTURE/);
+  console.log(
+    "MCP initialized, five tools discovered, private status redacted.",
+  );
 } finally {
   clearTimeout(timer);
   proc.kill();

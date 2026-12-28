@@ -2,10 +2,10 @@ import { version } from "./version.mjs";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
-import { realpath } from "node:fs/promises";
-import { imContext, imTools } from "./im-tools.mjs";
+import { realpath, stat } from "node:fs/promises";
+import { imContext, imTools, mentionsInterval } from "./im-tools.mjs";
 import { fileSpec } from "./group-files.mjs";
-import { threadId as isThreadId } from "./config.mjs";
+import { codexHome, threadId as isThreadId } from "./config.mjs";
 import {
   permissionName,
   modelName,
@@ -169,9 +169,57 @@ export function turnBudget(cfg) {
 const isFinal = (i) =>
   i?.type === "agentMessage" && (i.phase === "final_answer" || i.phase == null);
 
+// Provider messages can contain private URLs, credentials or request content.
+function turnError(turn) {
+  const error = Error("Codex turn " + (turn.status || "failed") + ".");
+  const info = turn.error?.codexErrorInfo;
+  const status =
+    info && typeof info === "object"
+      ? Object.values(info)[0]?.httpStatusCode
+      : null;
+  if (info === "unauthorized" || status === 401 || status === 403)
+    error.code = "EPROVIDERAUTH";
+  else if (info === "modelNotFound") error.code = "EPROVIDERMODEL";
+  else if (
+    ["rateLimitExceeded", "usageLimitExceeded"].includes(info) ||
+    status === 429
+  )
+    error.code = "EPROVIDERRATE";
+  return error;
+}
+
+// A live app-server keeps its startup credentials and loaded threads. Check
+// metadata only on demand, without reading auth contents or polling at idle.
+async function profileStamp(workspace) {
+  const home = codexHome();
+  const files = [path.join(home, "config.toml"), path.join(home, "auth.json")];
+  if (workspace) files.push(path.join(workspace, ".codex", "config.toml"));
+  const stamps = await Promise.all(
+    files.map((file) =>
+      stat(file, { bigint: true }).then(
+        (s) => [s.ino, s.mtimeNs, s.size].join(":"),
+        (e) => e.code,
+      ),
+    ),
+  );
+  return [home, ...stamps].join("|");
+}
+
+async function defaults(rpc, cwd) {
+  const { config } = await rpc.request("config/read", {
+    cwd,
+    excludeOrigins: true,
+  });
+  return {
+    provider: config.model_provider || "openai",
+    model: config.model || "",
+    effort: config.model_reasoning_effort,
+  };
+}
+
 // Only expose model picker fields to the browser and IM. Never pass through
 // provider metadata, account details, or error messages.
-async function catalog(rpc) {
+async function catalog(rpc, configured) {
   const result = new Map();
   const seen = new Set();
   let cursor;
@@ -208,11 +256,21 @@ async function catalog(rpc) {
         defaultEffort: efforts.includes(entry.defaultReasoningEffort)
           ? entry.defaultReasoningEffort
           : "",
-        isDefault: entry.isDefault === true,
+        isDefault: configured ? configured === id : entry.isDefault === true,
       });
     }
     cursor = page.nextCursor;
   } while (cursor);
+  // A custom gateway can use arbitrary model IDs while Codex still serves
+  // its built-in picker. Always include the configured default.
+  if (configured && !result.has(configured))
+    result.set(configured, {
+      id: configured,
+      displayName: configured,
+      efforts: [],
+      defaultEffort: "",
+      isDefault: true,
+    });
   return [...result.values()];
 }
 export async function listModels(cfg) {
@@ -244,13 +302,20 @@ function listenerRPC({ codexPath, workspace }) {
 // isolated turn for IM requests without changing the conversation binding.
 function needsTools(text, options) {
   if (options.fileRequest) return true;
+  // "Remind me to review code" is a reminder. "Implement a remind me
+  // feature" needs the existing project's tools and conversation history.
+  const request =
+    /提醒我|(?:设置?|添加|创建|取消|查看|修改).{0,8}(?:提醒|定时任务|闹钟)|\b(?:remind me|set (?:an? )?(?:reminder|timer))\b/iu.exec(
+      text,
+    );
   if (
     /代码|重构|调试|源码|实现|开发|写一个|原理|教程|如何|为什么|怎么做|\b(?:code|refactor|implement|explain)\b/iu.test(
-      text,
+      request ? text.slice(0, request.index) : text,
     )
   )
     return false;
-  return /提醒|闹钟|定时|倒计时|日程|计划任务|排程|每[日天周晚早]|每星期|(?:哪些|取消|修改|查看|删除|推迟|提前|调整).{0,24}任务|^(?:请|帮我|麻烦)?取消|(?:改到|改成|改为|延后|挪到).{0,12}(?:\d|点|时|分钟|明天|周)|(?:\d|[一二两三四五六七八九十])(?:分钟|秒|小时|天)后|(?:哪些|什么|可用)工具|当前权限|本机时间|当前配置|\b(?:remind\w*|schedul\w*|timers?|recurring|every day|every week|available tools|send me)\b/iu.test(
+  if (request || mentionsInterval(text)) return true;
+  return /提醒|闹钟|定时|倒计时|日程|计划任务|排程|每[日天周晚早]|每星期|(?:哪些|取消|修改|查看|删除|推迟|提前|调整).{0,24}任务|取消\s*\d{6}\b|(?:改到|改成|改为|延后|挪到).{0,12}(?:\d|点|时|分钟|明天|周)|(?:\d|[一二两三四五六七八九十])(?:分钟|秒|小时|天)后|(?:哪些|什么|可用)工具|当前权限|本机时间|当前配置|\b(?:remind\w*|schedul\w*|timers?|recurring|available tools)\b/iu.test(
     text,
   );
 }
@@ -294,10 +359,25 @@ export class Codex {
     this.factory = factory;
     this.turnMs = turnMs;
   }
-  async connect() {
+  async connect(forTurn = false) {
+    const stamp = await profileStamp(this.cfg.workspace);
+    // /tools may run concurrently with a long turn. Never interrupt that
+    // turn to pick up an account change.
+    if (this.rpc && stamp !== this.profile && (forTurn || !this.running))
+      this.close();
     if (!this.rpc || this.rpc.closed) {
       const rpc = this.factory();
       this.rpc = rpc;
+      this.profile = stamp;
+      this.cachedUntil = 0;
+      this.isolated?.clear();
+      rpc.on("event", ({ method }) => {
+        if (
+          method === "account/updated" ||
+          method === "account/gatewayOAuth/changed"
+        )
+          this.cachedUntil = 0;
+      });
       try {
         this.ready = rpc.init(this instanceof GroupCodex || !!this.cfg.imTools);
         await this.ready;
@@ -308,11 +388,12 @@ export class Codex {
     } else await this.ready;
     return this.rpc;
   }
-  async models() {
+  async models(rpc, config) {
+    rpc ??= await this.connect();
     if (this.cachedModels && Date.now() < this.cachedUntil)
       return this.cachedModels;
-    const rpc = await this.connect();
-    this.cachedModels = await catalog(rpc);
+    config ??= await defaults(rpc, this.cfg.workspace).catch(() => ({}));
+    this.cachedModels = await catalog(rpc, modelName(config.model));
     this.cachedUntil = Date.now() + 5 * 60_000;
     return this.cachedModels;
   }
@@ -340,9 +421,63 @@ export class Codex {
         .request("thread/unsubscribe", { threadId: id }, 3000)
         .catch(() => {});
   }
+  async #canResume(rpc, id, settings) {
+    // Helpers use no history, but a pin still binds the selected provider.
+    if (!id || (settings.helper && this.cfg.pinnedThread !== id)) return false;
+    if (!isThreadId(id)) throw Error("Invalid local thread binding.");
+    const { thread } = await rpc.request("thread/read", {
+      threadId: id,
+      includeTurns: false,
+    });
+    if (path.relative(settings.work, await realpath(thread.cwd)) !== "")
+      throw Error("The selected thread belongs to a different workspace.");
+    if (!["idle", "notLoaded"].includes(thread.status?.type))
+      throw Error("The selected thread is not idle.");
+    const restore =
+      (!settings.model && thread.model) ||
+      (!settings.effort && thread.reasoningEffort);
+    const config =
+      (thread.modelProvider || restore) && (await defaults(rpc, settings.work));
+    // Resuming a thread can silently keep its original provider even if
+    // thread/resume specifies a different one. Start clean on a switch.
+    if (thread.modelProvider && thread.modelProvider !== config.provider) {
+      if (this.cfg.pinnedThread === id)
+        throw Object.assign(Error("Pinned thread uses another provider."), {
+          code: "EPROVIDERPIN",
+        });
+      await this.forget(id);
+      return false;
+    }
+    if (settings.helper) return false;
+    // turn/start overrides stick to a loaded thread. Restore the configured
+    // defaults, even when a gateway has no usable model catalog.
+    if (restore) {
+      const models = await this.models(rpc, config).catch(() => []);
+      settings.model ||= modelName(
+        config.model || models.find((m) => m.isDefault)?.id,
+      );
+      const selected = models.find((m) => m.id === settings.model);
+      settings.effort ||= effortName(
+        EFFORTS.includes(config.effort) &&
+          (!selected?.efforts.length ||
+            selected.efforts.includes(config.effort))
+          ? config.effort
+          : selected?.defaultEffort,
+      );
+    }
+    return true;
+  }
   async openThread(rpc, id, onThread, settings) {
     const { work, mode, approvalPolicy } = settings;
     const per = { approvalPolicy, sandbox: mode };
+    if (await this.#canResume(rpc, id, settings)) {
+      await rpc.request("thread/resume", {
+        threadId: id,
+        excludeTurns: true,
+        ...per,
+      });
+      return id;
+    }
     if (settings.helper) {
       const { thread } = await isolatedStart(rpc, {
         cwd: work,
@@ -355,71 +490,39 @@ export class Codex {
       });
       return thread.id;
     }
-    if (id) {
-      if (!isThreadId(id)) throw Error("Invalid local thread binding.");
-      const { thread } = await rpc.request("thread/read", {
-        threadId: id,
-        includeTurns: false,
-      });
-      if (path.relative(work, await realpath(thread.cwd)) !== "")
-        throw Error("The selected thread belongs to a different workspace.");
-      if (!["idle", "notLoaded"].includes(thread.status?.type))
-        throw Error("The selected thread is not idle.");
-      // turn/start overrides are sticky on a loaded thread. Resolve "default"
-      // explicitly when restoring local settings after an IM selection.
-      if (
-        (!settings.model && thread.model) ||
-        (!settings.effort && thread.reasoningEffort)
-      ) {
-        const { config } = await rpc.request("config/read", {
-          cwd: work,
-          excludeOrigins: true,
-        });
-        const models = await this.models();
-        settings.model ||= modelName(
-          config.model || models.find((m) => m.isDefault)?.id,
-        );
-        const selected = models.find((m) => m.id === settings.model);
-        if (!settings.effort) {
-          const configured = config.model_reasoning_effort;
-          settings.effort = effortName(
-            EFFORTS.includes(configured) &&
-              (!selected || selected.efforts.includes(configured))
-              ? configured
-              : selected?.defaultEffort,
-          );
-        }
-      }
-      await rpc.request("thread/resume", {
-        threadId: id,
-        excludeTurns: true,
-        ...per,
-      });
-    } else {
-      const result = await rpc.request("thread/start", {
-        cwd: work,
-        ...(this.cfg.ephemeral ? { ephemeral: true } : {}),
-        ...(settings.specs.length ? { dynamicTools: settings.specs } : {}),
-        ...(settings.model ? { model: settings.model } : {}),
-        ...per,
-      });
-      id = result.thread.id;
-      if (!isThreadId(id)) throw Error("Invalid thread returned by Codex.");
-      if (settings.specs.length) this.toolThread = id;
-      await onThread(id, this.toolThread === id);
-    }
+    const result = await rpc.request("thread/start", {
+      cwd: work,
+      ...(this.cfg.ephemeral ? { ephemeral: true } : {}),
+      ...(settings.specs.length ? { dynamicTools: settings.specs } : {}),
+      ...(settings.model ? { model: settings.model } : {}),
+      ...per,
+    });
+    id = result.thread.id;
+    if (!isThreadId(id)) throw Error("Invalid thread returned by Codex.");
+    if (settings.specs.length) this.toolThread = id;
+    await onThread(id, this.toolThread === id);
     return id;
   }
-  async run(id, text, onThread, signal, options = {}, files = []) {
+  async run(...args) {
+    if (this.running) throw Error("Codex is already running a turn.");
+    this.running = true;
+    try {
+      return await this.#runTurn(...args);
+    } finally {
+      this.running = false;
+    }
+  }
+  async #runTurn(id, text, onThread, signal, options = {}, files = []) {
     const group = this instanceof GroupCodex;
     // Tool definitions persist for future turns. Restrict the current turn
     // at dispatch so starting with an attachment doesn't remove later tools.
     const interactive = !this.cfg.ephemeral;
     const tools = imTools(options, { group, files: this.files, interactive });
     const allowIM = !files.length && !options.referenceOnly;
-    const enabled = interactive && allowIM && !!options.schedule;
+    const enabled = interactive && !!options.schedule;
     const helper = !!(
       enabled &&
+      allowIM &&
       id &&
       !group &&
       this.toolThread !== id &&
@@ -440,8 +543,11 @@ export class Codex {
       model: modelName(options.model ?? this.cfg.model),
       effort: effortName(options.effort ?? this.cfg.effort),
     };
-    const identity =
-      group || helper ? "" : identityContext(options.prompt ?? this.cfg.prompt);
+    const identity = helper
+      ? ""
+      : identityContext(
+          group ? options.groupPrompt : (options.prompt ?? this.cfg.prompt),
+        );
     if (
       group &&
       !this.full &&
@@ -476,7 +582,7 @@ export class Codex {
     if (identity)
       input.unshift({ type: "text", text: identity, text_elements: [] });
     signal?.throwIfAborted();
-    const rpc = await this.connect();
+    const rpc = await this.connect(true);
     signal?.throwIfAborted();
     id = await this.openThread(rpc, id, onThread, settings);
     signal?.throwIfAborted();
@@ -509,8 +615,7 @@ export class Codex {
           answer = m.params.item.text || answer;
         if (m.method === "turn/completed" && m.params.turn?.id === turn) {
           const t = m.params.turn;
-          if (t.status !== "completed")
-            return reject(Error("Codex turn " + (t.status || "failed") + "."));
+          if (t.status !== "completed") return reject(turnError(t));
           const final = t.items?.filter(isFinal).at(-1)?.text || answer;
           resolve(final || "Codex 已完成任务，没有返回文本。");
         }
@@ -546,10 +651,12 @@ export class Codex {
             throw Error("Unexpected IM tool request.");
           if (
             !allowIM &&
-            !(group &&
+            !(
+              group &&
               this.files &&
               p.tool === "group_files" &&
-              ["list", "read"].includes(p.arguments?.action))
+              ["list", "read"].includes(p.arguments?.action)
+            )
           )
             throw Error("Only group file reads are allowed on this turn.");
           return tools.call(p);
@@ -559,8 +666,15 @@ export class Codex {
         threadId: id,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
+        // Omitting additionalContext retains the previous turn's context.
+        // Replace it only on threads that registered these IM tools.
         ...(enabled && (group || helper || this.toolThread === id)
-          ? { additionalContext: imContext() }
+          ? {
+              additionalContext: imContext({
+                allowIM,
+                groupFiles: !!this.files,
+              }),
+            }
           : {}),
         ...(helper || (this instanceof GroupCodex && !this.full)
           ? { environments: [] }
@@ -581,6 +695,7 @@ export class Codex {
       const final = await result;
       return tools.receipt ? await tools.receipt : final;
     } catch (e) {
+      if (e.code === "EPROVIDERAUTH") rpc.close();
       if (tools.receipt) return await tools.receipt;
       if (tools.lastList) return tools.lastList;
       throw e;

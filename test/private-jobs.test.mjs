@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
+import { qqTyping } from "../plugins/codex-im/src/typing.mjs";
 
-function setup(t, { channel = "qq", ...options } = {}) {
+function setup(t, { channel = "qq", allowsPush, ...options } = {}) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const tick = async (ms) => {
     t.mock.timers.tick(ms);
@@ -32,6 +33,7 @@ function setup(t, { channel = "qq", ...options } = {}) {
     service: {
       owner,
       identity,
+      allowsPush,
       async send(text, context, signal, { proactive: push }) {
         signal.throwIfAborted();
         if (push) proactive.push({ text, context });
@@ -146,6 +148,71 @@ test("a QQ private short timer uses reply two on the original question, never th
     ["喝水", "request", { sequence: 2 }],
   );
   assert.equal(proactive.length, 0);
+});
+
+test("private QQ model schedules reserve all four replies, including a delayed confirmation", async (t) => {
+  const { bridge, send, tick, proactive, tasks, store } = setup(t);
+  const sent = t.mock.method(bridge.service, "send");
+  const typing = t.mock.fn();
+  bridge.service.typing = qqTyping(typing, "/users/owner");
+  bridge.service.allowsPush = async () => false;
+  const ready = Promise.withResolvers();
+  bridge.codex.run = async (_id, _text, _save, _signal, opts) => {
+    await ready.promise;
+    return opts.schedule({
+      action: "create",
+      kind: "task",
+      when: "every 1m 3",
+      text: "Tell a joke",
+    });
+  };
+  await send("Tell a joke every minute three times", {
+    id: "question",
+    reply: "question",
+    replyUntil: Date.now() + 55 * 60000,
+  });
+  await tick(950);
+  ready.resolve();
+  await bridge.active;
+  for (const n of [1, 2, 3]) {
+    await tick(60000);
+    assert.ok(tasks[n - 1].job.text.includes("run " + n + " of 3"));
+  }
+  assert.equal(typing.mock.callCount(), 0);
+  assert.deepEqual(
+    sent.mock.calls.map(({ arguments: args }) => [args[1], args[3].sequence]),
+    [1, 2, 3, 4].map((n) => ["question", n]),
+  );
+  assert.equal(proactive.length, 0);
+  assert.deepEqual(store.data.privateJobs, []);
+});
+
+test("WeChat warns on the last occurrence beyond the estimate without blocking future reminders", async (t) => {
+  const { send, store } = setup(t, { channel: "weixin" });
+  assert.doesNotMatch(await send("/remind 23h today"), /回复窗口/);
+  assert.match(await send("/remind every 9h 3 report"), /24 小时回复窗口/);
+  assert.match(await send("/schedule daily 12:00 briefing"), /24 小时回复窗口/);
+  assert.equal(store.data.privateJobs.length, 3);
+});
+
+test("WeChat series follow the latest owner context without reusing an older poll", async (t) => {
+  const { send, store, tick, proactive, tasks } = setup(t, {
+    channel: "weixin",
+  });
+  const at = Date.now();
+  await send("每分钟提醒我喝水，共3次", { receivedAt: at });
+  await tick(60000);
+  await send("/status", { reply: "new", receivedAt: Date.now() });
+  await send("/help", { reply: "old", receivedAt: at - 1000 });
+  assert.equal(store.data.lastInboundAt, at + 60000);
+  await tick(60000);
+  await tick(60000);
+  assert.deepEqual(
+    proactive.map((x) => x.context),
+    ["r1", "new", "new"],
+  );
+  assert.ok(proactive.every((x) => x.text === "喝水"));
+  assert.equal(tasks.length, 0);
 });
 
 test("plain Codex requests get a turn-scoped tool, unlike reminders and attachments", async (t) => {
@@ -286,6 +353,33 @@ test("/stop during a tool authorization check blocks the pending mutation", asyn
   await tick(1000);
   assert.equal(store.data.privateJobs, undefined);
   assert.equal(proactive.length, 0);
+});
+
+test("/stop during a QQ push check prevents a late tool commit", async (t) => {
+  const checking = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const { send, bridge, store } = setup(t, {
+    allowsPush(_group, signal) {
+      checking.resolve(signal);
+      return resume.promise;
+    },
+  });
+  bridge.codex.run = (_id, _text, _save, _signal, options) =>
+    options.schedule({
+      action: "create",
+      kind: "remind",
+      when: "daily 09:00",
+      text: "cancelled",
+    });
+  await send("Please remind me every morning");
+  const active = bridge.active;
+  const signal = await checking.promise;
+  assert.match(await send("/stop"), /中断/);
+  resume.resolve(true);
+  await active;
+  assert.equal(signal.aborted, true);
+  assert.equal(store.data.privateJobs, undefined);
+  assert.match(await send("/jobs"), /没有待执行/);
 });
 
 test("a new account cannot receive the result of a previous owner's job", async (t) => {

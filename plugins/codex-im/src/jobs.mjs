@@ -1,20 +1,112 @@
 import { randomInt } from "node:crypto";
 import { validId } from "./config.mjs";
-import { deliveryHint } from "./net.mjs";
+import { deliveryHint, groupPushGuide } from "./net.mjs";
 import { PERMISSIONS } from "./permissions.mjs";
 
 const maxJobs = 32;
+const maxDate = 8640000000000000;
+const lateAllowance = 5 * 60_000;
+const durationMs = { s: 1000, m: 60_000, h: 3600_000, d: 86400_000 };
+const units = { 秒: "s", 分钟: "m", 小时: "h", 天: "d" };
 const clock = /^(?:[01]?\d|2[0-3]):[0-5]\d$/;
 const jobId = (value) => typeof value === "string" && /^\d{6}$/.test(value);
 export const openId = (value) =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
-const chineseReminder =
-  /^(\d+|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])\s*(秒|分钟|小时|天)\s*后提醒我[：:\s]*([\s\S]*)$/u;
+
+class ReplyExpired extends Error {}
+
+// Check again after generation. For legacy one-off reminders the due time
+// plus the five-minute lateness allowance is a conservative fallback.
+export function assertReplyWindow(job) {
+  if (!job?.replyId) return;
+  const until = job.replyUntil ?? job.at + lateAllowance;
+  if (!Number.isSafeInteger(until) || Date.now() >= until)
+    throw new ReplyExpired("The QQ reply window has expired.");
+}
+
+// Give fresh model turns an ordinal without feeding past outputs back as input.
+export function scheduledPrompt(job) {
+  if (!Number.isInteger(job?.runIndex) || !Number.isInteger(job?.total))
+    return job?.text;
+  const instruction = /[\u3400-\u9fff]/u.test(job.text)
+    ? `这是第 ${job.runIndex} 次，共 ${job.total} 次。只执行本次任务。若是创作，请根据本次序号变换角度，避免重复。`
+    : `This is run ${job.runIndex} of ${job.total}. Perform only this run. For creative work, vary the angle by run number to avoid repeating content.`;
+  return job.text + "\n\n" + instruction;
+}
+
+const chineseNumber =
+  "(\\d+|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
+const chineseReminder = new RegExp(
+  "^" +
+    chineseNumber +
+    "\\s*(秒|分钟|小时|天)\\s*后提醒我[：:\\s]*([\\s\\S]*)$",
+  "u",
+);
+const seriesStart = new RegExp(
+  "^(?:请)?每(?:过|隔)?\\s*(?:" + chineseNumber + "\\s*)?(秒|分钟|小时|天)",
+  "u",
+);
+const seriesEnd = new RegExp(
+  "[，,；;\\s]\\s*(?:连续|一共|总共|共|重复)\\s*(?:(?:讲|说|做|发|执行|提醒)\\s*)?" +
+    chineseNumber +
+    "\\s*(?:次|个|遍)" +
+    // Both native QQ face tags and ordinary emoji can precede a final @bot.
+    /(?:[。.!！\p{Extended_Pictographic}\uFE0F\u200D\s]|\[<face,id=\d+\/?>\]|<faceType=\d+,faceId="[\w-]+",ext="[\w+/=-]*">)*$/u
+      .source,
+  "u",
+);
+const every = /^every\s+(\d+)([smhd])\s+(\d+)$/;
+
+function smallNumber(value) {
+  if (/^\d+$/.test(value)) return Number(value);
+  const digit = (s) => "零一二三四五六七八九".indexOf(s.replace("两", "二"));
+  const [tens, units] = value.split("十");
+  return units === undefined
+    ? digit(tens)
+    : (tens ? digit(tens) : 1) * 10 + (units ? digit(units) : 0);
+}
+
+function intervalText(ms) {
+  for (const unit of ["天", "小时", "分钟", "秒"]) {
+    const scale = durationMs[units[unit]];
+    if (ms % scale === 0) return ms / scale + " " + unit;
+  }
+}
+
+function series(input) {
+  if (input.length > 1200) return;
+  const start = seriesStart.exec(input);
+  if (!start) return;
+  const end = seriesEnd.exec(input);
+  if (!end) return;
+  const raw = input
+    .slice(start[0].length, end.index)
+    .trim()
+    .replace(/^[，,]\s*/u, "")
+    .trim();
+  // Only recognize unambiguous requests here. Let the model clarify
+  // questions, reported speech and nonstandard recurrence expressions.
+  if (
+    !/^(?:提醒|通知我|(?:给我)?(?:讲|说|写|生成|整理|总结|检查|执行|汇报|发送))/u.test(
+      raw,
+    )
+  )
+    return;
+  const reminder = /^(?:提醒我?|通知我)[：:\s]*/u.exec(raw);
+  const delay = smallNumber(start[1] ?? "1") + units[start[2]];
+  return {
+    action: "create",
+    kind: reminder ? "remind" : "task",
+    when: "every " + delay + " " + smallNumber(end[1]),
+    text: reminder ? raw.slice(reminder[0].length) : raw,
+  };
+}
 export function isJobCommand(text) {
   return (
     typeof text === "string" &&
     (/^\/(?:schedule|remind|jobs|cancel|edit)(?:\s|$)/.test(text) ||
-      chineseReminder.test(text))
+      chineseReminder.test(text) ||
+      !!series(text))
   );
 }
 const validText = (text) =>
@@ -25,7 +117,7 @@ const validText = (text) =>
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(text) &&
   [...text].length <= 500;
 const usage =
-  "请用 /schedule 时间 任务 或 /remind 时间 提醒内容。时间示例有 10s、1m、18:00、tomorrow 09:00、YYYY-MM-DD HH:MM、daily 09:00、weekly 1 09:00（周一）。";
+  "请用 /schedule 时间 任务 或 /remind 时间 提醒内容。时间示例有 10s、1m、18:00、tomorrow 09:00、YYYY-MM-DD HH:MM、daily 09:00、weekly 1 09:00（周一）。限次请用 every 1m 3，间隔至少 10 秒，次数 1 至 32。";
 const idHint =
   "请用 /jobs 查看六位编号，再发送 /edit 编号 时间 [新正文] 或 /cancel 编号。";
 
@@ -44,16 +136,33 @@ function nextClock(value, now, weekday, tomorrow = false) {
 }
 
 function schedule(when, now) {
+  const repeated = every.exec(when.trim());
+  if (repeated) {
+    const [, amount, unit, rawCount] = repeated;
+    const intervalMs = Number(amount) * durationMs[unit];
+    const total = Number(rawCount);
+    if (
+      intervalMs < 10000 ||
+      total < 1 ||
+      total > 32 ||
+      now + intervalMs * total > maxDate
+    )
+      return;
+    return {
+      at: now + intervalMs,
+      daily: "",
+      intervalMs,
+      remaining: total,
+      total,
+    };
+  }
   const parts = when.trim().split(/\s+/);
   const value = parts.pop();
   if (!parts.length && !clock.test(value)) {
     const delay = /^(\d+)([smhd])$/.exec(value);
     if (!delay) return;
-    const seconds =
-      Number(delay[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[delay[2]];
-    const at = now + seconds * 1000;
-    if (seconds > 0 && Number.isFinite(new Date(at).getTime()))
-      return { at, daily: "" };
+    const at = now + Number(delay[1]) * durationMs[delay[2]];
+    if (at > now && at <= maxDate) return { at, daily: "" };
     return;
   }
   if (!clock.test(value)) return;
@@ -84,25 +193,17 @@ function schedule(when, now) {
     };
 }
 
-function reminderCount(value) {
-  if (/^\d+$/.test(value)) return value;
-  const digit = (s) => "零一二三四五六七八九".indexOf(s.replace("两", "二"));
-  const [tens, units] = value.split("十");
-  return units === undefined
-    ? digit(tens)
-    : (digit(tens) || 1) * 10 + digit(units);
-}
-
 // Only explicit commands and a small set of unambiguous reminders bypass
 // the model. All mutations use the same validated tool implementation.
 function parse(input) {
+  const repeated = series(input);
+  if (repeated) return repeated;
   const chinese = chineseReminder.exec(input);
   if (chinese) {
-    const unit = { 秒: "s", 分钟: "m", 小时: "h", 天: "d" }[chinese[2]];
     return {
       action: "create",
       kind: "remind",
-      when: reminderCount(chinese[1]) + unit,
+      when: smallNumber(chinese[1]) + units[chinese[2]],
       text: chinese[3],
     };
   }
@@ -110,7 +211,7 @@ function parse(input) {
   const cancel = /^\/cancel\s+(\d{6})$/.exec(input);
   if (cancel) return { action: "cancel", id: cancel[1] };
   const match =
-    /^\/(?:(schedule|remind)|edit\s+(\d{6}))\s+((?:weekly\s+\S+\s+|(?:daily|tomorrow|\d{4}-\d\d-\d\d)\s+)?\S+)(?:\s+([\s\S]+))?$/.exec(
+    /^\/(?:(schedule|remind)|edit\s+(\d{6}))\s+((?:(?:weekly|every)\s+\S+\s+|(?:daily|tomorrow|\d{4}-\d\d-\d\d)\s+)?\S+)(?:\s+([\s\S]+))?$/.exec(
       input,
     );
   if (!match) return /^\/(?:edit|cancel)/.test(input) ? idHint : usage;
@@ -135,7 +236,7 @@ function repeat(job) {
   return job.weekday ? "每周" + "日一二三四五六"[job.weekday % 7] : "每天";
 }
 
-function describe(job, limit = 500) {
+function describe(job) {
   const date = new Date(job.at);
   const pad = (n) => String(n).padStart(2, "0");
   const when =
@@ -146,13 +247,19 @@ function describe(job, limit = 500) {
     pad(date.getDate()) +
     " " +
     [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(":");
+  let cadence = "";
+  if (job.daily) cadence = repeat(job) + " " + job.daily;
+  if (job.total)
+    cadence =
+      "每隔 " +
+      intervalText(job.intervalMs) +
+      " · 剩余 " +
+      job.remaining +
+      "/" +
+      job.total;
+  const kind = job.kind === "remind" ? "提醒 " : "任务 ";
   return (
-    (job.kind === "remind" ? "提醒 " : "任务 ") +
-    job.id +
-    " · " +
-    (job.daily ? repeat(job) + " " + job.daily + " · 下次 " + when : when) +
-    " · " +
-    preview(job.text, limit)
+    kind + job.id + " · " + (cadence ? cadence + " · 下次 " : "") + when + " · "
   );
 }
 
@@ -160,6 +267,7 @@ function describe(job, limit = 500) {
 // acknowledgement still comes from the committed job, never a model guess.
 function friendlyTime(job, when) {
   if (job.daily) return repeat(job) + " " + job.daily;
+  if (job.total === 1 && when) return intervalText(job.intervalMs) + "后";
   const delay = /^(\d+)([smhd])$/.exec(when?.trim() ?? "");
   if (delay) {
     const unit = { s: "秒", m: "分钟", h: "小时", d: "天" }[delay[2]];
@@ -186,20 +294,38 @@ function friendlyTime(job, when) {
 
 function confirmation(job, action, when, command) {
   const body = preview(job.text, 64);
+  const intro = action === "create" ? "好，" : "改好了，";
+  const id = command ? "\n编号 " + job.id : "";
+  if (job.total > 1) {
+    const request =
+      job.kind === "remind"
+        ? "提醒你" + body
+        : /^(?:给我)?(?:讲|说|写|生成|整理|总结|汇报)/u.test(body)
+          ? "给你" + body.replace(/^给我/u, "")
+          : "执行一次「" + body + "」";
+    const count = job.remaining === job.total ? "，共 " : "，还剩 ";
+    return (
+      intro +
+      "每隔 " +
+      intervalText(job.intervalMs) +
+      request.replace(/[。.!！]$/u, "") +
+      count +
+      job.remaining +
+      " 次。" +
+      id
+    );
+  }
   const verb = job.kind === "remind" ? "提醒你" : "执行任务「";
   const end =
     job.kind === "task" ? "」。" : /[。！？!?…]$/u.test(body) ? "" : "。";
-  return (
-    (action === "create" ? "好，" : "改好了，") +
-    friendlyTime(job, when) +
-    verb +
-    body +
-    end +
-    (command ? "\n编号 " + job.id : "")
-  );
+  return intro + friendlyTime(job, when) + verb + body + end + id;
 }
 
-function validate(args) {
+// The tool can validate before reserving a mutation. Carry the resolved
+// clock across async checks so HH:MM cannot roll over to the next day.
+const resolvedTimes = new WeakMap();
+export function prepareJob(args) {
+  if (resolvedTimes.has(args)) return args;
   if (
     !args ||
     typeof args !== "object" ||
@@ -223,15 +349,72 @@ function validate(args) {
   const needs = (key) => action === "create" || Object.hasOwn(args, key);
   if (needs("kind") && !["task", "remind"].includes(args.kind))
     return "请指定任务类型 task 或提醒类型 remind。";
-  if (
-    needs("when") &&
-    (typeof args.when !== "string" ||
-      args.when.length > 64 ||
-      !schedule(args.when, Date.now()))
-  )
-    return "时间无效或已过期。" + usage;
+  let time;
+  if (needs("when")) {
+    if (typeof args.when === "string" && args.when.length <= 64)
+      time = schedule(args.when, Date.now());
+    if (!time) return "时间无效或已过期。" + usage;
+  }
   if (needs("text") && !validText(args.text))
     return "请输入 1 至 500 字的任务或提醒内容。";
+  const request = Object.freeze({ ...args });
+  resolvedTimes.set(request, time);
+  return request;
+}
+
+function lastDue(job) {
+  return job.total ? job.at + job.intervalMs * (job.remaining - 1) : job.at;
+}
+
+function advance(job, count) {
+  return {
+    ...job,
+    at: job.at + job.intervalMs * count,
+    remaining: job.remaining - count,
+    ...(job.replyId && { replySeq: job.replySeq + count }),
+  };
+}
+
+function validReply(job) {
+  if (job.replyId === undefined)
+    return job.replyUntil === undefined && job.replySeq === undefined;
+  if (
+    job.daily ||
+    typeof job.replyId !== "string" ||
+    !job.replyId ||
+    job.replyId.length > 1024
+  )
+    return false;
+  // A one-time reminder persisted by an earlier listener.
+  if (job.replyUntil === undefined && job.replySeq === undefined)
+    return !job.total && job.kind === "remind";
+  return (
+    Number.isSafeInteger(job.replyUntil) &&
+    job.replyUntil >= lastDue(job) + lateAllowance &&
+    job.replyUntil <= job.at + 60 * 60_000 &&
+    Number.isInteger(job.replySeq) &&
+    job.replySeq >= 2 &&
+    job.replySeq + (job.remaining ?? 1) <= 5 &&
+    (job.total ?? 1) <= 3
+  );
+}
+
+function validSeries(job) {
+  const fields = [job.intervalMs, job.remaining, job.total];
+  if (fields.every((value) => value === undefined)) return true;
+  return (
+    Number.isSafeInteger(job.intervalMs) &&
+    job.intervalMs >= 10000 &&
+    job.intervalMs % 1000 === 0 &&
+    Number.isInteger(job.total) &&
+    job.total >= 1 &&
+    job.total <= 32 &&
+    Number.isInteger(job.remaining) &&
+    job.remaining >= 1 &&
+    job.remaining <= job.total &&
+    !job.daily &&
+    lastDue(job) <= maxDate
+  );
 }
 
 export function createJobs({
@@ -246,6 +429,7 @@ export function createJobs({
 }) {
   const key = privateChat ? "privateJobs" : "groupJobs";
   const identity = store.data.identity ?? store.identity;
+  const supportsQQReplies = !privateChat || identity?.startsWith("qq:");
   const sameAccount = () =>
     identity === (store.data.identity ?? store.identity);
   const access = () =>
@@ -285,15 +469,12 @@ export function createJobs({
           j.workspace !== workspace ||
           !["task", "remind"].includes(j.kind) ||
           !validText(j.text) ||
-          (j.replyId !== undefined &&
-            (j.daily ||
-              j.kind !== "remind" ||
-              typeof j.replyId !== "string" ||
-              !j.replyId ||
-              j.replyId.length > 1024)) ||
           !Number.isSafeInteger(j.at) ||
           j.at < 0 ||
-          j.at > 8640000000000000 ||
+          j.at > maxDate ||
+          !validSeries(j) ||
+          !validReply(j) ||
+          (j.replyId && !supportsQQReplies) ||
           typeof j.daily !== "string" ||
           (j.daily && !clock.test(j.daily)) ||
           (j.weekday !== undefined &&
@@ -326,15 +507,16 @@ export function createJobs({
     const args = parse(input);
     return typeof args === "string"
       ? args
-      : tool(m, args, input.startsWith("/"));
+      : tool(m, args, signal, input.startsWith("/"));
   }
 
-  async function tool(m, args, explicit = false) {
-    if (stopped() || !inScope(m))
+  async function tool(m, args, turnSignal = signal, explicit = false) {
+    const cancelled = () => stopped() || turnSignal?.aborted;
+    if (cancelled() || !inScope(m))
       return "接收已停止或会话不匹配，无法管理任务。";
-    const problem = validate(args);
-    if (problem) return problem;
-    const { action, id, kind, text, when } = args;
+    const request = prepareJob(args);
+    if (typeof request === "string") return request;
+    const { action, id, kind, text, when } = request;
     const { group, sender } = m;
     const mine = (j) => j.group === group && j.sender === sender;
     const scope = privateChat ? "当前私聊" : "本群";
@@ -343,7 +525,7 @@ export function createJobs({
     try {
       if (action === "list") {
         await prune();
-        if (stopped()) return "接收已停止，无法查看任务。";
+        if (cancelled()) return "接收已停止，无法查看任务。";
         const own = jobs(store.data).filter(mine);
         const last = failures.get(scopeKey(m));
         const issue =
@@ -353,44 +535,53 @@ export function createJobs({
         if (!own.length)
           return "你在" + scope + "没有待执行的任务或提醒。" + issue;
         // Keep all IDs visible in a single message, even for emoji-heavy text.
-        const limit = Math.max(
-          1,
-          Math.min(500, Math.floor((850 - issue.length) / own.length) - 30),
-        );
-        return (
-          own.map((j) => describe(j, limit)).join("\n") +
+        const labels = own.map(describe);
+        const suffix =
           "\n按本机时间执行，可用 /edit 编号 时间 [新正文] 或 /cancel 编号。" +
-          issue
+          issue;
+        const budget = 1800 - labels.join("\n").length - suffix.length;
+        const limit = Math.max(1, Math.floor(budget / own.length / 2) - 1);
+        return (
+          own.map((j, i) => labels[i] + preview(j.text, limit)).join("\n") +
+          suffix
         );
       }
       const missing = "未找到你在" + scope + "的该任务，请用 /jobs 核对编号。";
       const before = id && jobs(store.data).find((j) => mine(j) && j.id === id);
       if (id && !before) return missing;
-      let time = when === undefined ? before : schedule(when, Date.now());
+      let time = resolvedTimes.get(request) ?? before;
       const shortReply =
-        (kind ?? before?.kind) === "remind" &&
-        !time?.daily &&
-        time?.at <= m.replyUntil &&
-        m.id &&
+        supportsQQReplies &&
+        time &&
+        !time.daily &&
+        Number.isSafeInteger(m.replyUntil) &&
+        m.replyUntil <= Date.now() + 55 * 60_000 &&
+        lastDue(time) <= m.replyUntil &&
+        (time.total ?? 1) <= Math.min(3, m.replyBudget ?? 3) &&
+        typeof m.id === "string" &&
+        m.id.length > 0 &&
+        m.id.length <= 1024 &&
         m.reply === m.id;
       // Network I/O must not hold the shared state writer. Refuse only a
       // known denial and re-check the job after the asynchronous lookup.
       if (action !== "cancel" && !shortReply && allowsPush) {
-        if ((await allowsPush(group, signal)) === false)
+        const allowed = await allowsPush(group, turnSignal);
+        if (cancelled()) return "操作已中断，未修改任务。";
+        if (allowed === false)
           return (
             (action === "create" ? "这次没设上。" : "这次没改成。") +
             (group
-              ? "请群主在手机 QQ 的机器人设置里开启「机器人主动在群聊内发言」。"
+              ? "QQ 返回本群主动通知已关闭。" + groupPushGuide
               : "请在 QQ 机器人资料卡开启「允许主动发消息」。")
           );
         // Do not consume a short countdown waiting for the platform. Absolute
         // times must stay pinned, even if a clock boundary passed meanwhile.
-        if (when && /^\d+[smhd]$/.test(when.trim()))
+        if (when && (time?.intervalMs || /^\d+[smhd]$/.test(when.trim())))
           time = schedule(when, Date.now());
       }
       let reply = "接收已停止或权限已变更，请重新操作。";
       await store.update((data) => {
-        if (stopped() || access() !== current) return {};
+        if (cancelled() || access() !== current) return {};
         const rows = jobs(data);
         const index = rows.findIndex((j) => mine(j) && j.id === id);
         if (action !== "create" && index < 0) {
@@ -441,13 +632,30 @@ export function createJobs({
               return {};
             }
             delete job.weekday;
+            delete job.intervalMs;
+            delete job.remaining;
+            delete job.total;
             Object.assign(job, time);
           }
           if (kind !== undefined) job.kind = kind;
           if (text !== undefined) job.text = text.trim();
           delete job.replyId;
-          if (shortReply) job.replyId = m.reply;
+          delete job.replyUntil;
+          delete job.replySeq;
+          if (shortReply) {
+            job.replyId = m.reply;
+            job.replyUntil = m.replyUntil + lateAllowance;
+            job.replySeq = 2;
+          }
           reply = confirmation(job, action, when, explicit);
+          if (
+            privateChat &&
+            identity?.startsWith("weixin:") &&
+            (job.daily ||
+              lastDue(job) >= (data.lastInboundAt ?? Date.now()) + 86400000)
+          )
+            reply +=
+              "\n部分安排可能超出微信 24 小时回复窗口。请在执行前一天内私聊我，例如发 /status。";
         }
         return { [key]: rows };
       });
@@ -466,8 +674,20 @@ export function createJobs({
       if (stopped()) return {};
       const now = Date.now();
       const keep = [];
-      for (const job of jobs(data)) {
-        const missed = job.at < Math.max(since, now - 5 * 60_000);
+      const cutoff = Math.max(since, now - lateAllowance);
+      for (let job of jobs(data)) {
+        // After sleep or a slow turn, keep at most the most recent due run.
+        // Never replay offline or stale occurrences. Keep the initial cadence.
+        if (job.total && job.at <= now) {
+          const latest = Math.floor((now - job.at) / job.intervalMs);
+          const skip = Math.max(
+            Math.ceil((cutoff - job.at) / job.intervalMs),
+            Math.min(job.remaining - 1, latest),
+          );
+          if (skip >= job.remaining) continue;
+          if (skip) job = advance(job, skip);
+        }
+        const missed = job.at < cutoff;
         if (
           job.at > now ||
           (!missed && (selected || (modelTask && job.kind === "task")))
@@ -475,9 +695,13 @@ export function createJobs({
           keep.push(job);
           continue;
         }
-        if (!missed) selected = job;
+        if (!missed)
+          selected = job.total
+            ? { ...job, runIndex: job.total - job.remaining + 1 }
+            : job;
         if (job.daily)
           keep.push({ ...job, at: nextClock(job.daily, now, job.weekday) });
+        else if (job.remaining > 1) keep.push(advance(job, 1));
       }
       return { [key]: keep };
     });
@@ -498,6 +722,7 @@ export function createJobs({
         !stopped() &&
         selected.permission === access()
       ) {
+        assertReplyWindow(selected);
         await execute(selected);
         const key = scopeKey(selected);
         if (failures.get(key)?.id === selected.id) failures.delete(key);
@@ -511,7 +736,10 @@ export function createJobs({
         failures.set(key, {
           id: selected.id,
           at: Date.now(),
-          hint: deliveryHint(error) || "未确认送达，请先核对聊天记录。",
+          hint:
+            error instanceof ReplyExpired
+              ? "QQ 原消息已超过 60 分钟回复时限，本次结果未发送。"
+              : deliveryHint(error) || "未确认送达，请先核对聊天记录。",
         });
       }
       console.error(

@@ -3,7 +3,7 @@ import { messageText } from "./message-text.mjs";
 import { qqTyping } from "./typing.mjs";
 import { uploadQQFile } from "./qq-files.mjs";
 import { randomBytes, randomInt } from "node:crypto";
-import { jsonRequest } from "./net.mjs";
+import { ApiError, groupPushGuide, jsonRequest } from "./net.mjs";
 import { boundedText, validId } from "./config.mjs";
 import { loadBot } from "./runtime.mjs";
 import { groupList, openId, groupContent, groupAddress } from "./qq-groups.mjs";
@@ -62,10 +62,20 @@ export function qqChannel(
       },
       fetcher,
       timeoutMs,
-    );
+    ).catch((error) => {
+      // Force a refresh on the next request without replaying a message
+      // or invalidating a newer token acquired by a concurrent request.
+      if (
+        error instanceof ApiError &&
+        error.status === 401 &&
+        token === currentToken
+      )
+        expires = 0;
+      throw error;
+    });
   }
-  // Unknown is distinct from an explicit denial. Never copy profile fields
-  // or raw API errors to a public chat.
+  // Read the current chat's outbound switch on every check. Neither the
+  // group's inbound message scope nor a bot's admin role grants push access.
   async function allowsPush(group, signal) {
     if (group !== undefined && (!openId(group) || cfg.groupReplies === false))
       return;
@@ -74,15 +84,36 @@ export function qqChannel(
       const result = await request(endpoint, undefined, 2200, signal);
       if (typeof result.allow_proactive_msg === "boolean")
         return result.allow_proactive_msg;
-    } catch {}
+    } catch (error) {
+      // Only a denial specific to this destination is authoritative. Generic
+      // access errors, throttling and failed lookups leave the switch unknown.
+      if (!(error instanceof ApiError) || error.service !== "QQ") return;
+      const code = Number(error.code);
+      if (
+        group
+          ? code === 40034105
+          : [40034035, 40034102, 40054013].includes(code)
+      )
+        return false;
+    }
   }
   async function pushStatus(group, signal) {
     const enabled = await allowsPush(group, signal);
-    if (enabled === undefined) return "暂时无法查询 QQ 主动通知权限。";
-    if (enabled) return "QQ 主动通知已开启。";
-    return group
-      ? "群主动通知已关闭。短提醒可回复原消息，长期提醒需群主在手机 QQ 开启「机器人主动在群聊内发言」。"
-      : "QQ 主动通知已关闭。短提醒可回复原消息，长期提醒需在机器人资料卡开启「允许主动发消息」。";
+    if (enabled === undefined)
+      return "暂时无法查询 QQ 主动通知权限。请稍后再用 /status 核对。";
+    const scope = group ? "本群" : "私聊";
+    if (enabled)
+      return (
+        "QQ 显示" + scope + "主动通知已开启。发送仍受频率、配额和时段限制。"
+      );
+    return (
+      "QQ 显示" +
+      scope +
+      "主动通知已关闭。任务或提醒共 1–3 次，且最后一次在 55 分钟内到期时，仍可回复原消息。\n" +
+      (group
+        ? "若「接收机器人推送」已打开，请再核对本群设置。" + groupPushGuide
+        : "请在机器人资料卡开启「允许主动发消息」，再发 /status 核对。")
+    );
   }
   async function deliver(body, signal, destination = dm) {
     const j = await request(destination + "/messages", body, undefined, signal);
@@ -124,7 +155,12 @@ export function qqChannel(
   }
   // Receives only a pre-authorized file snapshot; never resolves paths or reuses
   // someone else's file_info. A completed upload alone is NOT a sent message.
-  async function sendFile(file, replyId, signal, { image = false } = {}) {
+  async function sendFile(
+    file,
+    replyId,
+    signal,
+    { image = false, video = false } = {},
+  ) {
     const file_info = await uploadQQFile(
       file,
       dm,
@@ -132,6 +168,7 @@ export function qqChannel(
       fetcher,
       signal,
       image,
+      video,
     );
     await deliver(
       {
@@ -198,15 +235,17 @@ function groupMentionText(m, appId) {
     !(m.rawEventType === "GROUP_MESSAGE_CREATE" && self)
   )
     return;
-  // Group markers use the bot's member_openid, which may differ from appId.
-  // Leave any other member's tag and the user's message body intact.
-  return (m.content ?? "").replace(
+  // The SDK forwards content verbatim. QQ may leave our tag on either end.
+  // Keep tags in the user's prose and those belonging to other members.
+  const ids = [appId, self?.member_openid, self?.id, self?.user_openid];
+  const body = (m.content ?? "").replace(
     /^\s*<@!?([a-zA-Z0-9_-]{1,128})>\s*/u,
-    (prefix, id) =>
-      [appId, self?.member_openid, self?.id, self?.user_openid].includes(id)
-        ? ""
-        : prefix,
+    (tag, id) => (ids.includes(id) ? "" : tag),
   );
+  const tail = /<@!?([a-zA-Z0-9_-]{1,128})>\s*$/u.exec(body);
+  return tail && ids.includes(tail[1])
+    ? body.slice(0, tail.index).trimEnd()
+    : body;
 }
 
 export async function gateway(

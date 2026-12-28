@@ -249,7 +249,7 @@ test("QQ requests a native preview explicitly and rejects mismatches before uplo
 const partUrl = (i) =>
   "https://fixture-123.cos.accelerate.myqcloud.com/dm?ticket=private&part=" + i;
 const part = (index) => ({ index, presigned_url: partUrl(index) });
-function multipart(prepare, upload) {
+function multipart(prepare, upload, finish = () => ({ code: 0 })) {
   const posted = [];
   const service = qqChannel(
     { owner: "owner", appId: "app" },
@@ -262,9 +262,9 @@ function multipart(prepare, upload) {
         assert.ok(url.startsWith("https://api.bot.qq.com/v2/users/owner/"));
         const endpoint = url.split("/").at(-1);
         posted.push({ endpoint, body: JSON.parse(init.body) });
+        if (endpoint === "upload_part_finish") return Response.json(finish());
         return Response.json({
           upload_prepare: prepare,
-          upload_part_finish: { code: 0 },
           files: { file_info: "media" },
           messages: { id: "msg" },
         }[endpoint]);
@@ -273,6 +273,37 @@ function multipart(prepare, upload) {
   );
   return { service, posted };
 }
+
+test("QQ polls an explicitly pending part receipt without uploading twice", async () => {
+  const bytes = Buffer.alloc(5 * MiB + 1);
+  const ticket = {
+    upload_id: "session",
+    block_size: bytes.length,
+    parts: [part(1)],
+    retry_timeout: 5,
+  };
+  let puts = 0,
+    receipts = 0;
+  const { service, posted } = multipart(
+    ticket,
+    async () => {
+      puts++;
+      return new Response(null);
+    },
+    () => (++receipts === 1 ? { code: "40093001" } : { code: 0 }),
+  );
+  await service.sendFile({ name: "archive.zip", bytes });
+  assert.equal(puts, 1);
+  assert.equal(receipts, 2);
+  assert.deepEqual(posted[1], posted[2]);
+  assert.deepEqual(posted.map((p) => p.endpoint), [
+    "upload_prepare",
+    "upload_part_finish",
+    "upload_part_finish",
+    "files",
+    "messages",
+  ]);
+});
 
 test("QQ uploads 200 MiB in bounded COS parts, verifies hashes and sends exactly one owner DM", async () => {
   const bytes = Buffer.alloc(200 * MiB);
