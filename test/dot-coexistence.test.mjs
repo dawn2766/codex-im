@@ -168,7 +168,7 @@ test("engine overrides stay channel-local and expire with the local routing revi
   ]);
 });
 
-test("QQ treats attachments as text-only input and keeps group mentions out of the owner's Dot route", async (t) => {
+test("Dot refuses QQ attachments including captions and groups never download them", async (t) => {
   const workspace = await isolate(t);
   const qq = {
     appId: "app",
@@ -252,7 +252,7 @@ test("QQ treats attachments as text-only input and keeps group mentions out of t
   );
   await Promise.all([groups.pending, bridge.active]);
   assert.deepEqual(requests, []);
-  assert.deepEqual(events, [["DM", "same"]]);
+  assert.deepEqual(events, []);
   assert.deepEqual(turns, [{ id: undefined, text: "group" }]);
   assert.deepEqual(replies, [
     "same",
@@ -260,12 +260,12 @@ test("QQ treats attachments as text-only input and keeps group mentions out of t
     "/file private.pdf",
     "/dot private",
   ]);
-  assert.deepEqual(store.data.seen, ["same"]);
+  assert.deepEqual(store.data.seen, ["file", "same"]);
   assert.equal(store.data.groupSeen.length, 4);
   assert.equal(bridge.engine, "dot");
 });
 
-test("iLink accepts private text alongside a file, ignores file-only input and skips rooms", async () => {
+test("iLink preserves private attachments with or without captions and skips rooms", async () => {
   const stop = new AbortController();
   const file = { type: 4, file_item: { file_name: "private.pdf" } };
   const text = { type: 1, text_item: { text: "caption" } };
@@ -298,7 +298,17 @@ test("iLink accepts private text alongside a file, ignores file-only input and s
     update: async () => stop.abort(),
   });
   assert.deepEqual(calls, ["/ilink/bot/getupdates"]);
-  assert.deepEqual(received, [
-    { id: "3", sender: "owner", text: "caption", reply: "ctx" },
-  ]);
+  assert.ok(received.every((m) => typeof m.loadAttachments === "function"));
+  assert.deepEqual(
+    received.map(({ id, sender, text, reply }) => ({
+      id,
+      sender,
+      text,
+      reply,
+    })),
+    [
+      { id: "2", sender: "owner", text: "", reply: "ctx" },
+      { id: "3", sender: "owner", text: "caption", reply: "ctx" },
+    ],
+  );
 });

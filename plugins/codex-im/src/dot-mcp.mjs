@@ -78,8 +78,8 @@ const commonTools = [
   ),
   tool(
     "reply",
-    "Answer one message.created event in its original DM using the exact message_id. Reply once. Never retry an uncertain send or fall back to notify.",
-    { message_id, text },
+    "Reply directly to this event using its exact message_id. For simple chat, call this first without a status check. Use concise text without a sender prefix. Call once, never retry or fall back to notify.",
+    { message_id, text: { ...text, maxLength: 4800 } },
   ),
 ];
 function notificationTool(routed) {
@@ -161,7 +161,8 @@ export function mcpTransport({
         !(name === "notify"
           ? validNotification(args, routed)
           : exact(args, spec.inputSchema.required)) ||
-        (name !== "status" && !textOK(args.text, 1800)) ||
+        (name !== "status" &&
+          !textOK(args.text, spec.inputSchema.properties.text.maxLength)) ||
         (name === "reply" && !idOK(args.message_id))
       )
         throw new RpcError();

@@ -4,6 +4,7 @@ import {
   signingKey,
   verifyCallback,
   postEvent,
+  resolveCallback,
 } from "./dot-callback.mjs";
 import {
   channelOK,
@@ -182,6 +183,8 @@ export async function createDotEvents(
     blocked = false;
   let session = new AbortController();
   let checking;
+  const timings = new Map();
+  let lastReply;
   let tail = Promise.resolve();
   // Serialize state changes only. Neither provider writes nor callback HTTP
   // requests should block another listener from recording a message.
@@ -200,7 +203,36 @@ export async function createDotEvents(
       ...(state.sub.channel ? { channel: state.sub.channel } : {}),
       expires: new Date(state.sub.until).toISOString(),
       pending: state.queue.length,
+      ...(lastReply ? { lastReply } : {}),
     };
+  }
+  // The local /status command reports only the latest turn in this DM.
+  // An accepted webhook says nothing about when Dot will call reply.
+  function activity(channel) {
+    if (!active() || !channelOK(channel)) return;
+    const queued = state.queue.findLast(
+      (q) => q.event.data.channel === channel,
+    );
+    if (queued && !queued.write) return "sending";
+    const row = queued ?? state.history.findLast((h) => h.channel === channel);
+    if (!row || row.write === "sent") return;
+    const elapsed = Date.now() - (row.time ?? Date.parse(row.event.timestamp));
+    if (elapsed > 15 * 60_000) return;
+    if (row.failed) return "failed";
+    if (row.write) return "unconfirmed";
+    return elapsed > 120_000 ? "slow" : "waiting";
+  }
+  // On an explicit switch, resolve the already verified host while the user
+  // composes a message. Only the opt-in fallback has a cache. No idle polling.
+  let warming;
+  function warm() {
+    if (transport || !allowCloudflareDns || !active() || warming) return;
+    const signal = AbortSignal.any([session.signal, AbortSignal.timeout(5000)]);
+    warming = resolveCallback(state.sub.url, signal, true)
+      .catch(() => {})
+      .finally(() => {
+        warming = undefined;
+      });
   }
   async function authorized(
     action,
@@ -234,6 +266,8 @@ export async function createDotEvents(
   }
   function stopSession() {
     checking = undefined;
+    timings.clear();
+    lastReply = undefined;
     session.abort();
     session = new AbortController();
     clearTimeout(timer);
@@ -461,12 +495,17 @@ export async function createDotEvents(
           { event, context, attempts: 0, due: Date.now() },
         ],
       });
+      if (timings.size >= HISTORY) timings.delete(timings.keys().next().value);
+      timings.set(event.eventId, { start: Date.parse(event.timestamp) });
       schedule();
       return { duplicate: false, eventId: event.eventId };
     });
   }
   async function finish(entry, failed) {
     const { event } = entry;
+    const timing = timings.get(event.eventId);
+    if (failed) timings.delete(event.eventId);
+    else if (timing) timing.accepted = Date.now();
     const receipt = {
       id: event.data.message_id,
       channel: event.data.channel,
@@ -551,6 +590,7 @@ export async function createDotEvents(
   // A write is reserved durably before touching IM. An unconfirmed receipt is
   // terminal too: on restart neither the tool nor another callback can resend.
   async function call(name, args) {
+    const called = Date.now();
     const work = await serial(async () => {
       if (closed || blocked) fail("DENIED");
       await expire();
@@ -634,7 +674,22 @@ export async function createDotEvents(
     await serial(async () => {
       // Never resurrect state after shutdown, revocation or replacement.
       signal.throwIfAborted();
-      if (name === "reply") return markReply(event, "sent");
+      if (name === "reply") {
+        await markReply(event, "sent");
+        const timing = timings.get(event);
+        timings.delete(event);
+        if (timing) {
+          const end = Date.now();
+          const ack = Math.min(called, timing.accepted ?? called);
+          lastReply = {
+            channel,
+            dispatchMs: Math.max(0, ack - timing.start),
+            waitMs: Math.max(0, called - ack),
+            sendMs: Math.max(0, end - called),
+          };
+        }
+        return;
+      }
       const notices = state.notices.map((n) =>
         n.key === key && n.time === now ? { ...n, write: "sent" } : n,
       );
@@ -667,6 +722,8 @@ export async function createDotEvents(
     }),
     publish,
     status,
+    activity,
+    warm,
     async revoke() {
       blocked = true;
       stopSession();

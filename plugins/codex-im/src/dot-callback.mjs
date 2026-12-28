@@ -2,8 +2,9 @@
 // public hostname (never a URL, subscription or message) to Cloudflare.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { request } from "node:https";
-import { BlockList, isIPv4 } from "node:net";
+import { Agent, request } from "node:https";
+import { isIPv4 } from "node:net";
+import { publicIPv4 } from "./net.mjs";
 
 export function officialUrl(raw) {
   if (
@@ -30,30 +31,15 @@ export function officialUrl(raw) {
   return url;
 }
 
-const reserved = new BlockList();
-for (const [ip, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.31.196.0", 24],
-  ["192.52.193.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["192.175.48.0", 24],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 3],
-])
-  reserved.addSubnet(ip, prefix);
+// Pool only within the same public IP and TLS server name. Every request
+// still resolves and validates the address before choosing a socket.
+const agent = new Agent({
+  keepAlive: true,
+  maxFreeSockets: 1,
+  maxTotalSockets: 4,
+  timeout: 45000,
+});
 
-// No proxy, pooled sockets, redirects, second resolution or unverified TLS.
-// IP is pinned independently from the HTTP Host and TLS SNI/identity.
 function https(ip, url, headers, signal, body) {
   return new Promise((resolve, reject) => {
     const req = request(
@@ -61,7 +47,7 @@ function https(ip, url, headers, signal, body) {
         hostname: ip,
         servername: url.hostname,
         port: 443,
-        agent: false,
+        agent,
         rejectUnauthorized: true,
         path: url.pathname + url.search,
         headers: { ...headers, Host: url.hostname },
@@ -90,7 +76,10 @@ function https(ip, url, headers, signal, body) {
   });
 }
 
+// Cache only the last successful opt-in DoH answer, never the callback URL.
+let answer;
 async function cloudflare(host, signal) {
+  if (answer?.host === host && answer.until > Date.now()) return answer.ips;
   const url = new URL("https://cloudflare-dns.com/dns-query");
   url.searchParams.set("name", host);
   url.searchParams.set("type", "A");
@@ -110,7 +99,12 @@ async function cloudflare(host, signal) {
     !Array.isArray(json.Answer)
   )
     throw Error("DNS_FAILED");
-  return json.Answer.filter((row) => row.type === 1).map((row) => row.data);
+  const records = json.Answer.filter((row) => row.type === 1);
+  const ips = records.map((row) => row.data);
+  const ttl = Math.min(60, ...records.map((row) => Number(row.TTL)));
+  if (ttl > 0 && ips.length && ips.every(publicIPv4))
+    answer = { host, ips, until: Date.now() + ttl * 1000 };
+  return ips;
 }
 
 // The last two parameters are test doubles for offline resolver tests.
@@ -137,7 +131,7 @@ export async function resolveCallback(
     ips.every((ip) => isIPv4(ip) && /^198\.1[89]\./.test(ip))
   )
     ips = await fallback(url.hostname, signal);
-  if (!ips.length || ips.some((ip) => !isIPv4(ip) || reserved.check(ip)))
+  if (!ips.length || ips.some((ip) => !publicIPv4(ip)))
     throw Error("UNSAFE_ADDRESS");
   signal.throwIfAborted();
   return { url, ip: ips[0] };

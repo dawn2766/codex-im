@@ -318,6 +318,120 @@ test("QQ discovery is local only, expires from settings and is scoped to bot and
   assert.deepEqual(await groupCandidates({ ...qq, owner: "replacement" }), []);
 });
 
+test("QQ commands strip only this bot's leading SDK mention", async (t) => {
+  const { dispatch, sent, store, calls } = harness(t);
+  const incoming = dispatchEvent(
+    "GROUP_AT_MESSAGE_CREATE",
+    {
+      id: "request",
+      content: "  <@!app>  /id 0071 ",
+      group_openid: "g1",
+      timestamp: new Date().toISOString(),
+      author: { member_openid: "m2" },
+    },
+    qq.appId,
+  ).msg;
+  await dispatch(
+    incoming.messageId,
+    incoming.content,
+    incoming.senderId,
+    incoming.groupOpenid,
+  );
+  assert.equal(store.data.groupCandidates[0].code, "0071");
+  assert.equal(store.data.groupCandidates[0].member, "m2");
+  assert.equal(sent.length, 0);
+  await dispatch("status", "<@app>/status");
+  assert.match(sent[0].body.content, /新对话/);
+  await dispatch("ask", "<@!app> 请解释 <@other> 的提问");
+  await dispatch("mention", "<@other> /new");
+  await dispatch("reset", "<@!app> /new");
+  assert.deepEqual(
+    calls.map((c) => c.text),
+    ["请解释 <@other> 的提问", "<@other> /new"],
+  );
+  assert.match(sent.at(-1).body.content, /新对话/);
+});
+
+test("QQ /more follows the member and group, clears on reset, follow-up, and eviction", async (t) => {
+  const long = "长".repeat(1790) + "private-marker";
+  let answer = long;
+  const { dispatch, sent, store } = harness(t, { run: () => answer });
+  await dispatch("query", "问");
+  assert.match(sent.at(-1).body.content, /\/more/);
+  assert.doesNotMatch(sent.at(-1).body.content, /private-marker/);
+  await dispatch("wrong-member", "/more", "m2");
+  assert.match(sent.at(-1).body.content, /没有待续/);
+  await dispatch("wrong-group", "/more", "m1", "g2");
+  assert.match(sent.at(-1).body.content, /没有待续/);
+  await dispatch("status", "/status");
+  await dispatch("next", "<@app> /more");
+  assert.match(sent.at(-1).body.content, /private-marker/);
+  const count = sent.length;
+  await dispatch("next", "/more");
+  assert.equal(sent.length, count);
+  await dispatch("last", "/more");
+  assert.match(sent.at(-1).body.content, /没有待续/);
+  await dispatch("query2");
+  await dispatch("clear", "/new");
+  await dispatch("reset", "/more");
+  assert.match(sent.at(-1).body.content, /没有待续/);
+  await dispatch("query3");
+  answer = "short";
+  await dispatch("follow-up");
+  await dispatch("cleared", "/more");
+  assert.match(sent.at(-1).body.content, /没有待续/);
+  assert.doesNotMatch(JSON.stringify(store.data), /private-marker/);
+  const members = Array.from({ length: 17 }, (_, i) => "m" + i);
+  const lru = harness(t, {
+    settings: { ...qq, groups: [{ ...group, members }] },
+    run: () => long,
+  });
+  for (const member of members) await lru.dispatch(member, "问", member);
+  await lru.dispatch("evicted", "/more", members[0]);
+  assert.match(lru.sent.at(-1).body.content, /没有待续/);
+  await lru.dispatch("retained", "/more", members[1]);
+  assert.match(lru.sent.at(-1).body.content, /private-marker/);
+});
+
+test(
+  "slow QQ group inference cannot block help, status or overload responses",
+  { timeout: 5000 },
+  async (t) => {
+    const started = Promise.withResolvers();
+    const unblock = Promise.withResolvers();
+    const { router, calls, sent } = harness(t, {
+      run: () => {
+        started.resolve();
+        return unblock.promise;
+      },
+    });
+    try {
+      await router.accept(message("first"));
+      await started.promise;
+      for (let i = 0; i < 7; i++) await router.accept(message("queued" + i));
+      await router.accept(message("other", "/status", "m2"));
+      await router.accept(message("other", "/status", "m2"));
+      await router.accept(message("help", "/help"));
+      await router.accept(message("overflow"));
+      // The fake provider and control handlers use only promises. Yield once
+      // without waiting for the blocked model queue.
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(
+        sent.map((s) => s.body.msg_id),
+        ["other", "help", "overflow"],
+      );
+      assert.match(sent[0].body.content, /新对话/);
+      assert.match(sent[1].body.content, /\/more/);
+      assert.match(sent[2].body.content, /稍后/);
+      assert.equal(calls.length, 1);
+    } finally {
+      unblock.resolve("短回答");
+    }
+    await router.pending;
+    assert.equal(calls.length, 8);
+  },
+);
+
 test("QQ conversations separate sender + group, deduplicate independently and cannot access owner controls", async (t) => {
   const { dispatch, sent, calls, starts, forgotten, store } = harness(t);
   await dispatch("1");

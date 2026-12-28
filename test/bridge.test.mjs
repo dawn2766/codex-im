@@ -135,7 +135,7 @@ test("busy gives a response without parallel Codex turns; status, bounds and int
   await b.accept(m("2", "while busy"));
   await b.accept(m("3", "/status"));
   assert.equal(runs, 1);
-  assert.match(out.join(), /working/);
+  assert.match(out.at(-1), /执行中.*\n.*\n\/stop/);
   finish("result");
   await b.active;
   await b.accept(m("4", "x".repeat(6001)));
@@ -157,6 +157,38 @@ test("busy gives a response without parallel Codex turns; status, bounds and int
   await interrupted.accept(m("1", "first"));
   assert.equal(interrupted.active, null);
 });
+test("private status stays brief and config does not reveal identity text or thread IDs", async () => {
+  const replies = [];
+  const bridge = new Bridge({
+    store: store(),
+    service: { owner: "owner", send: async (text) => replies.push(text) },
+    configuredThread: "private-thread",
+    permission: "workspace-write",
+    model: "fixture-model",
+    effort: "high",
+    prompt: "private-prompt",
+  });
+  const command = async (text) => {
+    await bridge.accept({ sender: "owner", id: text, text });
+    return replies.at(-1);
+  };
+  const status = await command("/status");
+  assert.match(status, /^Codex IM: .*就绪/);
+  assert.doesNotMatch(status, /fixture-model/);
+  const config = await command("/config");
+  assert.match(config, /已固定/);
+  assert.match(config, /fixture-model.*high/);
+  assert.match(config, /工作区可写/);
+  assert.match(config, /身份提示词 已设置/);
+  const help = await command("/help");
+  assert.match(help, /\/engine dot/);
+  assert.match(help, /\/more 继续阅读长回复/);
+  assert.match(await command("/prompt"), /\/prompt clear/);
+  assert.match(await command("/new"), /固定对话/);
+  assert.match(await command("/file test.pdf"), /开启文件导出/);
+  assert.doesNotMatch(replies.join(" "), /private-prompt|private-thread/);
+});
+
 test("local state initialization, serial updates, restart identity partition and per-channel lock", async (t) => {
   const previous = process.env.CODEX_IM_HOME;
   const tempHome = await mkdtemp(path.join(os.tmpdir(), "codex-im-test-"));

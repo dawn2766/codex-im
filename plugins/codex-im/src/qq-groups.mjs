@@ -1,9 +1,11 @@
+import { qqBody } from "./format.mjs";
 import { createHash } from "node:crypto";
 import { mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { boundedText, readState, validId } from "./config.mjs";
+import { ReplyPages } from "./replies.mjs";
 
 export const openId = (s) =>
   typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s);
@@ -48,13 +50,10 @@ export function groupList(groups = []) {
 // The sole place allowed to create an interactive tag. Untrusted model text
 // and notification bodies cannot target arbitrary members or @everyone.
 export function groupContent(text, member) {
-  const content = boundedText(text)
-    .replace(/<(?=\s*(?:qqbot|@))/giu, "＜")
-    .replace(/@everyone/giu, "＠everyone");
-  if (member === undefined) return { msg_type: 0, content };
+  if (member === undefined) return qqBody(boundedText(text));
   if (!openId(member)) throw Error("Invalid QQ member OpenID.");
   const tag = '<qqbot-at-user id="' + member + '" /> ';
-  return { msg_type: 2, markdown: { content: tag + content } };
+  return qqBody(boundedText(text), tag);
 }
 
 const recent = (rows = [], now = Date.now()) =>
@@ -78,7 +77,7 @@ export async function groupCandidates(qq) {
 }
 
 const help =
-  "在群里 @机器人 提问。/new 清空自己的对话，/status 查看状态。群聊不支持访问本机、文件或设置，回复全群可见。";
+  "@机器人 提问或发送指令。/more 继续阅读，/new 新对话，/status 查看状态。仅文字，回复全群可见。";
 
 // The SDK serializes callbacks. A slow model turn must not block private DMs,
 // pairing discovery or shutdown. Only the bounded group queue touches the
@@ -94,12 +93,17 @@ export function createGroupRouter({
 }) {
   const groups = groupList(cfg.qq.groups);
   const threads = new Map();
+  const pages = new ReplyPages(1);
+  const pending = new Set();
   let work,
     client,
+    running,
     lastDiscovery = 0,
     queued = 0,
+    quick = 0,
     closed = false;
-  let tail = Promise.resolve();
+  let tail = Promise.resolve(),
+    controls = Promise.resolve();
   const valid = async () =>
     !closed &&
     !signal.aborted &&
@@ -108,6 +112,7 @@ export function createGroupRouter({
     !signal.aborted;
 
   async function forget(key) {
+    pages.clear(key);
     const id = threads.get(key);
     if (!id) return;
     threads.delete(key);
@@ -115,20 +120,15 @@ export function createGroupRouter({
   }
 
   async function run(key, text) {
-    if (text === "/help") return help;
-    if (text === "/status")
-      return (
-        "Codex IM · 群聊 · 仅文本 · " +
-        (threads.has(key) ? "正在续聊" : "新对话") +
-        "。回复全群可见。"
-      );
+    if (text === "/more") return pages.more(key)[0];
     if (text === "/new") {
       await forget(key);
-      return "已重置你的群聊上下文。下一条提问会开启新对话。";
+      return "下一条提问将开启新对话。";
     }
     if (text.startsWith("/")) return help;
     if (text.length > 12000 || [...text].length > 6000)
       return "请将问题缩短至 6000 字以内。";
+    pages.clear(key);
     if (!client) {
       work ??= await mkdtemp(join(tmpdir(), "codex-im-group-"));
       client = await factory({
@@ -148,37 +148,41 @@ export function createGroupRouter({
     };
     if (id) remember(id);
     const output = await client.run(id, text, remember, signal);
-    const points = [...output];
-    return points.length <= 1750
-      ? output
-      : points.slice(0, 1700).join("") + "\n…内容较长，请继续提问。";
+    return pages.start(key, output)[0];
   }
 
-  async function handle(m, text) {
-    const key = m.group + ":" + m.sender;
-    const receipt = createHash("sha256")
-      .update(key + ":" + m.id)
-      .digest("base64url");
+  async function handle(m, text, key, receipt, fast) {
     if (store.data.groupSeen?.includes(receipt) || !(await valid())) return;
     await store.update((s) => ({
       groupSeen: [...(s.groupSeen || []).slice(-511), receipt],
     }));
     if (!(await valid())) return;
     let answer;
-    try {
-      answer = await run(key, text);
-    } catch (e) {
-      answer =
-        e.code === "EISOLATION"
-          ? "当前 Codex 无法建立隔离的群聊，请管理员更新 Codex。"
-          : "本次对话未完成，请稍后重试或用 /new 开始新对话。";
+    if (fast) {
+      if (text === "/status") {
+        const state =
+          running === key ? "回答中" : threads.has(key) ? "续聊中" : "新对话";
+        answer = "群聊 · " + state + " · 仅文字，回复全群可见。";
+      } else answer = text === "/help" ? help : "群聊请求较多，请稍后再试。";
+    } else {
+      try {
+        running = key;
+        answer = await run(key, text);
+      } catch (e) {
+        answer =
+          e.code === "EISOLATION"
+            ? "群聊隔离不可用，请管理员更新 Codex。"
+            : "未能完成回答，请稍后重试或发送 /new。";
+      } finally {
+        running = undefined;
+      }
     }
     if (await valid()) await service.replyGroup(m, answer, signal);
   }
 
   return {
     get pending() {
-      return tail;
+      return Promise.all([tail, controls]);
     },
     async accept(m) {
       if (
@@ -191,7 +195,13 @@ export function createGroupRouter({
         typeof m.text !== "string"
       )
         return;
-      const text = m.text.trim();
+      // Only a validated GROUP_AT_MESSAGE_CREATE reaches this route. Some
+      // clients retain our leading mention. Preserve other mentions as text.
+      const text = m.text
+        .trim()
+        .replace(/^<@!?([a-zA-Z0-9_-]{1,128})>\s*/u, (prefix, id) =>
+          id === cfg.qq.appId ? "" : prefix,
+        );
       const request = /^\/id(?:\s+(\d{4,8}))?$/.exec(text);
       if (request) {
         // Discovery is a local hint only, never an enrollment or a reply.
@@ -217,13 +227,24 @@ export function createGroupRouter({
       }
       if (
         !text ||
-        queued >= 8 ||
         !groups.some((g) => g.id === m.group && g.members.includes(m.sender))
       )
         return;
-      queued++;
-      tail = tail
-        .then(() => handle(m, text))
+      const key = m.group + ":" + m.sender;
+      const receipt = createHash("sha256")
+        .update(key + ":" + m.id)
+        .digest("base64url");
+      if (pending.has(receipt) || store.data.groupSeen?.includes(receipt))
+        return;
+      // Keep /more and /new serialized with model output. A short, separate
+      // queue lets /help and /status pass without touching the model or pages.
+      const fast = text === "/help" || text === "/status" || queued >= 8;
+      if (fast && quick >= 4) return;
+      pending.add(receipt);
+      if (fast) quick++;
+      else queued++;
+      const next = (fast ? controls : tail)
+        .then(() => handle(m, text, key, receipt, fast))
         .catch(() => {
           if (!signal.aborted)
             console.error(
@@ -231,13 +252,18 @@ export function createGroupRouter({
             );
         })
         .finally(() => {
-          queued--;
+          pending.delete(receipt);
+          if (fast) quick--;
+          else queued--;
         });
+      if (fast) controls = next;
+      else tail = next;
     },
     async close() {
       closed = true;
       client?.close();
-      await tail;
+      await Promise.all([tail, controls]);
+      pages.close();
       // Windows can retain the child's cwd briefly after kill(). Remove only
       // the empty directory we created, never its contents.
       for (let attempt = 0; work && attempt < 6; attempt++) {

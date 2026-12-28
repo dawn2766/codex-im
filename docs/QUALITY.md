@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.8.0
+# Verification · Codex IM 0.9.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -12,6 +12,25 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 ## Live checks
+
+Each heading identifies the version actually exercised. Offline adapters can verify multipart boundaries, temporary file cleanup and typing requests. They cannot prove that a particular client renders the indicator, that all reply parts reach a phone or that a local model can read a given document.
+
+### 0.9.0 · Private chat tests on Windows
+
+Both owner DMs received the same 83-byte UTF-8 sample as a native file card. QQ downloaded it automatically. Sending it back to the local Codex engine on each service produced the correct sample name, quantity and batch. The first QQ return exposed a missing document host. The fixed adapter allowed the exact `grouptalk.c2c.qq.com` hostname, and the repeat succeeded. No temporary inbound directory remained after completion. This was a text file check, not a live test of every image, Office document or size limit.
+
+The WeChat client displayed a typing header during a local task, a simple table and a highlighted JavaScript block with a copy button. QQ showed a three-dot bubble during a Dot turn and rendered headings, emphasis, list bullets and a quotation. The table became a labeled line. Other clients and versions can differ. Pagination, long code, retries, private/group separation, group mentions and group continuations were exercised with fixtures. No live group was contacted.
+
+Each successful Dot request returned one answer without a prefix to the original chat. Both clients showed a single short confirmation for `/engine dot`. In the final build, `/status` in QQ showed that the event had been accepted. WeChat subsequently retrieved the QQ marker without being given the answer. It still returned to WeChat after the user-facing mode switched back to Codex. The following intervals start when the listener creates the event and end when it records the provider's successful response.
+
+| Chat | Event acknowledgment | Wait for the reply tool | Send and record | Total |
+| --- | ---: | ---: | ---: | ---: |
+| QQ · one-off | 6.145 s | 75.571 s | 0.392 s | 82.108 s |
+| WeChat · one-off | 4.912 s | 43.548 s | 0.369 s | 48.829 s |
+| QQ · after switching to Dot | 0.903 s | 22.879 s | 0.513 s | 24.295 s |
+| WeChat · after switching to Dot, cross-chat context | 1.629 s | 61.748 s | 0.363 s | 63.740 s |
+
+An earlier WeChat event was acknowledged but produced no local reply attempt. Dot reported a tool connection timeout. No duplicate or alternate notification was sent. The one-off samples preceded the final DNS warm-up change. The latter two used the final installed build. The questions and network conditions varied. These measurements include variable platform scheduling, network and tunnel time. They are individual observations and cannot establish a speedup or guarantee phone delivery.
 
 ### 0.8.0 · One conversation, two private chats
 
@@ -49,7 +68,7 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.8.0
+node scripts/smoke-codex-plugin.mjs codex 0.9.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -58,9 +77,11 @@ The plugin discovery check requires the installed native plugin. The engine chec
 
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.8.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.9.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.
+
+For a 0.9.0 check, send a small, non-sensitive UTF-8 file containing a unique marker to a local Codex DM. Check the returned marker, then test an image with a vision-capable model. Request a long answer and compare the numbered parts with the original answer. Verify that `/more` continues in the same chat. For Dot, check that a long answer used one `reply` tool call. Record the client, channel, observed parts and whether an indicator appeared separately.
 
 For an optional reminder check, first confirm that your account can schedule the task. Request a harmless reminder in one authorized DM, inspect the saved schedule in Dot and verify which chat receives it. A reply confirming the request and a notification delivered at the intended time are separate checks. Revoke the test schedule when finished.

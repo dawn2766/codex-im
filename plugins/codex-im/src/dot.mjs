@@ -19,6 +19,7 @@ import {
   config,
 } from "./config.mjs";
 import { channel } from "./services.mjs";
+import { splitReply } from "./replies.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 
 // Pin local approval to the exact IM binding. Rebinding the same channel
@@ -76,7 +77,9 @@ function dotDeliveryRoutes(account, vault) {
   for (const n of channels) {
     if (!account.bindings[n]) continue;
     const ref = createHmac("sha256", Buffer.from(vault, "base64"))
-      .update(JSON.stringify(["codex-im/dm/v1", account.id, n, account.bindings[n]]))
+      .update(
+        JSON.stringify(["codex-im/dm/v1", account.id, n, account.bindings[n]]),
+      )
       .digest("base64url");
     routes.set(n, "dm1_" + ref);
   }
@@ -85,7 +88,8 @@ function dotDeliveryRoutes(account, vault) {
     resolve({ channel, route }) {
       if (route !== undefined) {
         const source = channels.find((n) => routes.get(n) === route);
-        if (!source || channel !== undefined) throw Error("Invalid delivery route.");
+        if (!source || channel !== undefined)
+          throw Error("Invalid delivery route.");
         return source;
       }
       return channel ?? (account.push === "both" ? "qq" : account.push);
@@ -173,11 +177,26 @@ export async function connectDot(
     const current = await config();
     if (!isDeepStrictEqual(current.dot, account)) return false;
     const access = await dotAccess(current);
-    return (action === "notify" ? access.notificationChannels : access.channels)
-      .includes(channel);
+    return (
+      action === "notify" ? access.notificationChannels : access.channels
+    ).includes(channel);
+  };
+  const services = new Map([[name, service]]);
+  const destination = async (n) => {
+    if (!services.has(n)) {
+      const pending = (deps.channel ?? channel)(n, cfg);
+      services.set(n, pending);
+      try {
+        const dest = await pending;
+        services.set(n, dest);
+      } catch (error) {
+        services.delete(n);
+        throw error;
+      }
+    }
+    return services.get(n);
   };
   const activate = async () => {
-    const services = new Map([[name, service]]);
     hub = await createDotEvents(
       {
         owner: account.id,
@@ -200,9 +219,8 @@ export async function connectDot(
               ...(await dotAccess(await config())),
             };
           const abort = AbortSignal.any([closed, task]);
-          if (!services.has(target))
-            services.set(target, await (deps.channel ?? channel)(target, cfg));
-          const dest = services.get(target);
+          const dest = await destination(target);
+          if (action === "reply") dest.typing?.stop(context);
           const reply =
             action === "reply"
               ? context
@@ -210,26 +228,21 @@ export async function connectDot(
                 ? (await readState(target, dest.identity)).reply
                 : undefined;
           if (action === "reply" && !reply) throw Error("No original message.");
-          if (!(await stillBound(target, action))) throw Error("Binding changed.");
-          abort.throwIfAborted();
-          // The tool accepts 1,800 code points of user text. Only add the
-          // attribution if the complete message fits the same transport limit.
-          const labeled = "Dot · " + args.text;
-          const body = Array.from(labeled).length <= 1800 ? labeled : args.text;
-          await dest.send(body, reply, abort, {
-            proactive: action === "notify",
-          });
-          return "Accepted by the messaging platform. Do not send again.";
+          const proactive = action === "notify";
+          const parts = proactive ? [args.text] : splitReply(args.text);
+          for (const [index, part] of parts.entries()) {
+            if (!(await stillBound(target, action)))
+              throw Error("Binding changed.");
+            abort.throwIfAborted();
+            await dest.send(part, reply, abort, {
+              proactive,
+              sequence: index + 1,
+            });
+          }
+          return true;
         },
         log: (event) => {
-          if (
-            [
-              "dot.failed",
-              "dot.delivery_dropped",
-              "dot.storage_failed",
-              "dot.verification_failed",
-            ].includes(event)
-          )
+          if (["dot.storage_failed", "dot.verification_failed"].includes(event))
             update("error");
           else if (hub) update(status());
         },
@@ -254,7 +267,14 @@ export async function connectDot(
   const submit = async (body) => {
     if (status() !== "subscribed" || !hub || closed.aborted)
       throw Error("Dot unavailable.");
-    await hub.publish(body.message, body.context);
+    const result = await hub.publish(body.message, body.context);
+    if (!result.duplicate) {
+      // Warm the peer DM while Dot works. The indicator is optional and
+      // cannot turn an accepted event into a failed submission.
+      void destination(body.message.channel)
+        .then((dest) => dest.typing?.start(body.context, closed))
+        .catch(() => {});
+    }
   };
   const server = createServer(
     { requestTimeout: 10000, headersTimeout: 8000 },
@@ -296,8 +316,18 @@ export async function connectDot(
         )
           return reject();
         if (payload.message) await submit(payload);
+        if (payload.warm === true) hub.warm();
+        const activity = payload.inspect
+          ? hub.activity(payload.inspect)
+          : undefined;
         res.writeHead(200, { "Cache-Control": "no-store" });
-        res.end(box.seal("result", { nonce: payload.nonce, status: status() }));
+        res.end(
+          box.seal("result", {
+            nonce: payload.nonce,
+            status: status(),
+            activity,
+          }),
+        );
       } catch {
         if (!res.headersSent) reject();
         else res.destroy();
@@ -320,6 +350,7 @@ export async function connectDot(
       const result = box.open("result", await response.text());
       if (result.nonce !== nonce) throw Error("Invalid Dot host.");
       update(result.status);
+      return result.activity;
     } catch (err) {
       // A lost acknowledgement can follow a successful commit. Preserve the
       // original QQ reply slot until Dot answers or the reply window closes.
@@ -388,6 +419,8 @@ export async function connectDot(
       clearTimeout(timer);
       await active;
       await release();
+      for (const dest of services.values()) dest.typing?.close();
+      services.clear();
     })());
   }
   update("starting");
@@ -401,6 +434,17 @@ export async function connectDot(
   );
   return {
     status: () => last,
+    warm() {
+      if (last !== "subscribed" || !account.allowCloudflareDns) return;
+      if (hub) hub.warm();
+      else void relay({ warm: true }).catch(() => {});
+    },
+    async activity() {
+      if (last !== "subscribed") return;
+      return hub
+        ? hub.activity(name)
+        : relay({ inspect: name }).catch(() => {});
+    },
     async send(text, context) {
       if (!context || closed.aborted) throw Error("No source.");
       await active;

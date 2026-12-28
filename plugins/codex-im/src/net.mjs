@@ -1,4 +1,30 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { BlockList, isIPv4 } from "node:net";
+
+const reserved = new BlockList();
+for (const [ip, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.31.196.0", 24],
+  ["192.52.193.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["192.175.48.0", 24],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 3],
+])
+  reserved.addSubnet(ip, prefix);
+
+export const publicIPv4 = (ip) => isIPv4(ip) && !reserved.check(ip);
+
 export const pause = (ms, signal) => delay(ms, undefined, { signal });
 export const retryDelay = (n) =>
   Math.min(30000, 500 * 2 ** Math.min(n, 6)) + Math.floor(Math.random() * 250);
@@ -100,10 +126,4 @@ export async function jsonRequest(
   if (!j || typeof j !== "object" || Array.isArray(j))
     throw Error(service + " returned an invalid response.");
   return j;
-}
-export function truncate(text, n = 1750) {
-  const a = Array.from(text);
-  return a.length <= n
-    ? text
-    : a.slice(0, n - 23).join("") + "\n[… see Codex for more]";
 }

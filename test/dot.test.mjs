@@ -141,6 +141,9 @@ test("a single encrypted transport serves both listeners, survives restart and b
   await wait(() => secondary.status() === "subscribed");
   assert.equal(tunnels.length, 1);
   await secondary.send("private question", "weixin-secret-context");
+  assert.equal(await primary.activity(), undefined);
+  await wait(() => events.length === 1);
+  assert.ok(["sending", "waiting"].includes(await secondary.activity()));
   await primary.send("local test", "qq-private-id");
   await wait(() => events.length === 2);
   assert.deepEqual(
@@ -161,6 +164,7 @@ test("a single encrypted transport serves both listeners, survives restart and b
   await wait(() => again.status() === "subscribed");
   const reply = { message_id: events[1].message_id, text: "Done" };
   assert.equal((await tool("reply", reply)).isError, false);
+  assert.equal(await again.activity(), undefined);
   await tool("reply", reply);
   assert.equal(
     (await tool("notify", { channel: "weixin", text: "test" })).isError,
@@ -171,8 +175,8 @@ test("a single encrypted transport serves both listeners, survives restart and b
     false,
   );
   assert.deepEqual(sent, [
-    { text: "Dot · Done", context: "qq-private-id", proactive: false },
-    { text: "Dot · notice", context: undefined, proactive: true },
+    { text: "Done", context: "qq-private-id", proactive: false },
+    { text: "notice", context: undefined, proactive: true },
   ]);
   // Let WeChat take over the same subscription. An event reply must use its
   // original context even if a newer DM has arrived. Notifications stay on QQ.
@@ -302,19 +306,23 @@ test("dual DM notifications stay on their requested source across host changes a
   assert.deepEqual(sent, [
     {
       channel: "weixin",
-      text: "Dot · answer",
+      text: "answer",
       context: "wx-original",
       proactive: false,
     },
-    { channel: "qq", text: "Dot · same", context: undefined, proactive: true },
+    { channel: "qq", text: "same", context: undefined, proactive: true },
     {
       channel: "weixin",
-      text: "Dot · same",
+      text: "same",
       context: "wx-latest",
       proactive: true,
     },
   ]);
   assert.deepEqual(opened, ["weixin"]);
+  const { lastReply } = await access();
+  assert.equal(lastReply.channel, "weixin");
+  for (const key of ["dispatchMs", "waitMs", "sendMs"])
+    assert.ok(lastReply[key] >= 0);
   await peer.close();
   await primary.close();
   const restart = await start("weixin", service("weixin"));
@@ -341,13 +349,13 @@ test("dual DM notifications stay on their requested source across host changes a
   assert.deepEqual(sent.slice(3), [
     {
       channel: "weixin",
-      text: "Dot · scheduled",
+      text: "scheduled",
       context: "wx-new",
       proactive: true,
     },
     {
       channel: "qq",
-      text: "Dot · scheduled",
+      text: "scheduled",
       context: undefined,
       proactive: true,
     },
@@ -425,6 +433,60 @@ function memoryStore() {
     },
   };
 }
+
+test("engine switches are brief and unavailable Dot messages never fall through to Codex", async () => {
+  const sent = [],
+    events = [],
+    local = [];
+  let status = "subscribed";
+  let activity,
+    warms = 0;
+  const bridge = new Bridge({
+    service: { owner: "owner", send: async (text) => sent.push(text) },
+    store: memoryStore(),
+    codex: { run: async (_, body) => local.push(body) },
+    dot: {
+      status: () => status,
+      activity: async () => activity,
+      warm: () => {
+        warms++;
+      },
+      send: async (text) => events.push(text),
+    },
+  });
+  let id = 0;
+  const send = async (text) => {
+    await bridge.accept({ sender: "owner", id: String(++id), text });
+    await bridge.active;
+    return sent.at(-1);
+  };
+  assert.equal(await send("/engine dot"), "已切换到 Dot。");
+  assert.equal(warms, 1);
+  assert.match(await send("/status"), /已订阅/);
+  activity = "waiting";
+  assert.match(await send("/status"), /正在等 Dot 回复/);
+  assert.match(await send("/config"), /身份提示词不转发/);
+  assert.equal(await send("/engine codex"), "已切换到 Codex。");
+  activity = "slow";
+  assert.match(await send("/status"), /已等待超过 2 分钟/);
+  activity = undefined;
+  status = "error";
+  assert.match(await send("/engine dot"), /离线/);
+  assert.equal(warms, 1);
+  assert.match(await send("private"), /离线/);
+  status = "starting";
+  assert.match(await send("private"), /正在连接/);
+  status = "listening";
+  assert.match(await send("private"), /尚未订阅/);
+  status = "subscribed";
+  await send("connected");
+  assert.deepEqual(events, ["connected"]);
+  assert.deepEqual(local, []);
+  assert.equal(await send("/engine default"), "已切换到 Codex。");
+  bridge.dot = undefined;
+  assert.match(await send("/engine dot"), /未授权/);
+  assert.equal(bridge.engine, "codex");
+});
 
 test("one-off /dot runs during a local turn without taking it over", async () => {
   const turn = Promise.withResolvers();

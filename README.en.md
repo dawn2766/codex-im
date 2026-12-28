@@ -11,7 +11,7 @@
 
 ## Quick start
 
-> **Updating from 0.7.x?** Your existing notification permissions stay the same. Restart the listeners, refresh the tools in your personal ChatGPT plugin and paste the new instruction from **Dot** into the original conversation.
+> **Updating from 0.7.x or 0.8.x?** Your notification permissions stay the same. After updating, restart the listeners, refresh the tools in your personal ChatGPT plugin and paste the new instruction from **Dot** into the original conversation to enable longer replies.
 
 > **Updating from 0.5 or 0.6?** Keep your plugin ID, IM pairings and workspace. Check your default chat destination, then reconnect Dot if you use it. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
 
@@ -76,7 +76,7 @@ codex plugin add codex-im@codex-im-labs
 - **In Dot**, specify the trigger, content and channel. For example, “When you finish, use Codex IM to send the summary once to my WeChat DM.” With both destinations enabled, an unspecified notification goes to QQ. Each send goes to one DM. A failure never triggers a switch.
 - **From your phone**, try `/dot Remind me here at 9 AM tomorrow to bring my passport. Confirm whether you saved the task.` If Dot can schedule the task and use the plugin, the reminder can only go to the original DM, even when QQ is the default. Enable notifications there and verify the saved task in Dot. [Dot tasks and permissions](https://learn.chatgpt.com/docs/dots/tasks-and-memory)
 
-Dot processes text events asynchronously and may request approval. New events include a random message ID, the channel and a delivery reference for that DM. Local Codex history, permissions and identity prompts stay separate. [WeChat and QQ live checks](docs/QUALITY.md#live-checks)
+Dot processes text events asynchronously and may request approval. A question can contain up to 2,000 Unicode code points, a reply 4,800 and a notification 1,800. Replies and notifications no longer carry a “Dot · ” prefix. Events include a random message ID, channel and delivery reference for the DM. Local Codex history, permissions and identity prompts stay separate. [WeChat and QQ live checks by version](docs/QUALITY.md#live-checks)
 
 ### Availability and troubleshooting
 
@@ -96,9 +96,10 @@ Set separate defaults for WeChat and QQ. Choose Codex or Dot under **Chats**. Fo
 | Command | Effect |
 | --- | --- |
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
+| `/more` | Read up to three more parts of the latest local Codex reply |
 | `/dot message` | Send one question to Dot without switching the default destination |
 | `/engine dot`, `/engine codex` | Switch subsequent messages. Use `/engine default` for the local default |
-| `/new`, `/stop` | Start a new local Codex thread or interrupt a local task. Manage Dot tasks and context in the main conversation |
+| `/new`, `/stop` | Start a new local Codex thread unless the current one is pinned, or interrupt a local task. Manage Dot tasks and context in the main conversation |
 | `/model`, `/model ID` | List available models or switch to an ID |
 | `/effort`, `/effort high` | List reasoning levels for the model or select a level |
 | `/permission read`, `/permission write`, `/permission full` | Change access within the local ceiling. Elevating to full requires `/permission full confirm` within 60 seconds |
@@ -110,6 +111,10 @@ Switch to `/engine codex` before changing the model, reasoning, permissions or i
 
 New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
+**Reading long replies.** Codex and Dot automatically send up to three parts per DM reply, each at most 1,800 Unicode code points. For longer local Codex answers, send `/more`. The listener keeps up to 60,000 code points per answer in memory for 15 minutes. Restarting clears unread parts. A typing indicator may appear on supported clients.
+
+**Reading code and tables.** In a Windows WeChat check, headings, bold, lists, quotes, inline code, highlighted code blocks with a copy button and simple tables rendered natively. QQ supports two heading levels, bold, lists and quotes. The plugin turns tables into readable lines and favors copyable source code in QQ. Other clients may display these differently. [Formatting details](docs/PROTOCOL.md#message-formatting)
+
 ## Notifications and attachments
 
 Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my QQ DM.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
@@ -120,16 +125,24 @@ Ask a desktop Codex session to do something specific, for example **“When the 
 
 For a scheduled local Codex task, include the destination in the task itself, such as “Every Friday at 5 PM, use Codex IM to send this week’s test summary to my QQ DM.” The task needs access to the local plugin at run time. Local notifications and attachments default to QQ if the channel is omitted. An interrupted task or a pending approval can prevent delivery. The plugin never switches channels automatically.
 
-Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. File transfer is outbound only from the computer to a bound DM. Dot and QQ groups only accept text. A provider response confirms acceptance only. Check your phone before retrying.
+### From your phone to Codex
+
+In a paired QQ or WeChat DM, switch to `/engine codex` and send a file by itself or with a question. For example, attach a screenshot and ask “Which error should I fix first?” Each message can contain up to four attachments totaling 20 MiB. Supported formats include static JPEG, PNG, WebP and GIF images, PDF, DOCX, XLSX, PPTX, and selected [UTF-8 text formats](docs/PROTOCOL.md#incoming-attachments). Dot and QQ groups remain text-only.
+
+You can receive attachments with file export off. The listener cleans up temporary files after the turn. Text submitted to the model and its analysis may remain in Codex history. Remove sensitive information before sending.
+
+### From the computer to your phone
+
+File export is off by default. Enable it locally and choose a dedicated export folder. The default limit is 20 MiB per file. QQ allows up to 20 MiB and the local WeChat limit can be raised to 100 MiB. Platform limits may be lower. A provider response confirms acceptance only. Check the destination before retrying.
 
 ## QQ groups
 
-Invite a group-capable bot, start QQ and have the intended user mention the bot with `/id 8810`. Match the code locally, approve the group and member, and save. Each member gets a separate, temporary, text-only thread without local tools. Everyone in the group sees replies.
+Invite a group-capable bot, start QQ and have the intended user mention the bot with `/id 8810`. Match the code locally, approve the group and member, and save. Each member gets a separate, temporary, text-only thread without local tools. Group replies arrive one part at a time. The original sender can mention the bot with `/more` to continue. Everyone in the group sees replies.
 
-For proactive posts, enable a specific group alias in settings and ask the group owner to enable proactive bot messages in QQ. A single mention also requires Markdown permission and an explicitly approved group member OpenID. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
+For proactive posts, enable a specific group alias in settings and ask the group owner to enable proactive bot messages in QQ. Mentioning one person requires their approved member OpenID for that group. [Tencent allows custom Markdown in DMs and groups without a separate template](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html). WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.8.0 release notes](docs/release-v0.8.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.9.0 release notes](docs/release-v0.9.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

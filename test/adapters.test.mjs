@@ -9,7 +9,6 @@ import {
 import {
   retryDelay,
   jsonRequest,
-  truncate,
 } from "../plugins/codex-im/src/net.mjs";
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
 test("QQ auth refresh is singleflight; proactive and passive use different official payloads", async () => {
@@ -223,11 +222,9 @@ test("iLink revoked credentials stop polling instead of request storm", async ()
     /Pair again/,
   );
 });
-test("backoff is bounded; Unicode truncation keeps code points intact", () => {
+test("backoff is bounded", () => {
   assert.ok(retryDelay(100) < 30300);
   assert.ok(retryDelay(0) >= 500);
-  assert.ok([...truncate("🚀".repeat(2000))].length <= 1750);
-  assert.ok(!truncate("🚀".repeat(2000)).includes("�"));
 });
 test("HTTP errors never leak raw bodies", async () => {
   await assert.rejects(

@@ -1,3 +1,5 @@
+import { qqBody } from "./format.mjs";
+import { qqTyping } from "./typing.mjs";
 import { randomBytes, randomInt } from "node:crypto";
 import { jsonRequest } from "./net.mjs";
 import { boundedText, validId } from "./config.mjs";
@@ -66,7 +68,7 @@ export function qqChannel(
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
   }
   async function send(text, replyId, signal, { sequence = 1 } = {}) {
-    const body = { msg_type: 0, content: boundedText(text) };
+    const body = qqBody(boundedText(text));
     if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: sequence });
     await deliver(body, signal);
   }
@@ -137,8 +139,16 @@ export function qqChannel(
     await gateway(
       cfg.appId,
       secret,
-      (m) => {
-        if (m.group || m.sender === cfg.owner) return accept(m);
+      (m, attachments) => {
+        if (m.group) return accept(m);
+        if (m.sender !== cfg.owner) return;
+        if (attachments) {
+          m.loadAttachments = async (taskSignal) => {
+            const { loadAttachments } = await import("./inbound.mjs");
+            return loadAttachments("qq", attachments, taskSignal, fetcher);
+          };
+        }
+        return accept(m);
       },
       signal,
       factory,
@@ -148,6 +158,7 @@ export function qqChannel(
   return {
     identity: "qq:" + cfg.appId + ":" + cfg.owner,
     owner: cfg.owner,
+    typing: qqTyping(post, dm),
     send,
     sendFile,
     replyGroup,
@@ -185,26 +196,34 @@ export async function gateway(
       m.msgType !== 104 &&
       openId(m.groupOpenid) &&
       openId(m.senderId);
+    const attachments =
+      !group && Array.isArray(m?.attachments) && m.attachments.length
+        ? m.attachments
+        : undefined;
     if (
       signal.aborted ||
       (!group && m?.kind !== "c2c") ||
       m.author?.isBot ||
+      m.raw?.author?.bot === true ||
       m.senderIsBot ||
       !validId(m.senderId) ||
-      typeof m.content !== "string" ||
+      (typeof m.content !== "string" && !(attachments && m.content == null)) ||
       !m.messageId ||
       String(m.messageId).length > 1024
     )
       return;
     const time = Date.parse(m.timestamp);
     if (!Number.isFinite(time) || Math.abs(Date.now() - time) > 300000) return;
-    await accept({
-      ...(group ? { group: m.groupOpenid } : {}),
-      id: String(m.messageId),
-      sender: m.senderId,
-      text: m.content,
-      reply: String(m.messageId),
-    });
+    await accept(
+      {
+        ...(group ? { group: m.groupOpenid } : {}),
+        id: String(m.messageId),
+        sender: m.senderId,
+        text: m.content ?? "",
+        reply: String(m.messageId),
+      },
+      attachments,
+    );
   });
   bot.on("error", () =>
     console.error(

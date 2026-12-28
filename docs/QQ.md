@@ -17,6 +17,7 @@
 | --- | --- |
 | @机器人 解释这段文字 | 发起或继续本人在本群的对话 |
 | @机器人 /new | 清除本人在本群的上下文，下一条问题开新对话 |
+| @机器人 /more | 继续阅读本人在本群的上一次长回复，每次再取一段 |
 | @机器人 /status | 查看本人是否正在续聊 |
 | @机器人 /help | 查看群内可用指令 |
 
@@ -24,6 +25,7 @@
 - 只处理腾讯标记为 `GROUP_AT_MESSAGE_CREATE` 的新鲜用户消息。普通群消息、机器人消息和戳一戳不触发模型。群聊只处理文本，模型服务会收到提问，请勿发送敏感信息。
 - 即使 QQ 私聊已切换到 Dot，群聊也始终由隔离的 Codex 处理。群聊沿用本机 QQ 的 Codex 模型与推理强度，使用单独的临时工作目录和只读会话。禁用本机工具、MCP、文件与管理命令，不继承私聊身份提示词和对话，群消息不会进入 Dot。Codex 无法确认隔离时会停止本次群请求，请更新 Codex。
 - 按群和成员分别保留上下文。最近 16 个活跃对话保存在监听进程中，重启 QQ 监听或隔离进程后需重新开始。插件在本机状态中保留去重摘要与有限的候选记录。
+- 长回答每次展示一段，续读入口按群和成员隔离。其他成员无法用自己的 `/more` 提取你的下一段，发出的段落仍对全群可见。群聊忽略附件。需要分析文件时，请使用[本机 Codex 私聊](CONFIG.md#私聊接收附件)。
 - 群请求串行执行，最多同时受理 8 条，每轮上限为本机配置与 5 分钟中较短的一项。过载时可稍后再试。私聊单独处理。
 
 ## 主动通知和 @ 成员
@@ -44,5 +46,11 @@ npm run im -- notify-group 发布组 --mention MEMBER_OPENID "请查看测试结
 ```
 
 - 普通推送使用文本。主动发信不依赖之前的入站消息，实际可用性受机器人权限、群设置和平台频控影响。[腾讯消息收发概述](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) · [发送群聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)
-- 指定成员时改用 Markdown 和腾讯的单人 @ 标签，需要 Markdown 权限。插件不会 @ 全体成员，也不会把模型生成的 @ 标签当成授权。群聊不开放文件发送。[腾讯文本交互说明](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)
+- 指定成员时使用腾讯的单人 @ 标签。插件不会 @ 全体成员，也不会把模型生成的 @ 标签当成授权。群聊不开放文件发送。[腾讯文本交互说明](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)
 - 服务返回消息 ID 表示请求已获接受，不能据此判断成员是否收到或已读。推送失败或结果不明确时，先在群内核对，避免重复通知。被动回复失败时不会自动转为主动发送。
+
+## QQ 消息排版
+
+[腾讯 2026 年 4 月 23 日的能力更新](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html)已向所有机器人开放单聊和群聊的自定义 Markdown，无需单独申请模板。群主动发言仍需群主授权。
+
+适合排版的回答通过 `msg_type=2` 发送。优先使用一、二级标题、粗体、列表和引用。表格转换为逐行文字，代码块优先保留原文供复制。客户端显示和排版效果可能不同。

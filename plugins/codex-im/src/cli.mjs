@@ -160,6 +160,8 @@ async function listen(name) {
     await groups?.close();
     await bridge.receipts.catch(() => {});
     await bridge.active?.catch(() => {});
+    bridge.pages.close();
+    s.typing?.close();
   }
 }
 try {

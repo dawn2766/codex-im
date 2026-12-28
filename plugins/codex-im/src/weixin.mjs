@@ -1,3 +1,5 @@
+import { weixinText } from "./format.mjs";
+import { weixinTyping } from "./typing.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -221,7 +223,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
   async function send(text, ctx, signal, { proactive = false } = {}) {
     requireContext(ctx, proactive);
     await sendItem(
-      { type: 1, text_item: { text: boundedText(text) } },
+      { type: 1, text_item: { text: weixinText(boundedText(text)) } },
       ctx,
       signal,
     );
@@ -270,27 +272,36 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
           m.room_id
         )
           continue;
-        const text = (Array.isArray(m.item_list) ? m.item_list : [])
+        const items = Array.isArray(m.item_list) ? m.item_list : [];
+        const text = items
           .filter((i) => i?.type === 1 && typeof i.text_item?.text === "string")
           .map((i) => i.text_item.text)
           .join("\n");
+        const attachments = items.filter((i) => i?.type === 2 || i?.type === 4);
         const id = m.message_id ?? m.client_id;
         const time = Number(m.create_time_ms);
         if (
           !id ||
-          !text.trim() ||
+          (!text.trim() && !attachments.length) ||
           typeof m.context_token !== "string" ||
           !m.context_token.trim() ||
           !Number.isFinite(time) ||
           Math.abs(Date.now() - time) > 300000
         )
           continue;
-        await accept({
+        const incoming = {
           id: String(id),
           sender: m.from_user_id,
           text,
           reply: m.context_token,
-        });
+        };
+        if (attachments.length) {
+          incoming.loadAttachments = async (taskSignal) => {
+            const { loadAttachments } = await import("./inbound.mjs");
+            return loadAttachments("weixin", attachments, taskSignal, fetcher);
+          };
+        }
+        await accept(incoming);
       }
       if (
         typeof batch.get_updates_buf === "string" &&
@@ -303,6 +314,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
   return {
     identity: "weixin:" + auth.bot + ":" + auth.owner,
     owner: auth.owner,
+    typing: weixinTyping(call, auth.owner),
     send,
     sendFile,
     listen,

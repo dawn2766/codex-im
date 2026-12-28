@@ -103,6 +103,29 @@ async function setup(t, mock = accept, options = {}) {
   };
 }
 
+test("local progress separates callback acceptance, waiting and replies by channel without exposing text", async (t) => {
+  const { app } = await setup(t, (entry) =>
+    entry.data.data?.channel === "qq" ? { status: 403 } : accept(entry),
+  );
+  await sub(app, params());
+  const msg = message();
+  app.warm();
+  await app.publish(msg);
+  assert.equal(app.activity("weixin"), "sending");
+  await app.publish(message("qq"));
+  await waitFor(() => !app.status().pending);
+  assert.equal(app.activity("qq"), "failed");
+  assert.equal(app.activity("weixin"), "waiting");
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 125000);
+  assert.equal(app.activity("weixin"), "slow");
+  clock.mock.mockImplementation(() => now + 16 * 60000);
+  assert.equal(app.activity("weixin"), undefined);
+  clock.mock.restore();
+  await call(app, "reply", { message_id: msg.message_id, text: "done" });
+  assert.equal(app.activity("weixin"), undefined);
+});
+
 test("Dot event advertises an optional local route and accepts only one notification selector", async (t) => {
   const deliveryRoutes = routes();
   const { app, history, calls, auth, logs, snapshot } = await setup(t, accept, {
@@ -858,7 +881,7 @@ test("failed reply stays reserved after restart; write-ahead storage failure pre
   assert.equal(calls.length, 0);
 });
 
-test("limits: inbound 2000 code points, outbound 1800, bounded private context", async (t) => {
+test("limits: inbound 2000 code points, reply 4800, notify 1800, bounded private context", async (t) => {
   const { app, calls } = await setup(t);
   await sub(app, params());
   const m = { ...message(), text: "🐋".repeat(2000) };
@@ -870,7 +893,7 @@ test("limits: inbound 2000 code points, outbound 1800, bounded private context",
   await app.publish(m, "x".repeat(4096));
   await waitFor(() => !app.status().pending);
   const n = { channel: "weixin", text: "🐋".repeat(1800) };
-  const r = { message_id: m.message_id, text: n.text };
+  const r = { message_id: m.message_id, text: "🐋".repeat(4800) };
   assert.equal(
     (await call(app, "notify", { ...n, text: n.text + "1" })).error.code,
     -32602,

@@ -10,7 +10,7 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.8.0`。
+如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.9.0`。
 
 Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
@@ -47,15 +47,15 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
 
 ## 后续更新
 
-**从 0.7.x 更新**　保留原绑定和隧道，已有主动通知授权不会扩大。更新后启动接收，在 ChatGPT 的个人插件中选择「刷新工具」，再把「Dot」页最新指令交给原主会话。要在两个私聊都收定时提醒，请先[允许两个渠道主动通知](DOT.md#主动通知与定时提醒)。
+**从 0.7.x 或 0.8.x 更新**　保留原绑定和隧道，已有主动通知授权不会扩大。更新后启动接收，在 ChatGPT 的个人插件中选择「刷新工具」，再把「Dot」页最新指令交给原主会话。确认 `reply` 工具显示 4,800 个字符的上限，`notify` 仍为 1,800。要在两个私聊都收定时提醒，请先[允许两个渠道主动通知](DOT.md#主动通知与定时提醒)。
 
-**从 0.5 或 0.6 升到 0.8**　插件 ID、私有目录和本人 IM 绑定保持不变。旧版 Dot 的授权不会转移。原先使用 Dot 的用户请先在原服务撤销不再使用的授权，升级后核对「私聊」默认对话对象，并按[主会话指南](DOT.md)重新连接。普通 Codex 用户可以直接跳过 Dot。
+**从 0.5 或 0.6 升到 0.9**　插件 ID、私有目录和本人 IM 绑定保持不变。旧版 Dot 的授权不会转移。原先使用 Dot 的用户请先在原服务撤销不再使用的授权，升级后核对「私聊」默认对话对象，并按[主会话指南](DOT.md)重新连接。普通 Codex 用户可以直接跳过 Dot。
 
 先等待任务完成，在「后台」退出后台服务。若跟踪默认分支，执行 `codex plugin marketplace upgrade codex-im-labs` 后重新运行 `codex plugin add codex-im@codex-im-labs`。若市场固定在某个标签，普通刷新会保留原标签。可移除该市场后按目标标签重新添加。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.8.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.9.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -65,8 +65,8 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.8.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.8.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.9.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.9.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 
