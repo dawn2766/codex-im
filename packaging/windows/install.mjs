@@ -20,19 +20,29 @@ function within(base, p) {
   const rel = path.relative(base, p);
   return !!rel && !rel.startsWith(".."+path.sep) && rel !== ".." && !path.isAbsolute(rel);
 }
+// Normalize ordinary Windows short-name (8.3) and case aliases without following
+// junctions or symlinks. Check each segment instead of comparing the original
+// spelling with realpath: TEMP and LOCALAPPDATA can themselves use short names.
 async function directory(p) {
-  const st = await fs.lstat(p);
-  if (!st.isDirectory() || st.isSymbolicLink()) throw error(6);
-  const actual = await fs.realpath(p);
-  if (path.relative(path.resolve(p), actual) !== "") throw error(6);
+  const full = path.resolve(p), root = path.parse(full).root;
+  let actual = await fs.realpath(root);
+  for (const segment of full.slice(root.length).split(path.sep).filter(Boolean)) {
+    const next = path.join(actual,segment), st = await fs.lstat(next);
+    if (!st.isDirectory() || st.isSymbolicLink()) throw error(6);
+    const resolved = await fs.realpath(next);
+    if (path.relative(actual,path.dirname(resolved)) !== "") throw error(6);
+    actual = resolved;
+  }
+  return actual;
 }
 async function checkedFile(base, rel) {
   if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(rel) || rel.split("/").some(p => p === "." || p === ".." || p.endsWith(".") || /^(?:aux|con|nul|prn|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p)))
     throw error(3);
-  const p = path.resolve(base, rel);
-  const st = await fs.lstat(p);
-  if (!within(base,p) || !st.isFile() || st.isSymbolicLink() || path.relative(p,await fs.realpath(p)) !== "") throw error(3);
-  return p;
+  const p = path.resolve(base, rel), parent = await directory(path.dirname(p));
+  const resolved = await fs.realpath(p), st = await fs.lstat(p);
+  if (!within(base,p) || !within(base,resolved) || !st.isFile() || st.isSymbolicLink() ||
+      path.relative(parent,path.dirname(resolved)) !== "" || path.relative(path.join(parent,path.basename(p)),resolved) !== "") throw error(3);
+  return resolved;
 }
 async function copyVerified(source, stage, manifest) {
   if (manifest.product !== product || !/^\d+\.\d+\.\d+$/.test(manifest.version) || typeof manifest.files !== "object" || !manifest.files) throw error(3);
@@ -98,22 +108,23 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
   const [major,minor] = process.versions.node.split(".").map(Number);
   if (major<22 || major===22 && minor<16) throw error(2);
   if (!path.isAbsolute(local)) throw error(6);
-  const root = path.resolve(local,"Programs","Ternpost"), current = path.join(root,"app");
-  const source = path.resolve(setup,"..","app");
-  let manifest;
+  let source, manifest;
   try {
-    await directory(source); await directory(setup);
+    setup = await directory(setup);
+    source = await directory(path.resolve(setup,"..","app"));
     manifest = JSON.parse(await fs.readFile(await checkedFile(setup,"manifest.json"),"utf8"));
   } catch { throw error(3); }
-  if (source === current || within(root,source)) throw error(6);
-  await directory(local);
-  const parent = path.dirname(root);
+  local = await directory(local);
+  let parent = path.join(local,"Programs");
   await fs.mkdir(parent,{recursive:true});
-  await directory(parent);
+  parent = await directory(parent);
+  let root = path.join(parent,"Ternpost");
   let fresh = false;
   try { await fs.mkdir(root); fresh = true; }
   catch (e) {if (e.code !== "EEXIST") throw e;}
-  await directory(root);
+  root = await directory(root);
+  const current = path.join(root,"app");
+  if (path.relative(root,source) === "" || within(root,source)) throw error(6);
   if (fresh) await fs.writeFile(path.join(root,marker),product,{flag:"wx"});
   if (!(await exists(path.join(root,marker))) || await fs.readFile(await checkedFile(root,marker),"utf8") !== product) throw error(6);
   const lock = path.join(root,".install-lock");

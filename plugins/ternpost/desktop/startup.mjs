@@ -9,14 +9,15 @@ const pref = "desktop-login.json";
 function message(publicMessage) {
   return Object.assign(Error(publicMessage), { publicMessage });
 }
-function link(
+export function loginShortcut(
   enabled,
   launch = fileURLToPath(new URL("./windows/Launch.vbs", import.meta.url)),
+  testFolder,
 ) {
   // Use a known-folder lookup (supports redirected Startup) and verify the marker AND exact launch target.
   const code =
-    "$ErrorActionPreference='Stop';$p=[Console]::In.ReadToEnd()|ConvertFrom-Json;$w=New-Object -ComObject WScript.Shell;" +
-    "$l=Join-Path $w.SpecialFolders.Item('Startup') 'Ternpost Listener.lnk';$x=$w.CreateShortcut($l);" +
+    "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);$p=[Console]::In.ReadToEnd()|ConvertFrom-Json;$w=New-Object -ComObject WScript.Shell;" +
+    "$folder=if($p.testFolder){$p.testFolder}else{$w.SpecialFolders.Item('Startup')};$l=Join-Path $folder 'Ternpost Listener.lnk';$x=$w.CreateShortcut($l);" +
     "$exe=Join-Path $env:SystemRoot 'System32\\wscript.exe';$argsText=([char]34)+$p.launch+([char]34)+' --login';$marker='Ternpost desktop: opt-in listener';" +
     "$exists=[IO.File]::Exists($l);if($exists -and ($x.Description -ne $marker -or $x.TargetPath -ne $exe -or $x.Arguments -ne $argsText)){throw 'Name in use'};" +
     "if($p.enabled){$x.TargetPath=$exe;$x.Arguments=$argsText;$x.Description=$marker;$x.WorkingDirectory=[IO.Path]::GetDirectoryName($p.launch);$x.WindowStyle=7;$x.Save()}elseif($exists){[IO.File]::Delete($l)}";
@@ -42,7 +43,7 @@ function link(
           : ok(),
     );
     child.stdin.on("error", () => {});
-    child.stdin.end(JSON.stringify({ enabled, launch }));
+    child.stdin.end(JSON.stringify({ enabled, launch, testFolder }));
   });
 }
 async function footprint(channel) {
@@ -70,7 +71,7 @@ export function createStartup(
   supervisor,
   {
     platform = process.platform,
-    edit = link,
+    edit = loginShortcut,
     scope = footprint,
     read = () => readJSON(pref, {}),
     write = (p) => save(pref, p),

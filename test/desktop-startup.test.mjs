@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStartup } from "../plugins/ternpost/desktop/startup.mjs";
+import {
+  createStartup,
+  loginShortcut,
+} from "../plugins/ternpost/desktop/startup.mjs";
 function sample({ broken = false, platform = "win32" } = {}) {
   let prefs = {},
     links = [],
@@ -67,3 +70,26 @@ test("failed Windows shortcut install rolls back preferences; other platforms ha
   await a.s.restore();
   assert.deepEqual(a.links, []);
 });
+
+test(
+  "Windows login entry: create, verify ownership and remove a real Unicode shortcut in an isolated folder",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const { mkdtemp, writeFile, stat, rm, mkdir } =
+      await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = (await import("node:path")).default;
+    const temp = await mkdtemp(path.join(tmpdir(), "ternpost-login-optin-"));
+    t.after(() => rm(temp, { recursive: true, force: true }));
+    const startup = path.join(temp, "启动 测试"),
+      launcher = path.join(temp, "燕邮 Launch.vbs"),
+      shortcut = path.join(startup, "Ternpost Listener.lnk");
+    await mkdir(startup);
+    await writeFile(launcher, "' inert fixture");
+    await loginShortcut(true, launcher, startup);
+    assert.ok((await stat(shortcut)).size > 100);
+    await loginShortcut(true, launcher, startup);
+    await loginShortcut(false, launcher, startup);
+    await assert.rejects(stat(shortcut), { code: "ENOENT" });
+  },
+);
