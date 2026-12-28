@@ -13,6 +13,8 @@ codex plugin add ternpost@ternpost-labs
 
 首次安装将第一条换成 `codex plugin marketplace add dawn2766/codex-im`。需要支持插件市场的本机 Codex 和带 npm 的 Node.js 22.16+。
 
+若原市场固定在旧版标签，请按[切换固定版本](https://github.com/dawn2766/codex-im/blob/main/docs/DISTRIBUTION.md)操作，普通刷新会保留原标签。
+
 - **Codex-IM-Marketplace-0.4.0.zip** 可解压到固定目录作为本地市场。保留隐藏文件夹，执行 `codex plugin marketplace add "解压目录的绝对路径"` 后安装同一插件 ID。
 - **Codex-IM-Desktop-0.4.0-Windows.zip** 提供可选的 Windows 桌面和开始菜单入口。已用过独立控制台的用户请同步升级。完整解压并运行 `Install Codex IM.vbs`。两种 ZIP 均附校验文件。
 

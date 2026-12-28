@@ -45,6 +45,7 @@ codex plugin add ternpost@ternpost-labs
 <summary><b>已有旧版本、无法使用 Git 或想从 Windows 开始菜单打开？</b></summary>
 
 - **从 Git 市场升级**　先在「后台与诊断」退出旧后台，执行下列命令，重新打开设置并启动所需通道。保留旧插件 ID `ternpost@ternpost-labs`，升级沿用绑定和自选目录。
+- **之前安装时指定了版本标签**　请按[切换固定版本](docs/DISTRIBUTION.md)操作，普通刷新会保留原标签。
 - **本地市场 ZIP**　下载 [最新 Release](https://github.com/dawn2766/codex-im/releases/latest) 中的 `Codex-IM-Marketplace-*.zip`，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
 - **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
 - **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen weixin` 或 `npm run im -- listen qq`。

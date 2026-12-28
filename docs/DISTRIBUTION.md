@@ -12,6 +12,14 @@ codex plugin list -m ternpost-labs --json
 
 如需固定版本，首次添加时使用 `codex plugin marketplace add dawn2766/codex-im --ref v0.4.0`。默认跟踪分支的用户可通过 `codex plugin marketplace upgrade ternpost-labs` 刷新后重新执行安装命令。
 
+**已固定旧标签的用户**　普通刷新仍会保留原版本。先退出旧后台，移除旧市场来源，再添加目标标签。以下操作保留独立存放的账号配置。若 Windows 提示缓存正在使用，关闭占用旧版本的 Codex 会话后再安装。
+
+```sh
+codex plugin marketplace remove ternpost-labs
+codex plugin marketplace add dawn2766/codex-im --ref v0.4.0
+codex plugin add ternpost@ternpost-labs
+```
+
 Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
 ## 可下载的安装包
