@@ -1,6 +1,6 @@
 // Test-process-only preload: exercise the real CLI listener with no provider traffic.
 globalThis.fetch = async (_url, init) => {
-  if (process.env.TERNPOST_FIXTURE_REVOKED === "1")
+  if (process.env.CODEX_IM_FIXTURE_REVOKED === "1")
     return new Response("{}", { status: 401 });
   const signal = init?.signal;
   return new Promise((_, reject) => {

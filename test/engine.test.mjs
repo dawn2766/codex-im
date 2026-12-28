@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { Bridge } from "../plugins/ternpost/src/bridge.mjs";
-import { Codex, GroupCodex } from "../plugins/ternpost/src/codex.mjs";
+import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
+import { Codex, GroupCodex } from "../plugins/codex-im/src/codex.mjs";
 import {
   effortName,
   promptText,
-} from "../plugins/ternpost/src/permissions.mjs";
+} from "../plugins/codex-im/src/permissions.mjs";
 
 const full = "danger-full-access";
 const workspace = process.cwd();

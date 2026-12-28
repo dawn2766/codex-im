@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openHttp } from "../plugins/ternpost/desktop/http.mjs";
-import { createPicker } from "../plugins/ternpost/desktop/browse.mjs";
+import { openHttp } from "../plugins/codex-im/desktop/http.mjs";
+import { createPicker } from "../plugins/codex-im/desktop/browse.mjs";
 async function example(t) {
   let clock = 100000,
     calls = [];
@@ -29,7 +29,7 @@ async function example(t) {
       headers: {
         Origin: origin,
         "Content-Type": "application/json",
-        "X-Ternpost": "1",
+        "X-Codex-IM": "1",
         ...headers,
       },
       body: JSON.stringify(body),
@@ -46,7 +46,7 @@ async function example(t) {
       ticket,
       cookie,
       csrf,
-      headers: { cookie: cookie.split(";")[0], "X-Ternpost-CSRF": csrf },
+      headers: { cookie: cookie.split(";")[0], "X-Codex-IM-CSRF": csrf },
     };
   };
   return { app, origin, request, issue, calls, advance: (n) => (clock += n) };
@@ -101,7 +101,7 @@ test("only authenticated, same-origin JSON actions are routed; reads cannot chan
     ["state", {}, { ...h, Origin: "null" }, 403],
     ["state", {}, { ...h, "Sec-Fetch-Site": "cross-site" }, 403],
     ["state", {}, { ...h, "Content-Type": "text/plain" }, 415],
-    ["state", {}, { ...h, "X-Ternpost": "" }, 403],
+    ["state", {}, { ...h, "X-Codex-IM": "" }, 403],
     ["stop", { channel: "sms" }, h, 400],
     ["unbind", { channel: "qq", extra: true }, h, 400],
     ["answer", { value: "x".repeat(1000) }, h, 400],
@@ -143,7 +143,7 @@ test("static control-room files have explicit paths and MIME types", async (t) =
   for (const [name, type] of [
     ["app.js", "text/javascript"],
     ["app.css", "text/css"],
-    ["icon.png", "image/png"],
+    ["codex-im-69ceac2d.png", "image/png"],
   ]) {
     const r = await fetch(w.origin + "/" + name);
     assert.equal(r.status, 200);

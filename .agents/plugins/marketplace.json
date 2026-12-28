@@ -1,14 +1,14 @@
 {
-  "name": "ternpost-labs",
+  "name": "codex-im-labs",
   "interface": {
     "displayName": "Codex IM"
   },
   "plugins": [
     {
-      "name": "ternpost",
+      "name": "codex-im",
       "source": {
         "source": "local",
-        "path": "./plugins/ternpost"
+        "path": "./plugins/codex-im"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -8,7 +8,7 @@
 | --- | --- |
 | IM 工作区 | `CODEX_HOME/im`，未指定则为 `~/.codex/im`。启动接收或保存设置时创建。可换成已存在的绝对路径。微信和 QQ 私聊共享工作区，各有独立会话 |
 | Codex 历史 | 由本机 Codex 管理。`/new` 解除自动会话关联，旧对话仍在。群聊使用临时上下文 |
-| 插件设置与凭据 | Windows 为 `%LOCALAPPDATA%\ternpost`，其他系统为 `$XDG_CONFIG_HOME/ternpost` 或 `~/.config/ternpost`。`TERNPOST_HOME` 可指定另外的独立目录 |
+| 插件设置与凭据 | Windows 为 `%LOCALAPPDATA%\codex-im`，其他系统为 `$XDG_CONFIG_HOME/codex-im` 或 `~/.config/codex-im`。`CODEX_IM_HOME` 可指定独立的私有目录。升级前请看[旧版迁移](DISTRIBUTION.md#迁移旧版) |
 | 通道状态 | 私有目录下的 `qq.state.json` 与 `weixin.state.json`。含会话引用、去重记录、私聊覆盖值、接收游标或群授权候选项。不要分享这些文件 |
 | 启动与诊断 | Windows 登录恢复默认关闭。启用时只记录已在本机启动的受管通道。更换绑定、目录、权限或模型后需重新开启。日志记录通道状态变更，达到 32 KiB 时轮转 |
 
@@ -62,4 +62,4 @@ Windows 使用当前用户的 DPAPI 保护凭据。其他平台使用本地私�
 | 有外部监听 | 在原终端停止对应进程。管理器只回收已确认退出的受管锁。不要删除活跃锁或账号文件 |
 | 想断开绑定 | 在连接管理中停止接收并解绑。如需撤销平台授权，还需在微信或 QQ 端操作。退出后台后再移除插件 |
 
-源码模式下，`npm run im -- doctor` 仅读取本机状态。`setup` 是交互向导。`init` 只创建新配置。命令行手动绑定 QQ 使用本机环境变量 `TERNPOST_QQ_SECRET` 和私聊一次性短语。不要粘贴凭据到聊天、日志或问题报告。
+源码模式下，`npm run im -- doctor` 仅读取本机状态。`setup` 是交互向导。`init` 只创建新配置。命令行手动绑定 QQ 使用本机环境变量 `CODEX_IM_QQ_SECRET` 和私聊一次性短语。不要粘贴凭据到聊天、日志或问题报告。

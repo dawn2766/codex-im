@@ -2,25 +2,58 @@
 
 ## 从 Codex 安装
 
-当前仓库提供 [Codex 插件市场清单](../.agents/plugins/marketplace.json)。客户端会把插件复制到本机缓存。安装后可以在其他目录运行，无需保留源码仓库或单独的 Windows 快捷方式。插件技术 ID `ternpost@ternpost-labs` 与旧版兼容。
+当前仓库提供 [Codex 插件市场清单](../.agents/plugins/marketplace.json)。客户端会把插件复制到本机缓存。安装后可以在其他目录运行，无需保留源码仓库或单独的 Windows 快捷方式。**已装 0.4.0 或更早版本请先[迁移旧版](#迁移旧版)。**
 
 ```sh
 codex plugin marketplace add dawn2766/codex-im
-codex plugin add ternpost@ternpost-labs
-codex plugin list -m ternpost-labs --json
+codex plugin add codex-im@codex-im-labs
+codex plugin list -m codex-im-labs --json
 ```
 
-如需固定版本，首次添加时使用 `codex plugin marketplace add dawn2766/codex-im --ref v0.4.0`。默认跟踪分支的用户可通过 `codex plugin marketplace upgrade ternpost-labs` 刷新后重新执行安装命令。
+如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.5.0`。
 
-**已固定旧标签的用户**　普通刷新仍会保留原版本。先退出旧后台，移除旧市场来源，再添加目标标签。以下操作保留独立存放的账号配置。若 Windows 提示缓存正在使用，关闭占用旧版本的 Codex 会话后再安装。
+Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
+
+## 迁移旧版
+
+0.5.0 的插件 ID 为 `codex-im@codex-im-labs`。旧市场无法直接升级到这个 ID。以下步骤适用于在原电脑、原系统账户下迁移 0.4.0。更早的版本也请先停用旧入口并备份，未确认凭据格式时请重新扫码。
+
+1. **退出旧后台。** 等待当前任务完成，关闭已启用的 Windows 登录恢复，在「后台与诊断」退出后台。独立监听在原终端停止。若安装过 Windows 版，先从快捷方式属性记下旧安装路径，再取消任务栏和开始菜单的固定，仅删除指向旧安装的桌面与开始菜单快捷方式。
+2. **确认来源。** 运行下方两条命令。按 Codex IM 的显示名、发行版本和仓库或本地市场路径核对，记下旧插件完整 ID 和旧市场名称。已安装的新 ID 应保留。只用独立控制台的用户可跳过插件卸载。
+
+   ```sh
+   codex plugin list --json
+   codex plugin marketplace list --json
+   ```
+
+3. **备份并复制私有数据。** 默认旧目录名为旧插件 ID 中 `@` 前的部分，位于 Windows 的 `%LOCALAPPDATA%` 或其他系统的 `$XDG_CONFIG_HOME`（默认 `~/.config`）下。独立控制台用户可从旧安装路径的 `Programs` 与 `app` 之间找到原目录名。若自定义过私有目录，使用原实际位置。保留原件，在**空的**[新版私有目录](CONFIG.md#目录与数据)中仅复制下列现有文件，限制为当前用户读写。目标已有配置或绑定时请停止复制，避免覆盖或混合账户。
+
+   | 内容 | 保留的文件 |
+   | --- | --- |
+   | 工作区、对话设置、群授权 | `config.json` |
+   | 微信绑定及会话状态 | `weixin.auth.json`、`weixin.state.json` |
+   | QQ 绑定及会话状态 | `qq.auth.json`、`qq.state.json` |
+
+   不复制锁、日志、运行缓存、`desktop-control.json` 或 `desktop-login.json`。新目录可用 `CODEX_IM_HOME` 指定。仅通过环境变量提供 QQ 密钥时，改用 `CODEX_IM_QQ_SECRET`。凭据留在本机，Windows 的凭据由当前用户 DPAPI 保护。默认工作区仍为 `~/.codex/im`，无需搬动工作文件或 Codex 历史。
+
+4. **移除旧注册。** 把下列占位文字替换为第 2 步核对的值。只有在旧市场为该插件专用时才移除它。Windows 若提示占用，先关闭使用旧插件的 Codex 会话再试。
+
+   ```sh
+   codex plugin remove "旧插件完整ID"
+   codex plugin marketplace remove "旧市场名称"
+   ```
+
+5. **安装并核对。** 按[安装步骤](#从-codex-安装)添加新市场及插件，按需重装 [Windows 入口](windows-install.md)。重开 Codex 并新建对话，输入「打开 Codex IM 设置」。检查账号、工作区、权限、群授权和文件导出目录，再启动接收。私聊发送 `/status` 和 `/config` 验证，必要时重新扫码、开启登录恢复并重新固定新版快捷方式。保留备份直至验证完成。
+
+## 后续更新
+
+已经使用 `codex-im-labs` 的用户先退出后台。若跟踪默认分支，执行 `codex plugin marketplace upgrade codex-im-labs` 后重新运行 `codex plugin add codex-im@codex-im-labs`。若市场固定在某个标签，普通刷新会保留原标签。可移除该市场后按目标标签重新添加。
 
 ```sh
-codex plugin marketplace remove ternpost-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.4.0
-codex plugin add ternpost@ternpost-labs
+codex plugin marketplace remove codex-im-labs
+codex plugin marketplace add dawn2766/codex-im --ref v0.5.0
+codex plugin add codex-im@codex-im-labs
 ```
-
-Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
 ## 可下载的安装包
 
@@ -28,8 +61,8 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.4.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add ternpost@ternpost-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.4.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.5.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.5.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 
@@ -39,4 +72,4 @@ GitHub 自托管市场已可分发。官方公共目录对本地 stdio MCP 插�
 
 ## 维护者
 
-同步 `package.json`、`package-lock.json` 和插件清单版本，将锁文件复制为 `plugins/ternpost/runtime-lock.json`。执行[验证流程](QUALITY.md) 后用 `python scripts/package-desktop.py` 构建两个确定性 ZIP。新增运行时文件时同步更新打包白名单。发布前核对包内文件与校验值，禁止带入真实账号、日志、密钥、运行缓存或个人目录。
+同步 `package.json`、`package-lock.json` 和插件清单版本，将锁文件复制为 `plugins/codex-im/runtime-lock.json`。执行[验证流程](QUALITY.md) 后用 `python scripts/package-desktop.py` 构建两个确定性 ZIP。新增运行时文件时同步更新打包白名单。发布前核对包内文件与校验值，禁止带入真实账号、日志、密钥、运行缓存或个人目录。

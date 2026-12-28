@@ -16,13 +16,13 @@ import {
   readExport,
   fileLimitMiB,
   FileSelectionError,
-} from "../plugins/ternpost/src/files.mjs";
-import { config, save } from "../plugins/ternpost/src/config.mjs";
-import { notifyFile } from "../plugins/ternpost/src/services.mjs";
-import { handle } from "../plugins/ternpost/src/mcp.mjs";
+} from "../plugins/codex-im/src/files.mjs";
+import { config, save } from "../plugins/codex-im/src/config.mjs";
+import { notifyFile } from "../plugins/codex-im/src/services.mjs";
+import { handle } from "../plugins/codex-im/src/mcp.mjs";
 const fixture = Buffer.from("%PDF-1.4\noriginal payload\n%%EOF");
 async function make(t) {
-  const base = await mkdtemp(path.join(os.tmpdir(), "ternpost-export-test-"));
+  const base = await mkdtemp(path.join(os.tmpdir(), "codex-im-export-test-"));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = path.join(base, "out");
   await mkdir(root);
@@ -41,12 +41,12 @@ async function make(t) {
 }
 test("v0.1 config upgrades without granting file export or changing owner/thread or unknown settings", async (t) => {
   const { base, root } = await make(t);
-  const old = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = path.join(base, "state");
+  const old = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = path.join(base, "state");
   t.after(() =>
     old === undefined
-      ? delete process.env.TERNPOST_HOME
-      : (process.env.TERNPOST_HOME = old),
+      ? delete process.env.CODEX_IM_HOME
+      : (process.env.CODEX_IM_HOME = old),
   );
   await save("config.json", {
     workspace: root,
@@ -133,12 +133,12 @@ test("limits enforce local consent, zero-length, per-platform cap and invalid co
 });
 test("native MCP and direct notification integrate guarded file snapshot with fixed identity and WeChat context", async (t) => {
   const { root, cfg, base } = await make(t);
-  const old = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = path.join(base, "state");
+  const old = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = path.join(base, "state");
   t.after(() =>
     old === undefined
-      ? delete process.env.TERNPOST_HOME
-      : (process.env.TERNPOST_HOME = old),
+      ? delete process.env.CODEX_IM_HOME
+      : (process.env.CODEX_IM_HOME = old),
   );
   await save("weixin.state.json", { identity: "bound-one", reply: "ctx" });
   let sent;
@@ -203,12 +203,12 @@ test("export root itself cannot be a credential directory or aliased private ser
   const state = path.join(base, "state");
   await mkdir(state);
   await writeFile(path.join(state, "ordinary.txt"), "test");
-  const old = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = state;
+  const old = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = state;
   t.after(() =>
     old === undefined
-      ? delete process.env.TERNPOST_HOME
-      : (process.env.TERNPOST_HOME = old),
+      ? delete process.env.CODEX_IM_HOME
+      : (process.env.CODEX_IM_HOME = old),
   );
   const alias = path.join(root, "stateAlias");
   await symlink(

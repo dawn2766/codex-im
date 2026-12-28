@@ -10,35 +10,35 @@ import path from "node:path";
 import {
   createSupervisor,
   recentEvents,
-} from "../plugins/ternpost/desktop/supervisor.mjs";
+} from "../plugins/codex-im/desktop/supervisor.mjs";
 import {
   startControl,
   openControl,
   isRunning,
   stopControl,
   restoreLogin,
-} from "../plugins/ternpost/desktop/launch.mjs";
-import { file, save, saveCredential } from "../plugins/ternpost/src/config.mjs";
+} from "../plugins/codex-im/desktop/launch.mjs";
+import { file, save, saveCredential } from "../plugins/codex-im/src/config.mjs";
 const configModule = new URL(
-  "../plugins/ternpost/src/config.mjs",
+  "../plugins/codex-im/src/config.mjs",
   import.meta.url,
 ).href;
 const launchFile = fileURLToPath(
-  new URL("../plugins/ternpost/desktop/launch.mjs", import.meta.url),
+  new URL("../plugins/codex-im/desktop/launch.mjs", import.meta.url),
 );
 const entryVbs = fileURLToPath(
-  new URL("../plugins/ternpost/desktop/windows/Launch.vbs", import.meta.url),
+  new URL("../plugins/codex-im/desktop/windows/Launch.vbs", import.meta.url),
 );
 const exec = promisify(execFile);
 async function temp(t) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "ternpost-desktop-")),
-    old = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = dir;
+  const dir = await mkdtemp(path.join(os.tmpdir(), "codex-im-desktop-")),
+    old = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = dir;
   return {
     dir,
     async close() {
-      if (old === undefined) delete process.env.TERNPOST_HOME;
-      else process.env.TERNPOST_HOME = old;
+      if (old === undefined) delete process.env.CODEX_IM_HOME;
+      else process.env.CODEX_IM_HOME = old;
       await rm(dir, {
         recursive: true,
         force: true,
@@ -101,7 +101,7 @@ test("managed listener starts once, stays isolated, stops gracefully and does no
     assert.equal(kids.length, 1);
     assert.match(
       await readFile(file("qq.lock"), "utf8"),
-      /^ternpost-desktop\/1 /,
+      /^codex-im-desktop\/1 /,
     );
     assert.equal((await m.status("weixin")).state, "stopped");
     await m.stop("qq");
@@ -112,7 +112,7 @@ test("managed listener starts once, stays isolated, stops gracefully and does no
     assert.match((await recentEvents()).join("\n"), /qq started/);
     assert.doesNotMatch(
       await readFile(file("desktop-events.log"), "utf8"),
-      /ternpost-desktop\/1|\.mjs|http:/,
+      /codex-im-desktop\/1|\.mjs|http:/,
     );
   } finally {
     await m.close();
@@ -288,12 +288,12 @@ test(
         import.meta.url,
       ).href;
       const cli = fileURLToPath(
-        new URL("../plugins/ternpost/src/cli.mjs", import.meta.url),
+        new URL("../plugins/codex-im/src/cli.mjs", import.meta.url),
       );
       child = fork(cli, ["listen", "weixin", "--managed"], {
         env: {
           ...process.env,
-          TERNPOST_LISTENER_ID: "00000000-0000-0000-0000-000000000001",
+          CODEX_IM_LISTENER_ID: "00000000-0000-0000-0000-000000000001",
         },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
         windowsHide: true,
@@ -306,7 +306,7 @@ test(
       await waitFor(() => ready);
       assert.match(
         await readFile(file("weixin.lock"), "utf8"),
-        /^ternpost-desktop/,
+        /^codex-im-desktop/,
       );
       child.disconnect();
       await waitFor(() => child.exitCode !== null);
@@ -326,7 +326,7 @@ test(
 test("expired WeChat credentials stop promptly and ask to re-pair instead of reconnecting", async (t) => {
   const tmp = await temp(t),
     cli = fileURLToPath(
-      new URL("../plugins/ternpost/src/cli.mjs", import.meta.url),
+      new URL("../plugins/codex-im/src/cli.mjs", import.meta.url),
     );
   const preload = new URL(
     "../scripts/fixtures/desktop-no-network.mjs",
@@ -340,8 +340,8 @@ test("expired WeChat credentials stop promptly and ask to re-pair instead of rec
       return fork(cli, ["listen", c, "--managed"], {
         env: {
           ...process.env,
-          TERNPOST_LISTENER_ID: id,
-          TERNPOST_FIXTURE_REVOKED: "1",
+          CODEX_IM_LISTENER_ID: id,
+          CODEX_IM_FIXTURE_REVOKED: "1",
         },
         execArgv: ["--import", preload],
         windowsHide: true,

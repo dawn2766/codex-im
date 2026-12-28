@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, realpath, rm, readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import { version } from "../plugins/ternpost/src/version.mjs";
+import { version } from "../plugins/codex-im/src/version.mjs";
 
 const zip = await realpath("dist/Codex-IM-Marketplace-" + version + ".zip");
 const bin = process.argv[2] || "codex";
@@ -20,14 +20,14 @@ try {
   await mkdir(root);
   process.env.CODEX_HOME = path.join(temp, "codex");
   await mkdir(process.env.CODEX_HOME);
-  process.env.TERNPOST_HOME = home;
-  delete process.env.TERNPOST_QQ_SECRET;
+  process.env.CODEX_IM_HOME = home;
+  delete process.env.CODEX_IM_QQ_SECRET;
   const opts = { windowsHide: true, timeout: 60000 };
   await exec("tar", ["-xf", zip, "-C", root], opts);
   await exec(bin, ["plugin", "marketplace", "add", root], opts);
   const { stdout } = await exec(
     bin,
-    ["plugin", "add", "ternpost@ternpost-labs", "--json"],
+    ["plugin", "add", "codex-im@codex-im-labs", "--json"],
     opts,
   );
   const { installedPath, version: installed } = JSON.parse(stdout);

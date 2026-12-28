@@ -14,35 +14,35 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   createSettings,
   qrImage,
-} from "../plugins/ternpost/desktop/settings.mjs";
+} from "../plugins/codex-im/desktop/settings.mjs";
 import {
   config,
   file,
   save,
   credential,
   acquire,
-} from "../plugins/ternpost/src/config.mjs";
-import { modelName } from "../plugins/ternpost/src/permissions.mjs";
-import { Codex } from "../plugins/ternpost/src/codex.mjs";
+} from "../plugins/codex-im/src/config.mjs";
+import { modelName } from "../plugins/codex-im/src/permissions.mjs";
+import { Codex } from "../plugins/codex-im/src/codex.mjs";
 import { EventEmitter } from "node:events";
-import { makeStore } from "../plugins/ternpost/src/bridge.mjs";
+import { makeStore } from "../plugins/codex-im/src/bridge.mjs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 async function fixture(t, options = {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ternpost-desktop-test-")),
-    old = process.env.TERNPOST_HOME,
+  const root = await mkdtemp(path.join(os.tmpdir(), "codex-im-desktop-test-")),
+    old = process.env.CODEX_IM_HOME,
     oldCodex = process.env.CODEX_HOME;
-  process.env.TERNPOST_HOME = path.join(root, "private");
+  process.env.CODEX_IM_HOME = path.join(root, "private");
   process.env.CODEX_HOME = path.join(root, ".codex");
   const dir = path.join(root, "workspace");
   await mkdir(dir);
-  await mkdir(process.env.TERNPOST_HOME);
+  await mkdir(process.env.CODEX_IM_HOME);
   const api = createSettings(options);
   t.after(async () => {
     await api.close();
-    if (old === undefined) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = old;
+    if (old === undefined) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = old;
     if (oldCodex === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = oldCodex;
     await rm(root, { recursive: true, force: true });
@@ -239,7 +239,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
     { ...edits, workspace: path.parse(dir).root },
     { ...edits, workspace: "", filesEnabled: true, fileRoot: "" },
     { ...edits, codexPath: process.execPath },
-    { ...edits, filesEnabled: true, fileRoot: process.env.TERNPOST_HOME },
+    { ...edits, filesEnabled: true, fileRoot: process.env.CODEX_IM_HOME },
   ])
     await assert.rejects(api.configure({ revision, config: conf }), {
       statusCode: 400,
@@ -524,7 +524,7 @@ test("a confirmed dead, marked desktop QR/config lock can be recovered; ordinary
   assert.equal(dead.status, 0);
   await writeFile(
     file("weixin.lock"),
-    "ternpost-desktop/1 " + dead.pid + " " + randomUUID(),
+    "codex-im-desktop/1 " + dead.pid + " " + randomUUID(),
   );
   await api.unbind({ channel: "weixin" });
   await absent(file("weixin.lock"));

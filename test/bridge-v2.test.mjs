@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Codex, RPC, turnBudget } from "../plugins/ternpost/src/codex.mjs";
-import { Bridge } from "../plugins/ternpost/src/bridge.mjs";
+import { Codex, RPC, turnBudget } from "../plugins/codex-im/src/codex.mjs";
+import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 import {
   permissionName,
   sandboxFor,
   presetName,
-} from "../plugins/ternpost/src/permissions.mjs";
+} from "../plugins/codex-im/src/permissions.mjs";
 const initialStore = () => ({
   data: { seen: [], thread: "old" },
   async update(p) {

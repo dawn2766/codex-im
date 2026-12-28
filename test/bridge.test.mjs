@@ -5,17 +5,17 @@ import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { Codex, RPC } from "../plugins/ternpost/src/codex.mjs";
-import { Bridge, makeStore } from "../plugins/ternpost/src/bridge.mjs";
+import { Codex, RPC } from "../plugins/codex-im/src/codex.mjs";
+import { Bridge, makeStore } from "../plugins/codex-im/src/bridge.mjs";
 import {
   acquire,
   defaults,
   save,
   config,
   boundedText,
-} from "../plugins/ternpost/src/config.mjs";
-import { handle } from "../plugins/ternpost/src/mcp.mjs";
-import { qqChannel } from "../plugins/ternpost/src/qq.mjs";
+} from "../plugins/codex-im/src/config.mjs";
+import { handle } from "../plugins/codex-im/src/mcp.mjs";
+import { qqChannel } from "../plugins/codex-im/src/qq.mjs";
 const id = "11111111-2222-3333-4444-555555555555",
   fixture = fileURLToPath(
     new URL("../scripts/fixtures/appserver.mjs", import.meta.url),
@@ -55,7 +55,7 @@ test("real stdio handshake, new and resumed thread, only final text even if even
   );
 });
 test("different workspace and invalid thread ID rejected before resume", async (t) => {
-  const d = await mkdtemp(path.join(os.tmpdir(), "ternpost-work-")),
+  const d = await mkdtemp(path.join(os.tmpdir(), "codex-im-work-")),
     c = client(d);
   t.after(async () => {
     c.close();
@@ -158,12 +158,12 @@ test("busy gives a response without parallel Codex turns; status, bounds and int
   assert.equal(interrupted.active, null);
 });
 test("local state initialization, serial updates, restart identity partition and per-channel lock", async (t) => {
-  const previous = process.env.TERNPOST_HOME;
-  const tempHome = await mkdtemp(path.join(os.tmpdir(), "ternpost-test-"));
-  process.env.TERNPOST_HOME = tempHome;
+  const previous = process.env.CODEX_IM_HOME;
+  const tempHome = await mkdtemp(path.join(os.tmpdir(), "codex-im-test-"));
+  process.env.CODEX_IM_HOME = tempHome;
   t.after(async () => {
-    if (previous == null) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = previous;
+    if (previous == null) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = previous;
     await rm(tempHome, { recursive: true, force: true, maxRetries: 4 });
   });
   await save("config.json", defaults, true);

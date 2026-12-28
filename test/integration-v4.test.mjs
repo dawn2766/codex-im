@@ -16,25 +16,25 @@ import {
   save,
   ensureWorkspace,
   defaultWorkspace,
-} from "../plugins/ternpost/src/config.mjs";
-import { readExport } from "../plugins/ternpost/src/files.mjs";
-import { handle } from "../plugins/ternpost/src/mcp.mjs";
+} from "../plugins/codex-im/src/config.mjs";
+import { readExport } from "../plugins/codex-im/src/files.mjs";
+import { handle } from "../plugins/codex-im/src/mcp.mjs";
 import {
   notify,
   notifyFile,
   status,
-} from "../plugins/ternpost/src/services.mjs";
-import { weixinChannel } from "../plugins/ternpost/src/weixin.mjs";
-import { ApiError } from "../plugins/ternpost/src/net.mjs";
+} from "../plugins/codex-im/src/services.mjs";
+import { weixinChannel } from "../plugins/codex-im/src/weixin.mjs";
+import { ApiError } from "../plugins/codex-im/src/net.mjs";
 
 async function local(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "codex-im-v4-"));
   const old = {
     CODEX_HOME: process.env.CODEX_HOME,
-    TERNPOST_HOME: process.env.TERNPOST_HOME,
+    CODEX_IM_HOME: process.env.CODEX_IM_HOME,
   };
   process.env.CODEX_HOME = path.join(dir, ".codex");
-  process.env.TERNPOST_HOME = path.join(dir, "private");
+  process.env.CODEX_IM_HOME = path.join(dir, "private");
   t.after(async () => {
     for (const [name, value] of Object.entries(old)) {
       if (value === undefined) delete process.env[name];

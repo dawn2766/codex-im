@@ -3,9 +3,9 @@ import { performance } from "node:perf_hooks";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
-import { Bridge, makeStore } from "../plugins/ternpost/src/bridge.mjs";
-const home = await mkdtemp(path.join(os.tmpdir(), "ternpost-bench-"));
-process.env.TERNPOST_HOME = home;
+import { Bridge, makeStore } from "../plugins/codex-im/src/bridge.mjs";
+const home = await mkdtemp(path.join(os.tmpdir(), "codex-im-bench-"));
+process.env.CODEX_IM_HOME = home;
 try {
   const s = await makeStore("weixin", "fixture"),
     svc = { owner: "o", async send() {} },

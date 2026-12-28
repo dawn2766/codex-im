@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
-const cli = process.argv[2] || "plugins/ternpost/src/cli.mjs";
+const cli = process.argv[2] || "plugins/codex-im/src/cli.mjs";
 const proc = spawn(process.execPath, [cli, "mcp"], {
   stdio: ["pipe", "pipe", "pipe"],
   windowsHide: true,
@@ -36,7 +36,7 @@ for (const [id, method, params] of [
 proc.stdin.end();
 try {
   assert.equal(await wait, 0);
-  assert.equal(data[0].result.serverInfo.name, "ternpost");
+  assert.equal(data[0].result.serverInfo.name, "codex-im");
   assert.deepEqual(
     data[1].result.tools.map((x) => x.name),
     ["status", "notify", "notify_file", "notify_group", "open_settings"],

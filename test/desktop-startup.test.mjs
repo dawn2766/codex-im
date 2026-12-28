@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   createStartup,
   loginShortcut,
-} from "../plugins/ternpost/desktop/startup.mjs";
+} from "../plugins/codex-im/desktop/startup.mjs";
 function sample({ broken = false, platform = "win32" } = {}) {
   let prefs = {},
     links = [],
@@ -85,7 +85,7 @@ test(
       await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
     const path = (await import("node:path")).default;
-    const temp = await mkdtemp(path.join(tmpdir(), "ternpost-login-optin-"));
+    const temp = await mkdtemp(path.join(tmpdir(), "codex-im-login-optin-"));
     t.after(() =>
       rm(temp, {
         recursive: true,
@@ -96,7 +96,7 @@ test(
     );
     const startup = path.join(temp, "启动 测试"),
       launcher = path.join(temp, "燕邮 Launch.vbs"),
-      shortcut = path.join(startup, "Ternpost Listener.vbs");
+      shortcut = path.join(startup, "Codex IM Listener.vbs");
     await mkdir(startup);
     const receipt = path.join(temp, "login-receipt.txt");
     const command =

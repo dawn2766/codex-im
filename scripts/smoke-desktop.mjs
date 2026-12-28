@@ -14,26 +14,26 @@ import {
   config,
   save,
   saveCredential,
-} from "../plugins/ternpost/src/config.mjs";
+} from "../plugins/codex-im/src/config.mjs";
 import {
   openControl,
   stopControl,
   isRunning,
-} from "../plugins/ternpost/desktop/launch.mjs";
+} from "../plugins/codex-im/desktop/launch.mjs";
 
 const exec = promisify(execFile);
 const browserBin = process.argv[2];
 const captures = process.argv[3];
-const root = await mkdtemp(path.join(os.tmpdir(), "ternpost-gui-e2e-"));
+const root = await mkdtemp(path.join(os.tmpdir(), "codex-im-gui-e2e-"));
 const home = path.join(root, "data");
 await mkdir(home);
-process.env.TERNPOST_HOME = home;
+process.env.CODEX_IM_HOME = home;
 process.env.CODEX_HOME = path.join(root, ".codex");
-delete process.env.TERNPOST_QQ_SECRET;
+delete process.env.CODEX_IM_QQ_SECRET;
 process.env.NODE_OPTIONS =
   "--import=" + new URL("./fixtures/desktop-poll.mjs", import.meta.url).href;
 const dir = fileURLToPath(
-  new URL("../plugins/ternpost/desktop/", import.meta.url),
+  new URL("../plugins/codex-im/desktop/", import.meta.url),
 );
 const expected = JSON.parse(
   await readFile(path.join(dir, "../.codex-plugin/plugin.json"), "utf8"),
@@ -53,10 +53,10 @@ const api = async (origin, action, data, cookie = "") => {
     method: "POST",
     headers: {
       origin,
-      "x-ternpost": "1",
+      "x-codex-im": "1",
       "content-type": "application/json",
       cookie,
-      ...(cookie ? { "x-ternpost-csrf": csrf } : {}),
+      ...(cookie ? { "x-codex-im-csrf": csrf } : {}),
     },
     body: JSON.stringify(data),
   });
@@ -496,7 +496,7 @@ document.querySelector('#save').click();true`);
   await b?.close();
   await stopControl().catch(() => {});
   assert.equal(path.dirname(root), os.tmpdir());
-  assert.ok(path.basename(root).startsWith("ternpost-gui-e2e-"));
+  assert.ok(path.basename(root).startsWith("codex-im-gui-e2e-"));
   await rm(root, {
     recursive: true,
     force: true,

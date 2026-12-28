@@ -10,7 +10,7 @@ import {
   Codex,
   GroupCodex,
   listModels,
-} from "../plugins/ternpost/src/codex.mjs";
+} from "../plugins/codex-im/src/codex.mjs";
 
 const requests = [];
 const server = createServer(async (req, res) => {

@@ -10,12 +10,12 @@ import {
   save,
   saveCredential,
   acquire,
-} from "../plugins/ternpost/src/config.mjs";
+} from "../plugins/codex-im/src/config.mjs";
 import {
   runSetup,
   detectCodex,
   persistSetup,
-} from "../plugins/ternpost/src/setup.mjs";
+} from "../plugins/codex-im/src/setup.mjs";
 
 const fakeConfig = () => ({
   workspace: "",
@@ -249,13 +249,13 @@ test("Windows discovery prefers a working explicit binary; ignores GUI, .cmd shi
   assert.ok(queried);
 });
 test("integration: real config + fixture credential in private test home; no provider calls, listener, or preexisting secret access", async (t) => {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "ternpost-setup-test-"));
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "codex-im-setup-test-"));
   t.after(() => rm(tmp, { recursive: true, force: true }));
-  const prefix = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = path.join(tmp, "config");
+  const prefix = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = path.join(tmp, "config");
   t.after(() => {
-    if (prefix === undefined) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = prefix;
+    if (prefix === undefined) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = prefix;
   });
   const folder = path.join(tmp, "work");
   await mkdir(folder);
@@ -291,16 +291,16 @@ test("integration: real config + fixture credential in private test home; no pro
 });
 
 test("stale wizard cannot overwrite newer settings; credential rollback preserves the prior owner on failed commit", async (t) => {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "ternpost-setup-rollback-")),
-    oldHome = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = tmp;
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "codex-im-setup-rollback-")),
+    oldHome = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = tmp;
   const unlock = await acquire("weixin");
   t.after(async () => {
     try {
       await unlock();
     } finally {
-      if (oldHome === undefined) delete process.env.TERNPOST_HOME;
-      else process.env.TERNPOST_HOME = oldHome;
+      if (oldHome === undefined) delete process.env.CODEX_IM_HOME;
+      else process.env.CODEX_IM_HOME = oldHome;
       await rm(tmp, { recursive: true, force: true });
     }
   });
@@ -330,16 +330,16 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
   assert.deepEqual(await config(), prior);
 });
 test("default setup is stopped before any provider call while either listener holds its lock", async (t) => {
-  const previous = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = await mkdtemp(
-    path.join(os.tmpdir(), "ternpost-setup-lock-"),
+  const previous = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = await mkdtemp(
+    path.join(os.tmpdir(), "codex-im-setup-lock-"),
   );
-  const tmp = process.env.TERNPOST_HOME;
+  const tmp = process.env.CODEX_IM_HOME;
   t.after(() => rm(tmp, { recursive: true, force: true }));
   t.after(() =>
     previous == null
-      ? delete process.env.TERNPOST_HOME
-      : (process.env.TERNPOST_HOME = previous),
+      ? delete process.env.CODEX_IM_HOME
+      : (process.env.CODEX_IM_HOME = previous),
   );
   const unlock = await acquire("weixin");
   try {

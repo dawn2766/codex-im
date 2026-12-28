@@ -28,31 +28,32 @@
 
 ## 快速开始
 
+> **已安装 0.4.0 或更早版本？** 0.5.0 更换了插件 ID、市场名称和私有配置目录。请先按[迁移指南](docs/DISTRIBUTION.md#迁移旧版)保留绑定、停用旧入口，再安装新版。
+
 准备好已登录的本机 Codex、[Node.js 22.16 或更高版本](https://nodejs.org/)（含 npm）和 Git。确认 `codex plugin --help` 支持插件市场。
 
 ```sh
 codex plugin marketplace add dawn2766/codex-im
-codex plugin add ternpost@ternpost-labs
+codex plugin add codex-im@codex-im-labs
 ```
 
 1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
 2. **绑定本人账号**　在「连接管理」选择微信或 QQ，扫码并在手机确认。已有 QQ 机器人可从「管理」手动绑定。登录凭据、验证码只在本机填写。
 3. **启动接收**　检查「对话设置」和「工作区与文件」，启动对应通道。在手机私聊发送 `/status`，收到状态就可以提问了。关闭浏览器可继续接收，电脑需保持开机、联网且不休眠。
 
-<img src="plugins/ternpost/assets/control-room.png" alt="Codex IM 连接管理，微信与 QQ 扫码入口、工作区及私聊指令" width="100%">
+<img src="plugins/codex-im/assets/control-room.png" alt="Codex IM 连接管理，微信与 QQ 扫码入口、工作区及私聊指令" width="100%">
 
 <details>
-<summary><b>已有旧版本、无法使用 Git 或想从 Windows 开始菜单打开？</b></summary>
+<summary><b>其他安装方式与后续更新</b></summary>
 
-- **从 Git 市场升级**　先在「后台与诊断」退出旧后台，执行下列命令，重新打开设置并启动所需通道。保留旧插件 ID `ternpost@ternpost-labs`，升级沿用绑定和自选目录。
-- **之前安装时指定了版本标签**　请按[切换固定版本](docs/DISTRIBUTION.md)操作，普通刷新会保留原标签。
+- **更新 0.5.0 及后续版本**　已从 `codex-im-labs` 跟踪默认分支的用户，先在「后台与诊断」退出后台，再运行下方命令，重新打开设置并启动所需通道。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
 - **本地市场 ZIP**　下载 [最新 Release](https://github.com/dawn2766/codex-im/releases/latest) 中的 `Codex-IM-Marketplace-*.zip`，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
 - **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
 - **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen weixin` 或 `npm run im -- listen qq`。
 
 ```sh
-codex plugin marketplace upgrade ternpost-labs
-codex plugin add ternpost@ternpost-labs
+codex plugin marketplace upgrade codex-im-labs
+codex plugin add codex-im@codex-im-labs
 ```
 
 </details>
@@ -61,7 +62,7 @@ codex plugin add ternpost@ternpost-labs
 
 微信、QQ 私聊各自记住模型、推理强度、角色、身份提示词和权限。点击 **读取可用模型**，按本机账号返回的选项选择，也可以手填模型 ID。比如让微信助手「先用中文给结论，最多列三条」，让 QQ 助手专注审阅代码。
 
-<img src="plugins/ternpost/assets/settings.png" alt="对话设置，两条通道分别选择模型、推理强度、权限上限、角色和身份提示词" width="100%">
+<img src="plugins/codex-im/assets/settings.png" alt="对话设置，两条通道分别选择模型、推理强度、权限上限、角色和身份提示词" width="100%">
 
 - **工作区**　新安装默认使用 `~/.codex/im`，也会尊重 `CODEX_HOME`。无需克隆插件仓库或创建 Git 项目。要处理特定项目，选择它的绝对路径。留空进入仅通知模式。原生对话历史继续由 Codex 管理。
 - **权限**　初始只读。允许「工作区写入」后可以修改工作区。**完全权限会解除 Codex 沙箱和逐次命令审批，允许联网及修改工作区外的文件。** 只向可信的本人私聊开放。其他已配置工具可能拥有独立权限。
@@ -104,5 +105,7 @@ codex plugin add ternpost@ternpost-labs
 ## 进一步了解
 
 [配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
+
+[0.5.0 更新说明](docs/release-v0.5.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
 感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 展示的多渠道配置体验，以及 [SwanLab](https://github.com/SwanHubX/SwanLab) 的开源文档设计。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

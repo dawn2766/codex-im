@@ -4,13 +4,13 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { QQBot } from "@tencent-connect/qqbot-nodejs";
-import { login } from "../plugins/ternpost/src/weixin.mjs";
-import { pairQQ } from "../plugins/ternpost/src/qq.mjs";
+import { login } from "../plugins/codex-im/src/weixin.mjs";
+import { pairQQ } from "../plugins/codex-im/src/qq.mjs";
 import {
   saveCredential,
   credential,
   file,
-} from "../plugins/ternpost/src/config.mjs";
+} from "../plugins/codex-im/src/config.mjs";
 test("installed official QQ SDK exposes supported local methods without network", () => {
   const bot = new QQBot({
     appId: "fixture",
@@ -68,15 +68,15 @@ test("QQ pairing honors external cancellation during a wait", async () => {
   );
 });
 test("credentials use local protected storage and correctly roundtrip (fixture data only)", async (t) => {
-  const prev = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = await mkdtemp(
-    path.join(os.tmpdir(), "ternpost-cred-test-"),
+  const prev = process.env.CODEX_IM_HOME;
+  process.env.CODEX_IM_HOME = await mkdtemp(
+    path.join(os.tmpdir(), "codex-im-cred-test-"),
   );
-  const tmp = process.env.TERNPOST_HOME;
+  const tmp = process.env.CODEX_IM_HOME;
   t.after(() => rm(tmp, { recursive: true, force: true }));
   t.after(() => {
-    if (prev == null) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = prev;
+    if (prev == null) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = prev;
   });
   const fixture = { secret: "synthetic-test-only" };
   await saveCredential("qq", fixture);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDecipheriv, createHash } from "node:crypto";
-import { weixinChannel, login } from "../plugins/ternpost/src/weixin.mjs";
+import { weixinChannel, login } from "../plugins/codex-im/src/weixin.mjs";
 
 const auth = {
   bot: "bound-bot",

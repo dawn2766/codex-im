@@ -1,31 +1,32 @@
 Codex IM / 控制台
 =================================
 
-Windows: extract the entire ZIP, then double-click Install Codex IM.vbs.
-Windows：完整解压，再双击 Install Codex IM.vbs 安装。无需管理员权限，不需要输入命令。
+On Windows, extract the entire ZIP, then double-click Install Codex IM.vbs.
+请在 Windows 上完整解压安装包，再双击 Install Codex IM.vbs 安装。无需管理员权限，不需要输入命令。
 Requires Node.js 22.16+ with npm (https://nodejs.org/) and a configured local Codex for receiving tasks.
-需要带 npm 的 Node.js 22.16+；接收任务另需已登录的本机 Codex。
-Install downloads locked npm dependencies and verifies integrity; it does not install Windows services or logon tasks.
-首次安装/更新需要访问 registry.npmjs.org；运行时无需 npm，也不需要开着终端。
+需要带 npm 的 Node.js 22.16+。接收任务另需已登录的本机 Codex。
+The installer downloads and verifies pinned npm dependencies without creating a Windows service or logon task.
+首次安装和更新需要访问 registry.npmjs.org。运行时无需 npm，也不需要开着终端。
 
 Open Codex IM from the desktop or Start. Choose a workspace, save, pair your account, and start a listener.
 打开桌面或开始菜单的 Codex IM，选择并保存工作区，扫码绑定本人账号，再启动相应通道。
 Closing the browser window does not stop a running listener. Stop the channel inside the control room.
-关闭控制台窗口不影响已启动的监听；需要暂停接收时，请在界面中停止通道。睡眠、关机、断网时不能接收。
-The companion's GUI is separate from the native Codex plugin (five MCP tools). Install that plugin in Codex separately if needed; use the README guide.
-桌面控制台和 Codex 内置的五项 MCP 工具是两个安装入口；如需在 Codex 会话内发送通知，请按照仓库 README 安装原生插件。
+关闭控制台窗口不影响已启动的监听。需要暂停接收时，请在界面中停止通道。睡眠、关机、断网时不能接收。
+To send notifications from Codex sessions, follow the README to install the native Codex plugin separately.
+如需在 Codex 会话内发送通知，请按照仓库 README 另行安装 Codex 原生插件。
 
-Legacy-compatible app location: %LOCALAPPDATA%\Programs\Ternpost\app
-Account and configuration: %LOCALAPPDATA%\ternpost (or an existing custom TERNPOST_HOME); never included in updates.
+The app is installed in %LOCALAPPDATA%\Programs\Codex IM\app.
+Account settings are stored in %LOCALAPPDATA%\codex-im unless you set CODEX_IM_HOME.
 Do not choose your configuration folder as an install location or send its contents to others.
-应用目录与账号、配置目录分离。更新不会覆盖原有绑定，也不关闭已在前台运行的 CLI 监听。
+程序安装在 %LOCALAPPDATA%\Programs\Codex IM\app，账号和配置保存在 %LOCALAPPDATA%\codex-im 或 CODEX_IM_HOME 指定的目录。
+请勿分享配置目录。更新不会覆盖原有绑定，也不关闭已在前台运行的 CLI 监听。
 An upgrade stops the old desktop manager after new dependencies have been verified. Reopen the control room and explicitly restart any desired listener.
 升级仅在新依赖已就绪后停止原桌面管理器。更新后请重新打开控制台，并按需要启动监听。
-If interrupted during installation, first ensure no installer is running. Only if necessary remove the stale .install-lock inside the marked installation folder; leave your configuration alone. Contact the project if there are .backup-* folders left after an interrupted upgrade.
-如安装过程中断，确认无安装程序运行后再处理应用目录中的 .install-lock。若有 .backup-* 遗留，请保留备份并查看项目帮助。
+If installation is interrupted, first ensure no installer is running. Only if necessary remove the stale .install-lock in %LOCALAPPDATA%\Programs\Codex IM. Keep any .backup-* folders and contact the project for help.
+如安装过程中断，确认无安装程序运行后再处理 %LOCALAPPDATA%\Programs\Codex IM 中的 .install-lock。若有 .backup-* 遗留，请保留备份并查看项目帮助。
 To remove the companion, disable optional login startup in the control room if enabled, then choose Quit to stop the manager and its listeners. Delete only the app installation folder and its Codex IM desktop/Start shortcuts. This leaves account settings intact.
-卸载前请先在控制台关闭自行启用的登录自启，选择退出后台，再删除应用安装目录与 Codex IM 桌面和开始菜单快捷方式；无需删除账号数据。
+卸载前请先在控制台关闭自行启用的登录自启，选择退出后台，再删除应用安装目录与 Codex IM 桌面和开始菜单快捷方式。无需删除账号数据。
 
-Codex IM is independently developed, not an official product of Tencent or OpenAI.
-The source code is MIT licensed; third-party packages fetched by npm remain under their respective upstream terms. Tencent's official QQ QR connector declares UNLICENSED on npm and is deliberately not redistributed inside this ZIP.
-Source and native plugin: https://github.com/dawn2766/codex-im
+Codex IM is an independent project unaffiliated with Tencent or OpenAI.
+The source code is MIT licensed. Third-party packages fetched by npm remain under their respective upstream terms. Tencent's official QQ QR connector declares UNLICENSED on npm and is deliberately excluded from this ZIP.
+Find the source and native plugin at https://github.com/dawn2766/codex-im

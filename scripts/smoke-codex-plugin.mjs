@@ -6,13 +6,13 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { RPC } from "../plugins/ternpost/src/codex.mjs";
+import { RPC } from "../plugins/codex-im/src/codex.mjs";
 
 const bin = process.argv[2] || "codex";
 const expectedVersion = process.argv[3];
-const home = await mkdtemp(path.join(tmpdir(), "ternpost-native-smoke-"));
-const env = { ...process.env, TERNPOST_HOME: home };
-delete env.TERNPOST_QQ_SECRET;
+const home = await mkdtemp(path.join(tmpdir(), "codex-im-native-smoke-"));
+const env = { ...process.env, CODEX_IM_HOME: home };
+delete env.CODEX_IM_QQ_SECRET;
 const exec = promisify(execFile);
 const rpc = new RPC(bin, (binary, args, opts) =>
   spawn(binary, args, { ...opts, env }),
@@ -20,11 +20,11 @@ const rpc = new RPC(bin, (binary, args, opts) =>
 try {
   const { stdout } = await exec(
     bin,
-    ["plugin", "list", "-m", "ternpost-labs", "--json"],
+    ["plugin", "list", "-m", "codex-im-labs", "--json"],
     { env, windowsHide: true },
   );
   const installed = JSON.parse(stdout).installed?.find(
-    (p) => p.pluginId === "ternpost@ternpost-labs",
+    (p) => p.pluginId === "codex-im@codex-im-labs",
   );
   assert.ok(
     installed?.enabled && installed?.installed,
@@ -40,28 +40,43 @@ try {
     { env, windowsHide: true },
   );
   const loc = JSON.parse(m).marketplaces.find(
-    (p) => p.name === "ternpost-labs",
+    (p) => p.name === "codex-im-labs",
   )?.root;
   assert.ok(loc, "Marketplace not configured");
   const { plugin } = await rpc.request("plugin/read", {
-    pluginName: "ternpost",
+    pluginName: "codex-im",
     marketplacePath: path.join(loc, ".agents", "plugins", "marketplace.json"),
   });
   assert.ok(
-    plugin?.mcpServers?.includes("ternpost"),
-    "Native plugin does not declare ternpost stdio server",
+    plugin?.mcpServers?.includes("codex-im"),
+    "Native plugin does not declare codex-im stdio server",
   );
-  assert.equal(plugin.summary.id, "ternpost@ternpost-labs");
+  assert.equal(plugin.summary.id, "codex-im@codex-im-labs");
   assert.equal(plugin.summary.interface.displayName, "Codex IM");
-  assert.equal(plugin.onboardingSkill?.name, "ternpost:codex-im-setup");
+  assert.equal(plugin.onboardingSkill?.name, "codex-im:codex-im-setup");
   assert.equal(plugin.summary.interface.defaultPrompt?.length, 3);
   assert.equal(plugin.summary.interface.screenshots?.length, 2);
   const manifest = JSON.parse(
     await readFile(path.join(source, ".codex-plugin", "plugin.json"), "utf8"),
   );
   assert.equal(manifest.interface.displayName, "Codex IM");
-  assert.equal(manifest.name, "ternpost");
+  assert.equal(manifest.name, "codex-im");
   assert.equal(manifest.version, installed.version);
+  const ui = plugin.summary.interface;
+  const installedIcon = path.join(source, manifest.interface.logo);
+  assert.equal(ui.logoDark, ui.logo);
+  assert.equal(ui.composerIcon, ui.logo);
+  assert.match(path.basename(ui.logo), /^codex-im-[a-f0-9]{8}\.png$/);
+  assert.deepEqual(await readFile(ui.logo), await readFile(installedIcon));
+  assert.equal(plugin.skills.length, 2);
+  for (const skill of plugin.skills) {
+    assert.equal(skill.interface.iconLarge, ui.logo);
+    assert.equal(path.basename(skill.interface.iconSmall), "codex-im.svg");
+    assert.deepEqual(
+      await readFile(skill.interface.iconSmall),
+      await readFile(path.join(source, "assets", "codex-im.svg")),
+    );
+  }
   assert.equal(manifest.homepage, "https://github.com/dawn2766/codex-im");
   assert.equal(manifest.repository, manifest.homepage);
   const expected = [
@@ -73,7 +88,7 @@ try {
   ];
   let tools = [];
   // Codex versions may qualify plugin-contributed servers with a namespace.
-  for (const name of ["ternpost", "plugin_ternpost_ternpost"]) {
+  for (const name of ["codex-im", "plugin_codex-im_codex-im"]) {
     const result = await rpc.request("mcpServerStatus/list", {
       detail: "toolsAndAuthOnly",
       serverName: name,
@@ -92,7 +107,7 @@ try {
     "Native Codex did not discover all Codex IM tools",
   );
   console.log(
-    "Native Codex app-server verified: Codex IM (ternpost@ternpost-labs) " +
+    "Native Codex app-server verified: Codex IM (codex-im@codex-im-labs) " +
       installed.version +
       " enabled; " +
       tools.join(", ") +

@@ -4,15 +4,15 @@ import { mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { dispatchEvent } from "@tencent-connect/qqbot-nodejs/protocol";
-import { save } from "../plugins/ternpost/src/config.mjs";
-import { handle } from "../plugins/ternpost/src/mcp.mjs";
-import { notifyGroup, status } from "../plugins/ternpost/src/services.mjs";
-import { pairQQ, qqChannel } from "../plugins/ternpost/src/qq.mjs";
+import { save } from "../plugins/codex-im/src/config.mjs";
+import { handle } from "../plugins/codex-im/src/mcp.mjs";
+import { notifyGroup, status } from "../plugins/codex-im/src/services.mjs";
+import { pairQQ, qqChannel } from "../plugins/codex-im/src/qq.mjs";
 import {
   groupList,
   groupCandidates,
   createGroupRouter,
-} from "../plugins/ternpost/src/qq-groups.mjs";
+} from "../plugins/codex-im/src/qq-groups.mjs";
 
 const group = {
   id: "g1",
@@ -173,12 +173,12 @@ test("QQ reply anchor, explicit proactive alias and single-member Markdown @ use
 });
 
 test("MCP only lists enabled aliases, never resolves raw group IDs, and does not retry ambiguous delivery", async (t) => {
-  const old = process.env.TERNPOST_HOME;
+  const old = process.env.CODEX_IM_HOME;
   const home = await mkdtemp(join(tmpdir(), "codex-im-group-tool-"));
-  process.env.TERNPOST_HOME = home;
+  process.env.CODEX_IM_HOME = home;
   t.after(async () => {
-    if (old === undefined) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = old;
+    if (old === undefined) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = old;
     await unlink(join(home, "config.json"));
     await rmdir(home);
   });
@@ -296,12 +296,12 @@ test("QQ discovery is local only, expires from settings and is scoped to bot and
   await dispatch("request", "/id 0031", "intruder", "other");
   assert.equal(sent.length, 0);
   assert.equal(calls.length, 0);
-  const old = process.env.TERNPOST_HOME;
+  const old = process.env.CODEX_IM_HOME;
   const home = await mkdtemp(join(tmpdir(), "codex-im-qq-fixture-"));
-  process.env.TERNPOST_HOME = home;
+  process.env.CODEX_IM_HOME = home;
   t.after(async () => {
-    if (old === undefined) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = old;
+    if (old === undefined) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = old;
     await unlink(join(home, "qq.state.json"));
     await rmdir(home);
   });

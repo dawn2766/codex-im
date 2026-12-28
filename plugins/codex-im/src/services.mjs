@@ -1,0 +1,121 @@
+import { access, stat } from "node:fs/promises";
+import {
+  channelName,
+  config,
+  validId,
+  credential,
+  weixinAuth,
+  readState,
+  file,
+} from "./config.mjs";
+import { qqChannel } from "./qq.mjs";
+import { groupList } from "./qq-groups.mjs";
+import { weixinChannel } from "./weixin.mjs";
+import { readExport, fileLimitMiB } from "./files.mjs";
+
+export async function channel(name, cfg) {
+  channelName(name);
+  return name === "qq"
+    ? qqChannel(cfg.qq || {}, {
+        secret:
+          process.env.CODEX_IM_QQ_SECRET || (await credential("qq")).secret,
+      })
+    : weixinChannel(await weixinAuth());
+}
+// A file snapshot can take long enough for the binding or export permission to
+// change. Pin both atomic files around selection and credential lookup.
+async function revision(name) {
+  const identity = async (key) => {
+    try {
+      const s = await stat(file(key), { bigint: true });
+      return [s.dev, s.ino, s.size, s.ctimeNs].join(":");
+    } catch (e) {
+      if (e.code === "ENOENT") return "";
+      throw e;
+    }
+  };
+  const [binding, settings, busy] = await Promise.all([
+    identity(name + ".auth.json"),
+    identity("config.json"),
+    identity("setup-commit.lock"),
+  ]);
+  if (busy) throw Error("A settings change is in progress.");
+  return binding + "/" + settings;
+}
+async function destination(name, { cfg, serviceFactory = channel }, request) {
+  channelName(name);
+  const expected = await revision(name);
+  cfg ??= await config();
+  const attachment =
+    request === undefined ? undefined : await readExport(cfg, name, request);
+  const service = await serviceFactory(name, cfg);
+  const context =
+    name === "weixin"
+      ? (await readState(name, service.identity)).reply
+      : undefined;
+  if (expected !== (await revision(name)))
+    throw Error("Binding or settings changed. Delivery cancelled.");
+  return { service, context, attachment };
+}
+const accepted =
+  "Accepted by the service; delivery to the phone is not independently confirmed.";
+export async function notify(name, text, options = {}) {
+  const { service, context } = await destination(name, options);
+  await service.send(text, context, undefined, { proactive: true });
+  return accepted;
+}
+export async function notifyGroup(alias, text, member, options = {}) {
+  const { service } = await destination("qq", options);
+  await service.sendGroup(alias, text, member);
+  return accepted;
+}
+export async function notifyFile(name, request, options = {}) {
+  if (typeof request !== "string") throw Error("Specify one file.");
+  const { service, context, attachment } = await destination(
+    name,
+    options,
+    request,
+  );
+  await service.sendFile(attachment, context, undefined, { proactive: true });
+  return (
+    "Native file " +
+    attachment.name +
+    " (" +
+    attachment.bytes.length +
+    " bytes): " +
+    accepted
+  );
+}
+export async function status() {
+  const c = await config();
+  const exists = async (n) =>
+    access(file(n)).then(
+      () => true,
+      () => false,
+    );
+  return {
+    workspaceConfigured: !!c.workspace,
+    qqConfigured:
+      validId(c.qq?.appId) &&
+      validId(c.qq?.owner) &&
+      (!!process.env.CODEX_IM_QQ_SECRET || (await exists("qq.auth.json"))),
+    weixinPaired: await exists("weixin.auth.json"),
+    qqNotificationGroups: groupList(c.qq.groups)
+      .filter((g) => g.notify)
+      .map((g) => g.alias),
+    permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
+    turnTimeoutMinutes: c.turnTimeoutMinutes,
+    initialPresets: { qq: c.qq?.preset, weixin: c.weixin?.preset },
+    nativeFilesEnabled:
+      c.filesEnabled === true && !!(c.fileRoot || c.workspace),
+    fileLimitMiB:
+      c.filesEnabled === true
+        ? { qq: fileLimitMiB(c, "qq"), weixin: fileLimitMiB(c, "weixin") }
+        : null,
+    listenerLocks: {
+      qq: await exists("qq.lock"),
+      weixin: await exists("weixin.lock"),
+    },
+    note: "Local configuration only; a lock is not proof of a live listener. No network requests.",
+  };
+}

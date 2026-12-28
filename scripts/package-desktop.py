@@ -15,12 +15,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WANTED = [
     "LICENSE", "package.json", "package-lock.json",
-    "plugins/ternpost/.codex-plugin/plugin.json",
-    "plugins/ternpost/runtime-lock.json",
-    "plugins/ternpost/assets/icon.png", "plugins/ternpost/assets/logo.svg",
-] + [f"plugins/ternpost/src/{module}.mjs" for module in
+    "plugins/codex-im/.codex-plugin/plugin.json",
+    "plugins/codex-im/runtime-lock.json",
+    "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
+] + [f"plugins/codex-im/src/{module}.mjs" for module in
      "bridge cli codex config files mcp net permissions qq-qr qq qq-groups runtime services setup version weixin-files weixin".split()] + [
-    f"plugins/ternpost/desktop/{file}" for file in
+    f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
      "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]
 TOOLS = {
@@ -71,23 +71,24 @@ def main():
     for k, data in list(payload.items()):
         if k.lower().endswith(".vbs"):
             payload[k] = b"\xff\xfe" + data.decode("utf-8-sig").replace("\n", "\r\n").encode("utf-16le")
-    png = payload["app/plugins/ternpost/assets/icon.png"]
+    png = payload["app/plugins/codex-im/assets/codex-im-69ceac2d.png"]
     width, height = struct.unpack(">II", png[16:24])
     assert 0 < width <= 256 and 0 < height <= 256
-    payload["app/Codex-IM.ico"] = (struct.pack("<HHH", 0, 1, 1)
+    payload["app/Codex-IM-Current.ico"] = (struct.pack("<HHH", 0, 1, 1)
         + struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(png), 22) + png)
     version = json.loads(payload["app/package.json"])["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
-    if version != json.loads(payload["app/plugins/ternpost/.codex-plugin/plugin.json"])["version"]:
+    if version != json.loads(payload["app/plugins/codex-im/.codex-plugin/plugin.json"])["version"]:
         raise ValueError("Package/plugin version mismatch")
-    manifest = {"product": "io.github.dawn2766.ternpost.desktop", "version": version,
+    manifest = {"product": "io.github.dawn2766.codex-im.desktop", "version": version,
                 "files": {k[4:]: sha(v) for k, v in sorted(payload.items()) if k.startswith("app/")}}
     payload["setup/manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
     archive(f"Codex-IM-Desktop-{version}-Windows.zip", payload)
     market = {k[4:]: v for k, v in payload.items() if k.startswith("app/plugins/")}
-    for name in ["LICENSE", ".agents/plugins/marketplace.json", "plugins/ternpost/.mcp.json",
-                 "plugins/ternpost/assets/control-room.png", "plugins/ternpost/assets/settings.png",
-                 "plugins/ternpost/skills/setup/SKILL.md", "plugins/ternpost/skills/ternpost/SKILL.md"]:
+    for name in ["LICENSE", ".agents/plugins/marketplace.json", "plugins/codex-im/.mcp.json",
+                 "plugins/codex-im/assets/control-room.png", "plugins/codex-im/assets/settings.png",
+                 "plugins/codex-im/skills/setup/SKILL.md", "plugins/codex-im/skills/codex-im/SKILL.md",
+                 "plugins/codex-im/skills/setup/agents/openai.yaml", "plugins/codex-im/skills/codex-im/agents/openai.yaml"]:
         market[name] = read_safe(name)
     archive(f"Codex-IM-Marketplace-{version}.zip", market)
 

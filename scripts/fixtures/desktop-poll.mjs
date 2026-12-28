@@ -4,14 +4,14 @@ import path from "node:path";
 import os from "node:os";
 import { access, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-const d = process.env.TERNPOST_HOME || "",
+const d = process.env.CODEX_IM_HOME || "",
   root = path.dirname(d);
 if (
   path.basename(d) !== "data" ||
-  !path.basename(root).startsWith("ternpost-gui-e2e-") ||
+  !path.basename(root).startsWith("codex-im-gui-e2e-") ||
   path.dirname(root) !== os.tmpdir()
 )
-  throw Error("Only an isolated Ternpost smoke fixture is allowed here.");
+  throw Error("Only an isolated Codex IM smoke fixture is allowed here.");
 let delivered = false;
 globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(url);

@@ -1,0 +1,37 @@
+{
+  "name": "codex-im",
+  "version": "0.5.0",
+  "description": "在微信与 QQ 私聊中使用本机 Codex，接收任务通知和原生文件，邀请 QQ 群成员参与隔离对话。",
+  "author": {
+    "name": "dawn2766"
+  },
+  "homepage": "https://github.com/dawn2766/codex-im",
+  "repository": "https://github.com/dawn2766/codex-im",
+  "license": "MIT",
+  "keywords": ["messaging", "wechat", "qq", "codex"],
+  "skills": "./skills/",
+  "onboardingSkill": "./skills/setup/SKILL.md",
+  "extensions": {
+    "com.openai": { "onboardingSkill": "./skills/setup/SKILL.md" }
+  },
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Codex IM",
+    "shortDescription": "用微信和 QQ 与本机 Codex 对话",
+    "longDescription": "从 Codex 打开设置，扫码连接微信或 QQ。在私聊中切换模型、推理强度与身份，收取指定文件和任务通知。QQ 群对话按成员隔离，群通知须逐群开启。",
+    "developerName": "dawn2766",
+    "category": "Communication",
+    "brandColor": "#087B76",
+    "websiteURL": "https://github.com/dawn2766/codex-im",
+    "supportURL": "https://github.com/dawn2766/codex-im/issues",
+    "defaultPrompt": [
+      "打开 Codex IM 设置，连接微信或 QQ",
+      "检查 Codex IM 的连接、权限和文件发送状态",
+      "帮我配置 QQ 群聊和通知"
+    ],
+    "composerIcon": "./assets/codex-im-69ceac2d.png",
+    "screenshots": ["./assets/control-room.png", "./assets/settings.png"],
+    "logo": "./assets/codex-im-69ceac2d.png",
+    "logoDark": "./assets/codex-im-69ceac2d.png"
+  }
+}

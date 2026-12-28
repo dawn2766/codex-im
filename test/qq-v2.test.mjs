@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { qqChannel, provisionQQ } from "../plugins/ternpost/src/qq.mjs";
+import { qqChannel, provisionQQ } from "../plugins/codex-im/src/qq.mjs";
 
 const creds = {
   appId: "fixture-app",
@@ -16,7 +16,7 @@ test("QQ QR uses official display/poll contract and the confirmed scanner, not f
     onQR: (url) => displayed.push(url),
     start: (cb, opts) => {
       assert.equal(opts.displayQrCodeToConsole, false);
-      assert.equal(opts.source, "ternpost");
+      assert.equal(opts.source, "codex-im");
       assert.ok(opts.signal instanceof AbortSignal);
       cb.onQrDisplayed(qr);
       cb.onQrDisplayed(qr + "2");

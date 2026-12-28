@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { qqChannel, gateway, pairQQ } from "../plugins/ternpost/src/qq.mjs";
+import { qqChannel, gateway, pairQQ } from "../plugins/codex-im/src/qq.mjs";
 import {
   origin,
   weixinChannel,
   login,
-} from "../plugins/ternpost/src/weixin.mjs";
+} from "../plugins/codex-im/src/weixin.mjs";
 import {
   retryDelay,
   jsonRequest,
   truncate,
-} from "../plugins/ternpost/src/net.mjs";
+} from "../plugins/codex-im/src/net.mjs";
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
 test("QQ auth refresh is singleflight; proactive and passive use different official payloads", async () => {
   const requests = [];

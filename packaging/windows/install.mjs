@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 
-const product = "io.github.dawn2766.ternpost.desktop";
-const marker = ".ternpost-owner";
+const product = "io.github.dawn2766.codex-im.desktop";
+const marker = ".codex-im-owner";
 const error = code => Object.assign(new Error("Installation step " + code + " failed."), { installCode: code });
 const child = (exe, args, opts = {}) => new Promise((resolve, reject) => {
   const cp = spawn(exe, args, { windowsHide: true, shell: false, stdio: "ignore", ...opts });
@@ -49,7 +49,12 @@ async function copyVerified(source, stage, manifest) {
   const files = Object.entries(manifest.files);
   if (!files.length || files.length > 256) throw error(3);
   let bytes = 0;
-  const required = ["package.json","package-lock.json","plugins/ternpost/desktop/launch.mjs","plugins/ternpost/desktop/server.mjs","plugins/ternpost/desktop/windows/Launch.vbs"];
+  const required = [
+    "package.json", "package-lock.json", "Codex-IM-Current.ico",
+    "plugins/codex-im/desktop/launch.mjs",
+    "plugins/codex-im/desktop/server.mjs",
+    "plugins/codex-im/desktop/windows/Launch.vbs",
+  ];
   if (!required.every(n => Object.hasOwn(manifest.files,n))) throw error(3);
   for (const [rel, hash] of files) {
     if (!/^[a-f0-9]{64}$/.test(hash)) throw error(3);
@@ -63,7 +68,7 @@ async function copyVerified(source, stage, manifest) {
   }
   const pkg = JSON.parse(await fs.readFile(path.join(stage,"package.json"),"utf8"));
   const lock = JSON.parse(await fs.readFile(path.join(stage,"package-lock.json"),"utf8"));
-  if (pkg.version !== manifest.version || lock.version !== pkg.version || (!["ternpost-im","codex-im"].includes(lock.name) || pkg.name !== lock.name) || lock.lockfileVersion !== 3 || !lock.packages) throw error(3);
+  if (pkg.version !== manifest.version || lock.version !== pkg.version || lock.name !== "codex-im" || pkg.name !== lock.name || lock.lockfileVersion !== 3 || !lock.packages) throw error(3);
   for (const [name,p] of Object.entries(lock.packages)) {
     if (!name) continue;
     const u = new URL(p.resolved);
@@ -74,7 +79,7 @@ async function fetchDeps(stage) {
   // Direct Node -> npm CLI; no cmd.exe, per-user npmrc tokens, lifecycle scripts or audit calls.
   const npm = path.join(path.dirname(process.execPath),"node_modules","npm","bin","npm-cli.js");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:NPM_CONFIG_|NODE_OPTIONS$)/i.test(k)));
-  const cfg = await fs.mkdtemp(path.join(os.tmpdir(),"ternpost-npm-"));
+  const cfg = await fs.mkdtemp(path.join(os.tmpdir(),"codex-im-npm-"));
   try {
     for (const f of ["user","global"]) await fs.writeFile(path.join(cfg,f),"");
     await child(process.execPath, [npm,"ci","--omit=dev","--ignore-scripts","--no-audit","--no-fund","--no-bin-links",
@@ -103,7 +108,7 @@ async function removeGenerated(root,p) {
 }
 
 export async function install({setup,local,fetch=fetchDeps,shortcuts=register,stop=async app=>{
-  await child(process.execPath,[path.join(app,"plugins/ternpost/desktop/launch.mjs"),"--stop"],{cwd:app});
+  await child(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--stop"],{cwd:app});
 }}) {
   const [major,minor] = process.versions.node.split(".").map(Number);
   if (major<22 || major===22 && minor<16) throw error(2);
@@ -118,7 +123,7 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
   let parent = path.join(local,"Programs");
   await fs.mkdir(parent,{recursive:true});
   parent = await directory(parent);
-  let root = path.join(parent,"Ternpost");
+  let root = path.join(parent,"Codex IM");
   let fresh = false;
   try { await fs.mkdir(root); fresh = true; }
   catch (e) {if (e.code !== "EEXIST") throw e;}
