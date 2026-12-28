@@ -282,10 +282,13 @@ try {
       await readFile(path.join(home, "desktop-control.json"), "utf8"),
     );
     assert.ok(Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid);
+    // A cold Windows runner may take longer to start PowerShell than to
+    // start the daemon. Keep this read-only probe outside the startup timer
+    // and avoid loading the module that provides ConvertTo-Json.
     const code =
       "$ErrorActionPreference='Stop';" +
       `$p=[System.Diagnostics.Process]::GetProcessById(${pid});` +
-      "[PSCustomObject]@{exe=$p.ProcessName;window=$p.MainWindowHandle.ToInt64();rss=$p.WorkingSet64}|ConvertTo-Json -Compress";
+      "[Console]::WriteLine(('{0}|{1}|{2}' -f $p.ProcessName,$p.MainWindowHandle.ToInt64(),$p.WorkingSet64))";
     const { stdout } = await exec(
       path.join(
         process.env.SystemRoot,
@@ -295,14 +298,16 @@ try {
         "powershell.exe",
       ),
       ["-NoProfile", "-NonInteractive", "-Command", code],
-      { windowsHide: true, timeout: 12000 },
+      { windowsHide: true, timeout: 60000 },
     );
-    const sample = JSON.parse(stdout.trim());
-    assert.equal(sample.exe, "node");
-    assert.equal(sample.window, 0);
+    const [exe, window, bytes] = stdout.trim().split("|");
+    const rss = Number(bytes);
+    assert.equal(exe, "node");
+    assert.equal(window, "0");
+    assert.ok(Number.isSafeInteger(rss) && rss > 0);
     console.log(
       "Windowed launcher verified: daemon has no main window; sample RSS " +
-        (sample.rss / 1048576).toFixed(1) +
+        (rss / 1048576).toFixed(1) +
         " MiB.",
     );
   }
