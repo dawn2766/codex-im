@@ -86,6 +86,7 @@ test("Dot setup isolates credentials and requires explicit binding grants", asyn
   };
   assert.equal(base.dot.configured, false);
   await assert.rejects(api.dot({ ...input, push: "weixin" }));
+  await assert.rejects(api.dot({ ...input, push: "both" }));
   await assert.rejects(api.dot({ ...input, tunnelId: "invalid" }));
   await assert.rejects(api.dot({ ...input, key: "" }));
   const release = await acquire("qq");
@@ -151,6 +152,9 @@ test("Dot refuses unbound, undeclared or admin access before persisting", async 
     { channels: [] },
     { channels: ["weixin", "weixin"] },
     { push: "qq" },
+    { push: "both" },
+    { push: "both", channels: ["qq", "weixin"] },
+    { push: "all" },
     { channels: ["all"] },
     { key: "sk-admin-" + "a".repeat(38) },
     { allowCloudflareDns: 1 },
@@ -158,6 +162,49 @@ test("Dot refuses unbound, undeclared or admin access before persisting", async 
     await assert.rejects(api.dot({ ...body, ...invalid }));
   assert.deepEqual(await config(), prior);
   await absent(file("dot.auth.json"));
+});
+
+test("Dot requires an explicit dual grant and invalidates it after re-pairing", async (t) => {
+  const { api } = await fixture(t);
+  const c = await config();
+  c.qq.owner = "fixture-owner";
+  c.qq.appId = "fixture-app";
+  await save("config.json", c);
+  await save("qq.auth.json", { fixture: 1 });
+  await save("weixin.auth.json", { fixture: 2 });
+  const input = {
+    tunnelId: "tunnel_" + "b".repeat(32),
+    channels: ["weixin", "qq"],
+    allowCloudflareDns: false,
+    push: "weixin",
+    key: "sk-" + "x".repeat(36),
+    revision: (await api.snapshot()).revision,
+  };
+  await assert.rejects(api.dot({ ...input, push: "both", channels: ["qq"] }));
+  await api.dot(input);
+  const old = await api.snapshot();
+  assert.equal(old.dot.push, "weixin");
+  assert.equal(old.dot.status, "ready");
+  const before = (await config()).dot;
+  await api.dot({ ...input, key: "", push: "both", revision: old.revision });
+  const enabled = await api.snapshot();
+  assert.equal(enabled.dot.push, "both");
+  assert.equal(enabled.dot.status, "ready");
+  assert.deepEqual((await config()).dot, { ...before, push: "both" });
+  await save("weixin.auth.json", { fixture: 3 });
+  const expired = await api.snapshot();
+  assert.deepEqual(expired.dot.grants, ["qq"]);
+  assert.equal(expired.dot.status, "unbound");
+  await assert.rejects(
+    api.dot({
+      ...input,
+      key: "",
+      channels: ["qq"],
+      push: "both",
+      revision: expired.revision,
+    }),
+  );
+  assert.deepEqual((await config()).dot.bindings, before.bindings);
 });
 
 test("new install uses its own IM directory and loads the catalog only on request", async (t) => {

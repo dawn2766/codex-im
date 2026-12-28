@@ -1,5 +1,6 @@
 import {
   createHash,
+  createHmac,
   randomBytes,
   randomUUID,
   createCipheriv,
@@ -46,10 +47,50 @@ export async function dotChannels(cfg) {
     (n) => current[n] && current[n] === cfg.dot.bindings?.[n],
   );
 }
+export function validDotPush(push, grants) {
+  return (
+    push === "off" ||
+    (push === "both"
+      ? channels.every((n) => grants.includes(n))
+      : channels.includes(push) && grants.includes(push))
+  );
+}
 export async function dotAccess(cfg) {
-  const channels = await dotChannels(cfg);
+  const grants = await dotChannels(cfg);
   const push = cfg.dot?.push;
-  return { channels, notifications: channels.includes(push) ? push : "off" };
+  const notifications = validDotPush(push, grants) ? push : "off";
+  const notificationChannels =
+    notifications === "both" ? grants : notifications === "off" ? [] : [push];
+  return {
+    channels: grants,
+    notifications,
+    notificationChannels,
+    defaultChannel: notificationChannels[0] ?? "off",
+  };
+}
+
+// Keep a scheduled task tied to the original DM across reconnects and
+// subscription renewals. A route is only a selector, never an authorization.
+function dotDeliveryRoutes(account, vault) {
+  const routes = new Map();
+  for (const n of channels) {
+    if (!account.bindings[n]) continue;
+    const ref = createHmac("sha256", Buffer.from(vault, "base64"))
+      .update(JSON.stringify(["codex-im/dm/v1", account.id, n, account.bindings[n]]))
+      .digest("base64url");
+    routes.set(n, "dm1_" + ref);
+  }
+  return {
+    issue: (channel) => routes.get(channel),
+    resolve({ channel, route }) {
+      if (route !== undefined) {
+        const source = channels.find((n) => routes.get(n) === route);
+        if (!source || channel !== undefined) throw Error("Invalid delivery route.");
+        return source;
+      }
+      return channel ?? (account.push === "both" ? "qq" : account.push);
+    },
+  };
 }
 
 // A single private HTTP MCP endpoint serves both listener processes.
@@ -127,29 +168,27 @@ export async function connectDot(
       : tunnelState === "starting"
         ? "starting"
         : "error";
-  const stillBound = async (channel) => {
+  const stillBound = async (channel, action) => {
     if (closed.aborted || !(await verifyConfig())) return false;
     const current = await config();
-    return (
-      isDeepStrictEqual(current.dot, account) &&
-      (await dotChannels(current)).includes(channel)
-    );
+    if (!isDeepStrictEqual(current.dot, account)) return false;
+    const access = await dotAccess(current);
+    return (action === "notify" ? access.notificationChannels : access.channels)
+      .includes(channel);
   };
   const activate = async () => {
     const services = new Map([[name, service]]);
     hub = await createDotEvents(
       {
         owner: account.id,
+        deliveryRoutes: dotDeliveryRoutes(account, auth.vault),
         allowCloudflareDns: account.allowCloudflareDns,
         load: async () => {
           const state = await readJSON(stateFile, null);
           return state ? box.open("state", state.data) : null;
         },
         save: (state) => save(stateFile, { data: box.seal("state", state) }),
-        authorize: async ({ action, channel }) => {
-          if (action === "notify" && channel !== account.push) return false;
-          return stillBound(channel || name);
-        },
+        authorize: ({ action, channel }) => stillBound(channel || name, action),
         execute: async (
           action,
           args,
@@ -162,7 +201,7 @@ export async function connectDot(
             };
           const abort = AbortSignal.any([closed, task]);
           if (!services.has(target))
-            services.set(target, await channel(target, cfg));
+            services.set(target, await (deps.channel ?? channel)(target, cfg));
           const dest = services.get(target);
           const reply =
             action === "reply"
@@ -171,7 +210,7 @@ export async function connectDot(
                 ? (await readState(target, dest.identity)).reply
                 : undefined;
           if (action === "reply" && !reply) throw Error("No original message.");
-          if (!(await stillBound(target))) throw Error("Binding changed.");
+          if (!(await stillBound(target, action))) throw Error("Binding changed.");
           abort.throwIfAborted();
           // The tool accepts 1,800 code points of user text. Only add the
           // attribution if the complete message fits the same transport limit.

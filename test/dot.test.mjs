@@ -25,7 +25,7 @@ async function wait(until) {
   assert.fail("Dot test timed out");
 }
 
-test("a single encrypted transport serves both listeners, survives restart and blocks changed bindings", async (t) => {
+async function dotFixture(t, push = "qq", channelFactory) {
   const prev = process.env.CODEX_IM_HOME;
   const dir = await mkdtemp(path.join(tmpdir(), "dot-pair-"));
   process.env.CODEX_IM_HOME = dir;
@@ -45,7 +45,7 @@ test("a single encrypted transport serves both listeners, survives restart and b
     id: randomUUID(),
     bindings: await dotBindings(cfg),
     tunnelId: "tunnel_" + randomUUID(),
-    push: "qq",
+    push,
   };
   await save("config.json", cfg);
   await saveCredential("dot", {
@@ -69,6 +69,7 @@ test("a single encrypted transport serves both listeners, survives restart and b
         },
       },
       {
+        channel: channelFactory,
         startTunnel: async ({ url, onState, signal }) => {
           tunnels.push(url);
           onState("ready");
@@ -89,12 +90,6 @@ test("a single encrypted transport serves both listeners, survives restart and b
     all.push(channel);
     return channel;
   };
-  const primary = await start("qq");
-  await wait(() => primary.status() === "listening");
-  const local = await status();
-  assert.deepEqual(local.dotAuthorizedChannels, ["qq", "weixin"]);
-  assert.equal(local.dotNotificationChannel, "qq");
-  assert.doesNotMatch(JSON.stringify(local), /tunnel_|fixture|owner|vault/);
   const url = () => tunnels.at(-1);
   const raw = (u, method, params, headers = {}) =>
     fetch(u, {
@@ -115,6 +110,18 @@ test("a single encrypted transport serves both listeners, survives restart and b
       secret: "whsec_" + randomBytes(32).toString("base64"),
     },
   };
+  return { cfg, events, sent, tunnels, start, url, raw, rpc, tool, p };
+}
+
+test("a single encrypted transport serves both listeners, survives restart and blocks changed bindings", async (t) => {
+  const { events, sent, tunnels, start, url, raw, rpc, tool, p } =
+    await dotFixture(t);
+  const primary = await start("qq");
+  await wait(() => primary.status() === "listening");
+  const local = await status();
+  assert.deepEqual(local.dotAuthorizedChannels, ["qq", "weixin"]);
+  assert.equal(local.dotNotificationChannel, "qq");
+  assert.doesNotMatch(JSON.stringify(local), /tunnel_|fixture|owner|vault/);
   assert.equal((await raw(new URL("/mcp", url()), "tools/list")).status, 404);
   assert.equal(
     (
@@ -226,6 +233,189 @@ test("a single encrypted transport serves both listeners, survives restart and b
   const successor = await start("weixin");
   await wait(() => successor.status() === "listening");
   assert.equal(tunnels.length, 4);
+});
+
+test("dual DM notifications stay on their requested source across host changes and subscription renewal", async (t) => {
+  const sent = [],
+    opened = [];
+  function service(channel) {
+    return {
+      identity: "fake-" + channel,
+      async send(text, context, signal, { proactive }) {
+        signal.throwIfAborted();
+        sent.push({ channel, text, context, proactive });
+      },
+    };
+  }
+  const { cfg, events, tunnels, start, rpc, tool, p } = await dotFixture(
+    t,
+    "both",
+    async (channel) => {
+      opened.push(channel);
+      return service(channel);
+    },
+  );
+  const notify = (args) => tool("notify", args);
+  const access = async () =>
+    JSON.parse((await tool("status", {})).content[0].text);
+  const primary = await start("qq", service("qq"));
+  await wait(() => primary.status() === "listening");
+  const initial = (await rpc("events/subscribe", p)).result;
+  const peer = await start("weixin", service("weixin"));
+  await wait(() => peer.status() === "subscribed");
+  assert.equal(tunnels.length, 1);
+  const settings = await access();
+  assert.equal(settings.notifications, "both");
+  assert.deepEqual(settings.notificationChannels, ["qq", "weixin"]);
+  assert.equal(settings.defaultChannel, "qq");
+  await peer.send("WeChat reminder", "wx-original");
+  await primary.send("QQ reminder", "qq-original");
+  await wait(() => events.length === 2);
+  const [wx, qq] = events;
+  assert.equal(wx.channel, "weixin");
+  assert.equal(qq.channel, "qq");
+  assert.ok(wx.delivery_route && qq.delivery_route);
+  assert.notEqual(wx.delivery_route, qq.delivery_route);
+  assert.doesNotMatch(
+    JSON.stringify(events),
+    /wx-original|qq-original|fixture/,
+  );
+  await save("weixin.state.json", {
+    identity: "fake-weixin",
+    reply: "wx-latest",
+  });
+
+  // Use the cross-host provider for both kinds of delivery. A direct reply
+  // must target the original context. A scheduled notification needs fresh context.
+  assert.equal(
+    (await tool("reply", { message_id: wx.message_id, text: "answer" }))
+      .isError,
+    false,
+  );
+  assert.equal((await notify({ text: "same" })).isError, false);
+  assert.equal(
+    (await notify({ channel: "weixin", text: "same" })).isError,
+    false,
+  );
+  await notify({ channel: "qq", text: "same" });
+  await notify({ route: wx.delivery_route, text: "same" });
+  assert.deepEqual(sent, [
+    {
+      channel: "weixin",
+      text: "Dot · answer",
+      context: "wx-original",
+      proactive: false,
+    },
+    { channel: "qq", text: "Dot · same", context: undefined, proactive: true },
+    {
+      channel: "weixin",
+      text: "Dot · same",
+      context: "wx-latest",
+      proactive: true,
+    },
+  ]);
+  assert.deepEqual(opened, ["weixin"]);
+  await peer.close();
+  await primary.close();
+  const restart = await start("weixin", service("weixin"));
+  await wait(() => restart.status() === "subscribed");
+  const refreshed = {
+    ...p,
+    delivery: {
+      ...p.delivery,
+      secret: "whsec_" + randomBytes(32).toString("base64"),
+    },
+  };
+  assert.equal(
+    (await rpc("events/subscribe", refreshed)).result.id,
+    initial.id,
+  );
+  await save("weixin.state.json", { identity: "fake-weixin", reply: "wx-new" });
+  const result = await notify({ route: wx.delivery_route, text: "scheduled" });
+  assert.equal(result.isError, false);
+  assert.equal(
+    (await notify({ route: qq.delivery_route, text: "scheduled" })).isError,
+    false,
+  );
+  assert.deepEqual(opened, ["weixin", "qq"]);
+  assert.deepEqual(sent.slice(3), [
+    {
+      channel: "weixin",
+      text: "Dot · scheduled",
+      context: "wx-new",
+      proactive: true,
+    },
+    {
+      channel: "qq",
+      text: "Dot · scheduled",
+      context: undefined,
+      proactive: true,
+    },
+  ]);
+  assert.ok(
+    !JSON.stringify([result, await access(), sent]).includes(wx.delivery_route),
+  );
+  await notify({ text: "same" });
+  assert.equal(
+    (await notify({ route: wx.delivery_route + "x", text: "invalid" })).isError,
+    true,
+  );
+  assert.equal(
+    (
+      await rpc("tools/call", {
+        name: "notify",
+        arguments: {
+          route: wx.delivery_route,
+          channel: "qq",
+          text: "conflict",
+        },
+      })
+    ).error.code,
+    -32602,
+  );
+  assert.equal(sent.length, 5);
+
+  // Ending event monitoring does not invalidate a separately authorized reminder.
+  await rpc("events/unsubscribe", refreshed);
+  assert.equal((await access()).subscribed, false);
+  assert.equal(
+    (await notify({ route: qq.delivery_route, text: "later" })).isError,
+    false,
+  );
+  assert.equal(sent.at(-1).channel, "qq");
+  assert.equal(sent.length, 6);
+
+  // An invalid dual grant must never silently switch a reminder to the other DM.
+  await save("qq.auth.json", { fixture: "different-owner" });
+  const changed = await access();
+  assert.equal(changed.notifications, "off");
+  assert.equal(changed.defaultChannel, "off");
+  assert.deepEqual(changed.notificationChannels, []);
+  for (const fields of [
+    { route: qq.delivery_route },
+    { route: wx.delivery_route },
+    { channel: "qq" },
+    {},
+  ])
+    assert.equal(
+      (await notify({ ...fields, text: "blocked-change" })).isError,
+      true,
+    );
+  await restart.close();
+  await save("qq.auth.json", { fixture: "one" });
+  cfg.dot.push = "off";
+  await save("config.json", cfg);
+  const disabled = await start("qq", service("qq"));
+  await wait(() => disabled.status() === "listening");
+  assert.equal((await access()).notifications, "off");
+  for (const fields of [
+    { route: wx.delivery_route },
+    { channel: "weixin" },
+    { channel: "qq" },
+    {},
+  ])
+    assert.equal((await notify({ ...fields, text: "disabled" })).isError, true);
+  assert.equal(sent.length, 6);
 });
 function memoryStore() {
   return {

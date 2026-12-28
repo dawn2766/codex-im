@@ -3,6 +3,8 @@ import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { channels } from "../src/config.mjs";
+import { validDotPush } from "../src/dot.mjs";
 const random = () => randomBytes(32).toString("base64url");
 const ttl = { ticket: 60_000, session: 8 * 60 * 60_000 };
 const bad = (status, message) =>
@@ -12,7 +14,6 @@ const fields = (o, names) =>
   single(o) &&
   Object.keys(o).length === names.length &&
   names.every((k) => Object.hasOwn(o, k));
-const channels = ["qq", "weixin"];
 function valid(name, b) {
   switch (name) {
     case "state":
@@ -56,11 +57,11 @@ function valid(name, b) {
             b.tunnelId.length <= 120 &&
             typeof b.key === "string" &&
             b.key.length <= 515 &&
-            ["off", ...channels].includes(b.push) &&
             Array.isArray(b.channels) &&
             b.channels.length > 0 &&
-            b.channels.length <= 2 &&
+            b.channels.length <= channels.length &&
             b.channels.every((n) => channels.includes(n)) &&
+            validDotPush(b.push, b.channels) &&
             typeof b.allowCloudflareDns === "boolean"))
       );
     case "config":

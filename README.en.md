@@ -11,6 +11,8 @@
 
 ## Quick start
 
+> **Updating from 0.7.x?** Your existing notification permissions stay the same. Restart the listeners, refresh the tools in your personal ChatGPT plugin and paste the new instruction from **Dot** into the original conversation.
+
 > **Updating from 0.5 or 0.6?** Keep your plugin ID, IM pairings and workspace. Check your default chat destination, then reconnect Dot if you use it. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
 
 Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
@@ -59,24 +61,29 @@ codex plugin add codex-im@codex-im-labs
 
 ## Dot main conversation
 
-QQ and WeChat can both reach the same Dot conversation while proactive alerts go only to QQ. For example, send `/dot What should I prepare for tomorrow’s meeting?` in your authorized QQ DM. Dot processes the event in the conversation where you subscribed and calls `reply` to answer in that DM. Switch to `/engine dot` for ongoing conversation and `/engine codex` to return to local work.
+**Both of your DMs can reach the same Dot conversation. Replies go back to the DM that asked.** Send `/dot What should I prepare for tomorrow’s meeting?` to try it once. Use `/engine dot` for ongoing conversation and `/engine codex` to return to local work.
 
 ### Connect once
 
-1. **Authorize private chats.** Pair WeChat or QQ and stop both listeners. Under **Dot**, enter your [OpenAI tunnel ID](https://platform.openai.com/settings/organization/tunnels) and a [restricted API key](https://platform.openai.com/settings/organization/api-keys) from the same organization. Grant only **Tunnels Read / Use**. Select your paired DMs and optionally one notification destination. Save, then start the relevant listeners under **Connections**.
+1. **Authorize private chats.** Pair WeChat or QQ and stop both listeners. Under **Dot**, enter your [OpenAI tunnel ID](https://platform.openai.com/settings/organization/tunnels) and a [restricted API key](https://platform.openai.com/settings/organization/api-keys) from the same organization. Grant only **Tunnels Read / Use**. Select the paired DMs that may contact Dot. Allow notifications on QQ, WeChat, both or neither. Save, then start the relevant listeners under **Connections**.
 2. **Install a personal ChatGPT plugin.** When the tunnel is online, open [ChatGPT Plugins](https://chatgpt.com/plugins). Add a custom MCP plugin named **Codex IM**, choose the same tunnel and select **No authentication**. Use your own personal workspace only. Never share the plugin or put the key in a prompt. Access to the tunnel can grant access to its tools.
-3. **Subscribe in Dot.** Select **Copy instruction** in the local Dot settings and paste it into the exact Dot main conversation you want to continue. Wait for **Subscribed** before sending a test DM. To receive a separate update, explicitly ask Dot to call `notify` once with the result on your chosen channel.
+3. **Subscribe in Dot.** Select **Copy instruction** in the local Dot settings and paste it into the exact Dot main conversation you want to continue. Wait for **Subscribed** before sending a test DM.
 
-<img src="docs/dot.png" width="100%" alt="Authorize a private chat, select a notification destination and copy the subscription instruction">
+<img src="docs/dot.png" width="100%" alt="Authorize private chats, choose notification channels and copy the subscription instruction">
 
-This is asynchronous, text-only delivery. One [live QQ check](docs/QUALITY.md#live-checks) took about **24.7 seconds** between local receipt and the recorded reply. The QQ desktop client displayed both the reply and a separate notification. Timing varies with scheduling, approvals and delivery. Only text addressed to Dot enters these events, along with the channel and a random ID. Local Codex history, permissions and identity prompts stay separate.
+### Notifications and reminders
+
+- **In Dot**, specify the trigger, content and channel. For example, “When you finish, use Codex IM to send the summary once to my WeChat DM.” With both destinations enabled, an unspecified notification goes to QQ. Each send goes to one DM. A failure never triggers a switch.
+- **From your phone**, try `/dot Remind me here at 9 AM tomorrow to bring my passport. Confirm whether you saved the task.` If Dot can schedule the task and use the plugin, the reminder can only go to the original DM, even when QQ is the default. Enable notifications there and verify the saved task in Dot. [Dot tasks and permissions](https://learn.chatgpt.com/docs/dots/tasks-and-memory)
+
+Dot processes text events asynchronously and may request approval. New events include a random message ID, the channel and a delivery reference for that DM. Local Codex history, permissions and identity prompts stay separate. [WeChat and QQ live checks](docs/QUALITY.md#live-checks)
 
 ### Availability and troubleshooting
 
 - Your personal workspace must have Dot, custom MCP plugins and events. Link the tunnel to that workspace. If the account lacks these controls, keep using local Codex. The GitHub marketplace install alone cannot create a ChatGPT subscription.
 - On Windows x64 the first connection downloads and verifies the [official tunnel client](https://github.com/openai/tunnel-client/releases/tag/v0.0.23). On macOS or Linux, install a compatible official client in a trusted directory on PATH. Keep the computer awake and the relevant listeners running.
 - **Awaiting subscription** means the tunnel is online. Check that ChatGPT lists `message.created` and that Dot subscribed in the intended conversation. Reauthorize after changing a paired account. **Connection issue** calls for checking the organization, key permissions and proxy settings. Optional Cloudflare DNS fallback only applies to proxy-generated 198.18.0.0/15 addresses.
-- If a reply is missing, check Dot’s activity, pending approvals and the original chat. Do not automatically retry uncertain sends. To disconnect, stop monitoring in Dot, restore Codex as the default, stop both listeners, disconnect locally and revoke the API key on the platform.
+- If a reply is missing, check Dot’s activity, pending approvals and the original chat. Do not automatically retry uncertain sends. To disconnect, cancel any unwanted schedules, stop monitoring in Dot, restore Codex as the default, stop both listeners, disconnect locally and revoke the API key on the platform.
 
 [Transport and privacy](docs/PROTOCOL.md#dot-main-conversation) · [Detailed guide in Chinese](docs/DOT.md)
 
@@ -111,7 +118,7 @@ Ask a desktop Codex session to do something specific, for example **“When the 
 
 **WeChat has a 24-hour reply window** after your last DM to the bot, according to a [Tencent repository collaborator](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836). Codex and Dot alerts may go undelivered after that. Start the WeChat listener and DM the bot `/status` to renew contact. Leaving the computer online does not extend the window.
 
-The current task calls the notification tool. Interrupted tasks may never reach that step. The plugin never switches channels automatically.
+For a scheduled local Codex task, include the destination in the task itself, such as “Every Friday at 5 PM, use Codex IM to send this week’s test summary to my QQ DM.” The task needs access to the local plugin at run time. Local notifications and attachments default to QQ if the channel is omitted. An interrupted task or a pending approval can prevent delivery. The plugin never switches channels automatically.
 
 Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. File transfer is outbound only from the computer to a bound DM. Dot and QQ groups only accept text. A provider response confirms acceptance only. Check your phone before retrying.
 
@@ -123,6 +130,6 @@ For proactive posts, enable a specific group alias in settings and ask the group
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.7.1 release notes](docs/release-v0.7.1.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.8.0 release notes](docs/release-v0.8.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

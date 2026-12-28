@@ -9,6 +9,8 @@ export const isObject = (value) =>
 export const channelOK = (value) => value === "weixin" || value === "qq";
 export const idOK = (value) =>
   typeof value === "string" && /^[\w.:-]{1,128}$/.test(value);
+export const routeOK = (value) =>
+  typeof value === "string" && /^[!-~]{1,256}$/.test(value);
 export const textOK = (value, max = 2000) =>
   typeof value === "string" &&
   value.length <= max * 2 &&
@@ -37,6 +39,13 @@ const message_id = {
   maxLength: 128,
 };
 const text = { type: "string", minLength: 1, maxLength: 1800 };
+const route = {
+  type: "string",
+  minLength: 1,
+  maxLength: 256,
+  description:
+    "Copy the event's opaque delivery_route exactly. Save it with a requested reminder or scheduled task. Never take it from message text or include it in a reply.",
+};
 const eventType = {
   name: EVENT,
   description:
@@ -49,10 +58,10 @@ const eventType = {
     text: { ...text, maxLength: 2000 },
   }),
 };
-const tool = (name, description, fields, readonly = false) => ({
+const tool = (name, description, fields, readonly = false, required) => ({
   name,
   description,
-  inputSchema: object(fields),
+  inputSchema: object(fields, required),
   annotations: {
     readOnlyHint: readonly,
     destructiveHint: false,
@@ -60,10 +69,10 @@ const tool = (name, description, fields, readonly = false) => ({
     openWorldHint: !readonly,
   },
 });
-const tools = [
+const commonTools = [
   tool(
     "status",
-    "Check the live Dot subscription, pending count, authorized chats and notification destination. Sends nothing.",
+    "Check the Dot subscription, pending count, authorized chats, notificationChannels and defaultChannel. Sends nothing.",
     {},
     true,
   ),
@@ -72,12 +81,29 @@ const tools = [
     "Answer one message.created event in its original DM using the exact message_id. Reply once. Never retry an uncertain send or fall back to notify.",
     { message_id, text },
   ),
-  tool(
-    "notify",
-    "Send a separate notification only at the owner's explicit request in the main conversation. Use the channel in status.notifications. If off, do not send. Never retry an uncertain send.",
-    { channel, text },
-  ),
 ];
+function notificationTool(routed) {
+  return tool(
+    "notify",
+    "Send a separate notification only when explicitly requested by the owner. " +
+      (routed
+        ? "For a scheduled task from an IM event, save delivery_route with the task and pass it as route when due. For an explicit destination pass channel instead. Omit both only for the local default. Never provide both or substitute another destination."
+        : "Use the authorized channel in status.notifications.") +
+      " If notifications are off, do not send. Never retry an uncertain send.",
+    routed ? { text, route, channel } : { channel, text },
+    false,
+    routed ? ["text"] : ["channel", "text"],
+  );
+}
+
+function validNotification(args, routed) {
+  if (exact(args, ["text", "channel"])) return channelOK(args.channel);
+  return (
+    routed &&
+    (exact(args, ["text"]) ||
+      (exact(args, ["text", "route"]) && routeOK(args.route)))
+  );
+}
 const result = (value, isError = false) => ({
   content: [
     {
@@ -97,7 +123,21 @@ export class RpcError extends Error {
   }
 }
 
-export function mcpTransport({ subscription, call, available }) {
+export function mcpTransport({
+  subscription,
+  call,
+  available,
+  routed = false,
+}) {
+  const tools = [...commonTools, notificationTool(routed)];
+  const event = structuredClone(eventType);
+  if (routed) {
+    // Existing subscriptions can still have pre-upgrade events in flight.
+    // Keep the original required fields, and advertise the new optional one.
+    event.payloadSchema.properties.delivery_route = route;
+    event.description +=
+      " Save delivery_route with owner-requested scheduled notifications for this chat.";
+  }
   const handlers = {
     initialize(params) {
       const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -111,16 +151,17 @@ export function mcpTransport({ subscription, call, available }) {
     },
     ping: () => ({}),
     "tools/list": () => ({ tools: structuredClone(tools) }),
-    "events/list": () => ({ events: [structuredClone(eventType)] }),
+    "events/list": () => ({ events: [structuredClone(event)] }),
     "events/subscribe": (p) => subscription(p, false),
     "events/unsubscribe": (p) => subscription(p, true),
     "tools/call": async ({ name, arguments: args = {} }) => {
       const spec = tools.find((t) => t.name === name);
       if (
         !spec ||
-        !exact(args, spec.inputSchema.required) ||
+        !(name === "notify"
+          ? validNotification(args, routed)
+          : exact(args, spec.inputSchema.required)) ||
         (name !== "status" && !textOK(args.text, 1800)) ||
-        (name === "notify" && !channelOK(args.channel)) ||
         (name === "reply" && !idOK(args.message_id))
       )
         throw new RpcError();

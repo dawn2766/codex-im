@@ -12,6 +12,7 @@ import {
   idOK,
   mcpTransport,
   RpcError,
+  routeOK,
   textOK,
 } from "./dot-mcp.mjs";
 
@@ -23,8 +24,11 @@ const DAY = 86400000,
 const hash = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const digest = (d) => hash([d.message_id, d.channel, d.text]);
-const validData = (d) =>
-  exact(d, ["channel", "message_id", "text"]) &&
+const validData = (d, stored = false) =>
+  (exact(d, ["channel", "message_id", "text"]) ||
+    (stored &&
+      exact(d, ["channel", "message_id", "text", "delivery_route"]) &&
+      routeOK(d.delivery_route))) &&
   channelOK(d.channel) &&
   idOK(d.message_id) &&
   textOK(d.text);
@@ -118,7 +122,7 @@ function restore(owner, stored) {
         !idOK(event.eventId) ||
         !Number.isFinite(Date.parse(event.timestamp)) ||
         event.cursor !== null ||
-        !validData(event.data) ||
+        !validData(event.data, true) ||
         (s.sub.channel && event.data.channel !== s.sub.channel) ||
         !Number.isSafeInteger(due) ||
         !Number.isInteger(attempts) ||
@@ -138,13 +142,25 @@ function restore(owner, stored) {
 // One instance per authenticated configuration. A second parameter is reserved
 // for offline tests; never pass configuration data as a transport function.
 export async function createDotEvents(
-  { owner, load, save, authorize, execute, log, allowCloudflareDns = false },
+  {
+    owner,
+    load,
+    save,
+    authorize,
+    execute,
+    log,
+    deliveryRoutes,
+    allowCloudflareDns = false,
+  },
   transport,
 ) {
   if (
     typeof owner !== "string" ||
     !owner.trim() ||
     [load, save, authorize, execute].some((fn) => typeof fn !== "function") ||
+    (deliveryRoutes !== undefined &&
+      (typeof deliveryRoutes?.issue !== "function" ||
+        typeof deliveryRoutes?.resolve !== "function")) ||
     (transport !== undefined && typeof transport !== "function")
   )
     fail("CONFIG");
@@ -422,6 +438,13 @@ export async function createDotEvents(
         };
       }
       if (state.queue.length >= MAX_QUEUE) fail("QUEUE_FULL");
+      // Only the local binding can issue a routing reference. Preserve this
+      // event verbatim across retries, including events queued before upgrade.
+      if (deliveryRoutes) {
+        const route = deliveryRoutes.issue(data.channel);
+        if (!routeOK(route)) fail("INVALID_ROUTE");
+        data.delivery_route = route;
+      }
       const event = {
         eventId: eventId(),
         name: EVENT,
@@ -544,7 +567,15 @@ export async function createDotEvents(
             )
           : null;
       const channel =
-        args.channel ?? prior?.channel ?? inFlight?.event.data.channel;
+        name === "notify" && deliveryRoutes
+          ? deliveryRoutes.resolve({ channel: args.channel, route: args.route })
+          : (args.channel ?? prior?.channel ?? inFlight?.event.data.channel);
+      if (
+        name === "notify" &&
+        (!channelOK(channel) ||
+          (args.channel !== undefined && channel !== args.channel))
+      )
+        fail("INVALID_ROUTE");
       if (
         name === "reply" &&
         (!active() || (!prior && !inFlight) || prior?.failed)
@@ -588,7 +619,10 @@ export async function createDotEvents(
     signal.throwIfAborted();
     if (name === "reply" && !active()) fail("NO_SUBSCRIPTION");
     const idempotencyKey = name === "notify" ? key + "." + now : (key ?? "");
-    const out = await execute(name, args, {
+    // Routing references stop here. Authorization, de-duplication and the
+    // provider all see only the resolved destination, never the reference.
+    const outbound = name === "notify" ? { channel, text: args.text } : args;
+    const out = await execute(name, outbound, {
       idempotencyKey,
       signal,
       channel,
@@ -628,6 +662,7 @@ export async function createDotEvents(
     ...mcpTransport({
       subscription,
       call,
+      routed: !!deliveryRoutes,
       available: () => !closed && !blocked,
     }),
     publish,

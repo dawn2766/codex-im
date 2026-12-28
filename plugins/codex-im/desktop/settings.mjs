@@ -3,7 +3,7 @@ import { access, realpath, rename, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { qrRequire as require } from "../src/runtime.mjs";
-import { dotBindings, dotChannels } from "../src/dot.mjs";
+import { dotBindings, dotChannels, validDotPush } from "../src/dot.mjs";
 import path from "node:path";
 import {
   config as read,
@@ -515,8 +515,7 @@ export function createSettings(overrides = {}) {
           grants,
           status: !dot?.tunnelId
             ? "off"
-            : !grants.length ||
-                (dot.push !== "off" && !grants.includes(dot.push))
+            : !grants.length || !validDotPush(dot.push, grants)
               ? "unbound"
               : "ready",
         },
@@ -607,7 +606,7 @@ export function createSettings(overrides = {}) {
         const available = await dotBindings(prior);
         if (
           selected.some((n) => !channels.includes(n) || !available[n]) ||
-          (push !== "off" && !selected.includes(push)) ||
+          !validDotPush(push, selected) ||
           channels.some(
             (n) => prior[n].engine === "dot" && !selected.includes(n),
           )

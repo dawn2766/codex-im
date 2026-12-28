@@ -80,6 +80,24 @@ test("launcher tickets issue one host-only HTTP-only session and remove the key 
   assert.equal((await w.request("state", {}, auth)).status, 200);
   assert.deepEqual(w.calls, [["state", {}]]);
 });
+test("Dot saves dual notifications only for two different authorized DMs", async (t) => {
+  const w = await example(t);
+  const { headers } = await w.issue();
+  const body = {
+    revision: "v1",
+    tunnelId: "tunnel_testfixture",
+    key: "",
+    push: "both",
+    channels: ["weixin", "qq"],
+    allowCloudflareDns: false,
+  };
+  for (const channels of [["qq"], ["weixin"], ["qq", "qq"]]) {
+    const result = await w.request("dot", { ...body, channels }, headers);
+    assert.equal(result.status, 400);
+  }
+  assert.equal((await w.request("dot", body, headers)).status, 200);
+  assert.deepEqual(w.calls, [["dot", body]]);
+});
 test("expired tickets/sessions require opening shortcut again and never call handlers", async (t) => {
   const w = await example(t),
     ticket = new URL(w.app.mintURL()).hash.slice(1);

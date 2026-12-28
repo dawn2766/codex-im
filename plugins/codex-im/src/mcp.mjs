@@ -8,8 +8,9 @@ import { ApiError, deliveryHint } from "./net.mjs";
 const channel = {
   type: "string",
   enum: ["qq", "weixin"],
+  default: "qq",
   description:
-    "Owner's requested DM. qq requires proactive messaging permission. weixin has a 24-hour reply window after the owner's last message. Never switch channels on failure.",
+    "Owner's DM. Omit for QQ. Use weixin for an explicit WeChat request. QQ requires proactive messaging permission. WeChat has a 24-hour reply window. Never switch channels on failure.",
 };
 const text = { type: "string", minLength: 1, maxLength: 1800 };
 const noArgs = { type: "object", properties: {}, additionalProperties: false };
@@ -22,18 +23,18 @@ const specs = [
   {
     name: "status",
     description:
-      "Read local pairing, Dot grants, QQ group aliases, permissions and export limits. Offline check only. Does not verify live subscriptions or delivery.",
+      "Read local pairing, Dot chat grants, allowed notification channels and default, QQ group aliases, permissions and export limits. Does not verify live subscriptions or delivery.",
     inputSchema: noArgs,
     annotations: { readOnlyHint: true },
   },
   {
     name: "notify",
     description:
-      "Send one authorized task update to the owner's DM. For “完成后用 QQ 通知我”, verify the outcome first, then send a short summary via qq. Never retry an uncertain send.",
+      "Send one requested update to the owner's DM. For “完成后通知我”, verify the result first, then send a short summary. Defaults to QQ. Never retry an uncertain send.",
     inputSchema: {
       type: "object",
       properties: { channel, text },
-      required: ["channel", "text"],
+      required: ["text"],
       additionalProperties: false,
     },
     annotations: outbound,
@@ -41,7 +42,7 @@ const specs = [
   {
     name: "notify_file",
     description:
-      "Send one explicitly requested local file as an attachment to the owner's DM. Requires enabled export and an authorized file and channel. No URLs or folders.",
+      "Send one explicitly requested local attachment to the owner's DM. Defaults to QQ. Requires an authorized file inside the enabled export directory. No URLs or folders.",
     inputSchema: {
       type: "object",
       properties: {
@@ -54,7 +55,7 @@ const specs = [
             "Absolute or export-root-relative path of the precise authorized file.",
         },
       },
-      required: ["channel", "path"],
+      required: ["path"],
       additionalProperties: false,
     },
     annotations: outbound,
@@ -160,13 +161,15 @@ export async function handle(
       return err(-32602, "Invalid tool or arguments");
   }
   try {
+    const dm = () =>
+      channelName(Object.hasOwn(a, "channel") ? a.channel : channel.default);
     const call = {
       status: async () => JSON.stringify(await api.status()),
       open_settings: () => api.openSettings(),
-      notify: () => api.notify(channelName(a.channel), boundedText(a.text)),
+      notify: () => api.notify(dm(), boundedText(a.text)),
       notify_group: () =>
         api.notifyGroup(a.alias, boundedText(a.text), a.member),
-      notify_file: () => api.notifyFile(channelName(a.channel), a.path),
+      notify_file: () => api.notifyFile(dm(), a.path),
     };
     const text = await call[name]();
     return ok({ content: [{ type: "text", text }] });

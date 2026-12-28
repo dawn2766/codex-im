@@ -747,11 +747,13 @@
               </div>
               <div>
                 <label for="push" data-i="dotPush">允许 Dot 主动通知我</label>
-                <select id="push" name="push" aria-describedby="pushHelp">
+                <select id="push" name="push" aria-describedby="pushHelp pushRouting">
                   <option value="off" data-i="pushOff">关闭</option>
-                  <option value="qq" data-i="qq">QQ</option>
-                  <option value="weixin" data-i="weixin">微信</option>
+                  <option value="qq" data-i="pushQQ">仅 QQ</option>
+                  <option value="weixin" data-i="pushWeixin">仅微信</option>
+                  <option value="both" data-i="pushBoth" disabled>QQ 和微信（默认 QQ）</option>
                 </select>
+                <p id="pushRouting" class="hint" data-i="pushRouting" hidden>每次只发一处。主会话按指定渠道发送，未指定用 QQ。私聊预约的提醒只回原渠道。</p>
                 <p id="pushHelp" class="hint" data-i="pushHelp">推荐用 QQ，请先允许机器人主动发消息。微信通知请安排在你最后一次私聊机器人后的 24 小时内，超时先发 /status。</p>
               </div>
             </div>

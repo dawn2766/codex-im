@@ -96,7 +96,7 @@ export async function status() {
   const dotConfigured = Boolean(
     c.dot?.tunnelId && (await exists("dot.auth.json")),
   );
-  let dot = { channels: [], notifications: "off" };
+  let dot = { channels: [], notificationChannels: [], defaultChannel: "off" };
   if (dotConfigured) {
     const { dotAccess } = await import("./dot.mjs");
     dot = await dotAccess(c);
@@ -110,7 +110,8 @@ export async function status() {
     weixinPaired: await exists("weixin.auth.json"),
     dotConfigured,
     dotAuthorizedChannels: dot.channels,
-    dotNotificationChannel: dot.notifications,
+    dotNotificationChannel: dot.defaultChannel,
+    dotNotificationChannels: dot.notificationChannels,
     defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
     qqNotificationGroups: groupList(c.qq.groups)
       .filter((g) => g.notify)

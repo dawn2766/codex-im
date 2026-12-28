@@ -362,7 +362,7 @@ try {
       await b.js(
         `Array.from(document.querySelector("#push").options, o => o.value)`,
       ),
-      ["off", "qq", "weixin"],
+      ["off", "qq", "weixin", "both"],
     );
     assert.equal(await b.js("document.querySelector('#push').value"), "off");
     assert.equal(
@@ -373,6 +373,55 @@ try {
       await b.js("document.querySelector('#pushHelp').textContent"),
       /QQ.*24 小时.*\/status/,
     );
+    // Exercise both eligible chats and a withdrawn grant entirely in memory.
+    const choices = await b.js(`(() => {
+      const original = state.snap;
+      const { push, qq } = document.querySelector("#dotForm").elements;
+      const both = push.querySelector('[value="both"]');
+      const read = () => [push.value, both.disabled, document.querySelector("#pushRouting").hidden];
+      const result = [read()];
+      try {
+        state.snap = structuredClone(original);
+        for (const c of ["qq", "weixin"]) state.snap.channels[c].bound = true;
+        state.snap.dot = { configured: true, status: "ready", push: "weixin", grants: ["weixin"] };
+        resetDot();
+        render();
+        result.push(read());
+        qq.click();
+        result.push(read());
+        push.value = "both";
+        push.dispatchEvent(new Event("input", { bubbles: true }));
+        result.push(read());
+        qq.click();
+        result.push(read());
+        resetDot();
+        render();
+        result.push(read());
+        state.snap.dot = { configured: true, status: "ready", push: "both", grants: ["qq", "weixin"] };
+        setDot(state.snap);
+        render();
+        result.push(read());
+        state.snap.dot = { ...state.snap.dot, status: "unbound", grants: ["weixin"] };
+        setDot(state.snap);
+        render();
+        result.push(read());
+        return result;
+      } finally {
+        state.snap = original;
+        resetDot();
+        render();
+      }
+    })()`);
+    assert.deepEqual(choices, [
+      ["off", true, true],
+      ["weixin", true, true],
+      ["weixin", false, true],
+      ["both", false, false],
+      ["off", true, true],
+      ["weixin", true, true],
+      ["both", false, false],
+      ["off", true, true],
+    ]);
     // Exercise live tunnel states in memory. No key, subscription or clipboard access.
     const preview = (status, push = "qq", grants = ["qq", "weixin"]) =>
       b.js(`(() => {
@@ -390,6 +439,7 @@ try {
       await preview("starting"),
       await preview("error"),
       await preview("subscribed", "qq", ["weixin"]),
+      await preview("subscribed", "both", ["qq"]),
     ]) {
       assert.equal(disabled, true);
       assert.doesNotMatch(text, /message\.created|notify\(/);
@@ -397,15 +447,18 @@ try {
     const qq = await preview("listening");
     const weixin = await preview("subscribed", "weixin");
     const off = await preview("subscribed", "off");
-    for (const { disabled, text } of [qq, weixin, off]) {
+    const both = await preview("subscribed", "both");
+    for (const { disabled, text } of [qq, weixin, off, both]) {
       assert.equal(disabled, false);
-      assert.match(text, /message\.created/);
+      assert.match(text, /message\.created.*reply\(message_id, text\)/);
     }
+    for (const { text } of [qq, weixin, both])
+      assert.match(text, /delivery_route.*notify\(route, text\)/);
     assert.match(qq.text, /notify\(channel, text\).*"qq"/);
     assert.match(weixin.text, /notify\(channel, text\).*"weixin"/);
-    assert.doesNotMatch(off.text, /notify\(/);
-    await b.js(`document.querySelector('[data-view=settings]').click();
-      document.querySelector('[data-switch=qq]').click();true`);
+    assert.match(both.text, /"qq".*"weixin".*默认 "qq"/);
+    assert.doesNotMatch(off.text, /notify\(|delivery_route/);
+    await b.js(`document.querySelector('[data-view=settings]').click();true`);
     assert.equal(
       await b.js("document.querySelector('[data-chat=qq]').hidden"),
       false,
@@ -440,6 +493,10 @@ try {
     assert.match(
       await b.js("document.querySelector('#pushHelp').textContent"),
       /QQ.*24 hours.*\/status/,
+    );
+    assert.match(
+      (await preview("subscribed", "both")).text,
+      /Default to "qq".*delivery_route.*notify\(route, text\)/,
     );
     await b.js("document.querySelector('#lang').click();true");
     await b.color("light");
@@ -529,6 +586,10 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
       ),
     );
     // Validate consent for one bound chat. Cancel before installation or login.
+    assert.equal(
+      await b.js("document.querySelector('[data-chat=weixin]').hidden"),
+      false,
+    );
     await b.js(`document.querySelector('[data-view=dot]').click();
       const dotFields = document.querySelector("#dotForm").elements;
       document.querySelector("#dotSetup").open=true;

@@ -44,6 +44,19 @@ const accept = ({ data }) => ({
   status: 202,
   body: JSON.stringify({ challenge: data.challenge }),
 });
+function routes() {
+  const refs = { qq: "route-" + randomUUID(), weixin: "route-" + randomUUID() };
+  return {
+    issue(channel) {
+      return refs[channel];
+    },
+    resolve({ channel, route }) {
+      if (route === undefined) return channel ?? "qq";
+      for (const c of ["qq", "weixin"]) if (route === refs[c]) return c;
+      throw Error("Unrecognized route " + route);
+    },
+  };
+}
 async function setup(t, mock = accept, options = {}) {
   const history = [],
     logs = [],
@@ -89,6 +102,170 @@ async function setup(t, mock = accept, options = {}) {
     snapshot: () => snapshot,
   };
 }
+
+test("Dot event advertises an optional local route and accepts only one notification selector", async (t) => {
+  const deliveryRoutes = routes();
+  const { app, history, calls, auth, logs, snapshot } = await setup(t, accept, {
+    deliveryRoutes,
+  });
+  const schema = (await rpc(app, "events/list")).result.events[0].payloadSchema;
+  assert.equal(schema.properties.delivery_route.type, "string");
+  assert.ok(!schema.required.includes("delivery_route"));
+  const notify = (await rpc(app, "tools/list")).result.tools.find(
+    (t) => t.name === "notify",
+  );
+  assert.deepEqual(notify.inputSchema.required, ["text"]);
+  assert.ok(notify.inputSchema.properties.route && !notify.inputSchema.oneOf);
+  assert.match(notify.description, /delivery_route/);
+  await sub(app, params());
+  const m = message();
+  await assert.rejects(
+    app.publish({ ...m, delivery_route: "forged" }),
+    /DOT_INVALID_MESSAGE/,
+  );
+  await app.publish(m, "local-context");
+  await waitFor(() => !app.status().pending);
+  const route = history[1].data.data.delivery_route;
+  assert.equal(route, deliveryRoutes.issue("weixin"));
+  assert.deepEqual(history[1].data.data, { ...m, delivery_route: route });
+  const text = "reminder";
+  const out = await call(app, "notify", { route, text });
+  const dm = await call(app, "notify", { channel: "weixin", text });
+  const fallback = await call(app, "notify", { text });
+  const viaQQ = await call(app, "notify", {
+    route: deliveryRoutes.issue("qq"),
+    text,
+  });
+  for (const res of [out, dm, fallback, viaQQ])
+    assert.equal(res.result.isError, false);
+  assert.deepEqual(
+    calls.map((c) => c.args),
+    [
+      { channel: "weixin", text },
+      { channel: "qq", text },
+    ],
+  );
+  assert.deepEqual(
+    calls.map((c) => c.ctx.channel),
+    ["weixin", "qq"],
+  );
+  assert.deepEqual(
+    auth.filter((a) => a.action === "notify").map((a) => a.channel),
+    ["weixin", "weixin", "qq", "qq"],
+  );
+  assert.ok(
+    !JSON.stringify([
+      out,
+      dm,
+      fallback,
+      viaQQ,
+      calls,
+      auth,
+      logs,
+      snapshot(),
+    ]).includes(route),
+  );
+});
+
+test("invalid or revoked route cannot fall through to a default, or pass routing data to the sender", async (t) => {
+  const deliveryRoutes = routes();
+  const { app, calls, auth, logs, snapshot } = await setup(t, accept, {
+    deliveryRoutes,
+  });
+  const route = deliveryRoutes.issue("qq");
+  for (const fields of [
+    { channel: "both" },
+    { channel: "" },
+    { route, channel: "qq" },
+    { route: null },
+    { route: "" },
+    { route: " qq" },
+    { route: "x".repeat(257) },
+    { route: "a\nb" },
+    { route: "👋" },
+    { route, other: 1 },
+  ])
+    assert.equal(
+      (await call(app, "notify", { text: "hello", ...fields })).error.code,
+      -32602,
+    );
+  const stale = "stale-" + randomUUID();
+  const failed = await call(app, "notify", { text: "test", route: stale });
+  assert.equal(failed.result.isError, true);
+  assert.ok(!JSON.stringify([failed, logs]).includes(stale));
+  for (const invalid of [null, undefined, "both", "weixin"]) {
+    deliveryRoutes.resolve = () => invalid;
+    const response = await call(app, "notify", { channel: "qq", text: "test" });
+    assert.equal(response.result.isError, true);
+  }
+  assert.equal(auth.length, 0);
+  assert.equal(calls.length, 0);
+  assert.equal(snapshot(), null);
+});
+
+test("route references survive restart and legacy queued messages retain their original payload", async (t) => {
+  const deliveryRoutes = routes();
+  const { app, start, history, snapshot, calls } = await setup(t);
+  const old = message("qq");
+  const current = message("weixin");
+  const p = params();
+  await sub(app, p);
+  assert.deepEqual(
+    (await rpc(app, "tools/list")).result.tools.find((t) => t.name === "notify")
+      .inputSchema.required,
+    ["channel", "text"],
+  );
+  assert.equal(
+    (await call(app, "notify", { text: "no channel" })).error.code,
+    -32602,
+  );
+  assert.equal(
+    (await call(app, "notify", { route: "x", text: "no channel" })).error.code,
+    -32602,
+  );
+  await app.publish(old);
+  await app.close();
+  const upgraded = await start({ deliveryRoutes });
+  await upgraded.publish(current);
+  const route = snapshot().queue.at(-1).event.data.delivery_route;
+  assert.equal(route, deliveryRoutes.issue("weixin"));
+  await upgraded.close();
+  const restored = await start({ deliveryRoutes });
+  await waitFor(() => !restored.status().pending);
+  assert.deepEqual(history[1].data.data, old);
+  assert.deepEqual(history[2].data.data, { ...current, delivery_route: route });
+  assert.equal((await restored.publish(current)).duplicate, true);
+  await rpc(restored, "events/unsubscribe", p);
+  assert.equal(restored.status().subscribed, false);
+  assert.equal(
+    (await call(restored, "notify", { route, text: "scheduled" })).result
+      .isError,
+    false,
+  );
+  assert.equal(calls[0].ctx.channel, "weixin");
+  await restored.close();
+  const again = await start({ deliveryRoutes });
+  await call(again, "notify", { channel: "weixin", text: "scheduled" });
+  assert.equal(calls.length, 1);
+});
+
+test("a valid route never bypasses the local permission check", async (t) => {
+  const deliveryRoutes = routes();
+  const { app, calls } = await setup(t, accept, {
+    deliveryRoutes,
+    authorize: ({ channel }) => channel !== "weixin",
+  });
+  assert.equal(
+    (
+      await call(app, "notify", {
+        route: deliveryRoutes.issue("weixin"),
+        text: "test",
+      })
+    ).result.isError,
+    true,
+  );
+  assert.equal(calls.length, 0);
+});
 
 test("Dot exposes a fixed platform hint without provider data or automatic retries", async (t) => {
   let attempts = 0;
