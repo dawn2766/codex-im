@@ -16,7 +16,7 @@ The listener opens the local Codex app-server over child-process pipes when need
 | `notify_file` | One approved regular file from the configured export root to a bound DM |
 | `notify_group` | Send `text` to exactly one QQ group using either a saved `alias` or an explicit `groupOpenid`. Optional `member` mentions one explicitly specified member OpenID for that group |
 
-Local `notify` and `notify_file` default to QQ. A missing binding or failed delivery never selects WeChat instead. Include the destination in the instructions of each scheduled Codex task and ensure the plugin is available when it runs. A request to send a completion notice is handled in that Codex task. There is no global transcript reader, automatic forwarding rule or delivery guarantee after a task exits. The local listener disables the plugin's own MCP server in its child Codex process to avoid recursive use.
+Desktop `notify` and `notify_file` default to QQ. A missing binding or failed delivery never selects WeChat instead. Include the destination in the instructions of a Codex desktop automation and ensure the plugin is available when it runs. IM schedules always return to the original chat. There is no global transcript reader, automatic forwarding rule or delivery guarantee after a task exits. The local listener disables the plugin's own MCP server in its child Codex process to avoid recursive use.
 
 The UI manager binds an ephemeral loopback port. An authenticated local IPC handshake issues a single-use URL fragment valid for 60 seconds. The browser clears the fragment, exchanges it for an HttpOnly session and obtains a separate tab proof. Requests validate Host, Origin and CSRF proof. Sessions expire after eight hours. The QR code is rendered locally. Closing a tab leaves started listeners running.
 
@@ -34,6 +34,19 @@ For new, resumed and pinned local threads, the bridge sends the current identity
 
 Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner.
 
+### Interactive IM tools
+
+In a local Codex DM, `/tools` reports current capabilities and loaded MCP servers. Native commands, file operations and configured MCP services depend on the current permissions, network policy and authentication. The listener cannot grant interactive approvals. A desktop plugin may be unavailable in an IM session. Dot uses its own tools.
+
+| Tool available to local Codex | Scope |
+| --- | --- |
+| `im_status` | Current chat capabilities and the computer’s time |
+| `im_schedule` | The sender’s jobs in this chat |
+| `im_send_file` | One authorized export to the current private chat, explicitly requested in the current message |
+| `group_files` | Text in the current QQ group’s shared folder, subject to group permissions |
+
+Codex registers dynamic tools on thread creation. A text-first DM retains its registration across restarts. In older or externally pinned threads, recognized IM tool requests use a temporary isolated turn and leave the original history untouched. The temporary turn cannot see earlier messages. Use `/new` for full context after unpinning. IM tool handlers bind to one active thread and turn. A scheduling change or private file delivery produces one authoritative receipt per turn. File analysis and scheduled turns cannot call these interactive IM handlers.
+
 ### QQ group permissions
 
 `qq.groupReplies` controls the handling of mentions across all groups the bot joins. The adapter accepts group @ events and full-group events with a structured mention of the bot. Every member can ask questions, create jobs and use the group permission. A temporary thread belongs to one member in one group. Replies and the group’s shared text files are visible to the entire group.
@@ -46,17 +59,29 @@ Read-only limits writes. Local readable data, separately authorized MCP servers 
 | `workspace-write` (default) | Also create and replace UTF-8 files in that directory |
 | `danger-full-access` | Native Codex with commands, network access and filesystem access outside the workspace, without per-command approval |
 
-The first two settings use only the isolated `group_files` tool. The bridge checks native tool isolation, empty environments, no inherited instructions and a read-only sandbox without network access before using the model. It rejects unsupported servers. File operations are scoped to `qq-groups/<group key>/` under the configured workspace. The key depends on the bot, bound owner and group. Each text file is limited to 256 KiB. Group chat ignores incoming attachments.
+The first two settings expose only `group_files`, `im_status` and `im_schedule` in interactive turns. The bridge checks native tool isolation, empty environments, no inherited instructions and a read-only sandbox without network access before using the model. It rejects unsupported servers. File operations are scoped to `qq-groups/<group key>/` under the configured workspace. The key depends on the bot, bound owner and group. Each text file is limited to 256 KiB. Group chat ignores incoming attachments.
 
 **Full access requires local confirmation.** All members of all groups, including future groups, can then operate the computer. The shared directory boundary and text restrictions do not constrain native commands. Use this mode only with trusted groups.
 
-### QQ group jobs
-
-The QQ listener uses one timer and the computer’s clock. Group jobs are separate from Codex desktop automations and Dot reminders. `/schedule` starts a fresh model task under the group permission. `/remind` posts text directly. Both post one message to the originating group through QQ’s proactive API. Only the creator in that group can list or cancel their pending jobs using `/jobs` and `/cancel`.
-
-The listener stores the job text, schedule, sender, destination, workspace and permission in `qq.state.json`. Jobs survive restarts if still in the future. Missed occurrences are skipped. Changing the workspace or group permission invalidates existing jobs. The listener records each occurrence before running it, so uncertain sends are never replayed. Keep QQ reception and group replies enabled. Platform permissions and availability still determine delivery. [Group commands and limits](QQ.md#群内定时任务与提醒)
-
 **Proactive QQ group posts.** A group OpenID works without a local switch, registration or recent activity. The optional `qq.groups` address book maps saved aliases to group OpenIDs. Saving an alias takes effect immediately. Removing one leaves direct addressing available. QQ can still reject posts based on group permissions or platform limits. [QQ configuration and CLI examples](QQ.md)
+
+## Local IM schedules
+
+In interactive Codex text chats, `im_schedule` is a dynamic tool for creating, listing, updating and canceling jobs. It is scoped to the sender and chat. The caller cannot supply a destination. The listener handles explicit slash commands and simple Chinese reminders such as `一分钟后提醒我喝水` directly. Dot mode routes natural language to Dot’s own scheduler. Explicit slash commands still manage local jobs.
+
+| Command | Local effect |
+| --- | --- |
+| `/remind TIME TEXT` | Post the text directly when due |
+| `/schedule TIME TASK` | Start a fresh Codex turn under the originating chat’s permission. Scheduled turns cannot schedule another job |
+| `/jobs` | List the sender’s pending jobs in the current chat |
+| `/edit ID TIME [NEW TEXT]` | Update the time and optionally replace the text |
+| `/cancel ID` | Remove a pending job by its six-digit ID |
+
+The listener uses the computer’s clock. Time expressions include `1m`, `18:00`, `tomorrow 09:00`, `YYYY-MM-DD HH:MM`, `daily 09:00` and `weekly 5 17:00` (Friday). Weekdays run from 1 for Monday through 7 for Sunday.
+
+WeChat and QQ DMs each allow 16 pending jobs. QQ groups allow four per member in each group, eight per group and 32 across all groups. The listener saves the job text (up to 500 code points), time, sender, destination, workspace and permission in the channel’s state file. Keep sensitive information out of job text.
+
+Each queue uses one timer. Future jobs survive restarts. Occurrences missed while offline or more than five minutes late at dispatch are skipped. Changing the binding, workspace or applicable permission invalidates affected jobs. Each occurrence is recorded before execution to prevent automatic replay. Results go only to the original DM or group in one message. A bounded in-memory cache lets `/jobs` show a recent delivery problem for the current sender and chat for up to 24 hours. It discards raw errors and job text. Keep the listener running. WeChat’s 24-hour window applies. QQ groups need replies enabled and permission to post proactively. [Command examples](../README.en.md#scheduled-tasks-and-reminders)
 
 ## Incoming attachments
 

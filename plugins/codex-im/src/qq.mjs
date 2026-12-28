@@ -102,7 +102,7 @@ export function qqChannel(
       {
         msg_type: 7,
         media: { file_info },
-        msg_seq: replyId ? randomInt(2, 65536) : 1,
+        msg_seq: replyId ? randomInt(5, 65536) : 1,
         ...(replyId ? { msg_id: replyId } : {}),
       },
       signal,

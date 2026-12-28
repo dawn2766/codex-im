@@ -362,3 +362,93 @@ test("group message text stays out of unconfirmed sessions, resume is memory-onl
     "turn/start",
   ]);
 });
+
+test("private app-server discovery reports only tool counts and resumes registered threads after restart", async () => {
+  const calls = [];
+  const factory = () =>
+    server((method, params) => {
+      calls.push(method);
+      switch (method) {
+        case "mcpServerStatus/list":
+          assert.equal(params.detail, "toolsAndAuthOnly");
+          return {
+            data: [
+              {
+                name: "notes",
+                tools: { search: { description: "private" }, save: {} },
+              },
+              { name: "https://private", tools: { t: {} } },
+              { name: "codex-im", tools: { notify: {} } },
+              { name: "empty", tools: {} },
+            ],
+          };
+        case "thread/start":
+          assert.deepEqual(params.dynamicTools.map((t) => t.name).sort(), [
+            "im_schedule",
+            "im_send_file",
+            "im_status",
+          ]);
+          return { thread: { id } };
+        case "thread/read":
+          return { thread: { id, cwd: workspace, status: { type: "idle" } } };
+        case "thread/resume":
+          return {};
+        case "turn/start":
+          assert.match(params.additionalContext.im.value, /im_schedule/);
+          return {};
+        default:
+          assert.fail(method);
+      }
+    });
+  const cfg = { workspace, imTools: true };
+  const b = new Bridge({
+    workspace,
+    codex: new Codex(cfg, { factory }),
+    service: {
+      identity: "qq:test:owner",
+      owner: "owner",
+      send: async () => {},
+    },
+    store: {
+      data: {},
+      async update(p) {
+        Object.assign(this.data, typeof p === "function" ? p(this.data) : p);
+      },
+    },
+  });
+  try {
+    assert.deepEqual(await b.codex.mcpTools(), [{ server: "notes", count: 2 }]);
+    await b.accept({ sender: "owner", id: "first", text: "打个招呼" });
+    await b.active;
+    assert.equal(b.store.data.toolThread, id);
+    b.codex.close();
+    b.codex = new Codex(
+      { ...cfg, toolThread: b.store.data.toolThread },
+      { factory },
+    );
+    await b.accept({ sender: "owner", id: "second", text: "我有哪些提醒？" });
+    await b.active;
+    assert.deepEqual(calls, [
+      "mcpServerStatus/list",
+      "thread/start",
+      "turn/start",
+      "thread/read",
+      "thread/resume",
+      "turn/start",
+    ]);
+    await b.accept({ sender: "owner", id: "third", text: "/new" });
+    assert.equal(b.store.data.toolThread, null);
+    const restricted = new GroupCodex(
+      { workspace, groupPermission: "workspace-write" },
+      { factory },
+    );
+    assert.deepEqual(await restricted.mcpTools(), []);
+    assert.equal(
+      calls.filter((method) => method === "mcpServerStatus/list").length,
+      1,
+    );
+  } finally {
+    b.codex.close();
+    await b.jobs.close();
+  }
+});

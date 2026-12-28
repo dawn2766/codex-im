@@ -742,6 +742,12 @@ code,
   padding: 5px 0;
   overflow: hidden;
 }
+#jobCommands .hint {
+  margin-block: 10px;
+}
+#jobCommands .cmdRow {
+  grid-template-columns: minmax(0, 48%) 1fr 20px;
+}
 .cmdRow {
   width: 100%;
   padding: 13px 20px;
@@ -1756,7 +1762,8 @@ dialog .hint {
     --pad: 16px;
     --space: 16px;
   }
-  .cmdRow {
+  .cmdRow,
+  #jobCommands .cmdRow {
     grid-template-columns: 1fr 18px;
     gap: 3px;
   }

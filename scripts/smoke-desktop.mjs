@@ -289,10 +289,22 @@ async function checkCommands(b) {
       buttons().find(n => n.dataset.copyCommand === "/engine dot")?.click();
       await new Promise(requestAnimationFrame);
       const copied = !!page.querySelector('.copied[data-copy-command="/engine dot"]');
+      const capabilities = await filter("mcp");
+      buttons()[0]?.click();
+      await new Promise(requestAnimationFrame);
+      const weekly = await filter("weekly 5");
+      buttons()[0]?.click();
+      await new Promise(requestAnimationFrame);
+      const edit = await filter("/edit");
+      buttons()[0]?.click();
+      await new Promise(requestAnimationFrame);
+      const jobs = await filter(document.documentElement.lang === "en" ? "scheduled tasks" : "定时任务");
+      const guide = page.querySelector("#jobCommands").innerText;
+      const clipped = buttons().some(button => button.scrollWidth > button.clientWidth + 1);
       const empty = await filter("/no-such-fixture-command");
       const noMatches = page.querySelector("#noMatches").getClientRects().length > 0;
       const restored = await filter("");
-      return { all, matches, empty, noMatches, restored, writes, copied };
+      return { all, matches, capabilities, weekly, edit, jobs, guide, clipped, empty, noMatches, restored, writes, copied };
     } finally {
       delete navigator.clipboard;
       feedback("");
@@ -301,8 +313,10 @@ async function checkCommands(b) {
   for (const name of [
     "/new",
     "/status",
+    "/tools",
     "/engine dot",
     "/jobs",
+    "/edit 123456 18:00",
     "/cancel 123456",
   ])
     assert.ok(result.all.includes(name), "Missing copy button for " + name);
@@ -312,7 +326,32 @@ async function checkCommands(b) {
   assert.ok(result.noMatches);
   assert.ok(result.copied, "Missing copy confirmation");
   assert.deepEqual(result.restored, result.all);
-  assert.deepEqual(result.writes, ["/engine dot"]);
+  assert.deepEqual(result.capabilities, ["/tools"]);
+  assert.equal(result.weekly.length, 1);
+  assert.match(result.weekly[0], /^\/schedule weekly 5 17:00 /);
+  assert.deepEqual(result.edit, ["/edit 123456 18:00"]);
+  assert.ok(result.jobs.includes("/jobs"));
+  assert.ok(!result.jobs.includes("/engine dot"));
+  for (const format of [
+    /^\/remind 1m /,
+    /^\/remind 18:00 /,
+    /^\/remind \d{4}-\d{2}-\d{2} 14:00 /,
+    /^\/schedule daily 09:00 /,
+    /^(一分钟后提醒我喝水|Remind me to drink water in one minute)$/,
+  ])
+    assert.ok(
+      result.jobs.some((command) => format.test(command)),
+      String(format),
+    );
+  assert.match(result.guide, /Dot/);
+  assert.match(result.guide, /24/);
+  assert.equal(result.clipped, false, "A schedule example overflows its row");
+  assert.deepEqual(result.writes, [
+    "/engine dot",
+    "/tools",
+    result.weekly[0],
+    result.edit[0],
+  ]);
 }
 
 async function checkGroupDirectory(b, label) {
@@ -397,6 +436,15 @@ async function checkDraft(b, label) {
 }
 
 async function checkShortcuts(b, label) {
+  await openView(b, "groups", label);
+  assert.ok(
+    await b.js(`(() => {
+      document.querySelector("[data-i=jobsExamples]").click();
+      return !!document.activeElement.closest("#jobCommands") &&
+        document.querySelector("#jobCommands").getClientRects().length > 0;
+    })()`),
+    "Group schedule shortcut missed the command examples at " + label,
+  );
   for (const name of ["filesEnabled", "workspace"]) {
     await openView(b, "overview", label);
     assert.equal(

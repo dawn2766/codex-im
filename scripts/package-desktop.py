@@ -19,7 +19,7 @@ WANTED = [
     "plugins/codex-im/runtime-lock.json",
     "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
 ] + [f"plugins/codex-im/src/{module}.mjs" for module in
-     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files group-jobs inbound mcp net permissions replies typing "
+     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files im-tools inbound jobs mcp net permissions replies typing "
       "qq-qr qq qq-files qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",

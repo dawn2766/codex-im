@@ -1,6 +1,6 @@
 {
   "name": "codex-im",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "用 QQ 和微信私聊给本机 Codex 派任务，收发附件并接收通知。可连接同一个 Dot 主会话，或单独启用 QQ 群聊。",
   "author": {
     "name": "dawn2766"

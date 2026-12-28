@@ -5,7 +5,7 @@
   <a href="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-087b76"></a>
 </p>
-<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-main-conversation">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-main-conversation">Dot</a> · <a href="#commands">Commands</a> · <a href="#scheduled-tasks-and-reminders">Schedules</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
 **Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or collaborate on files and schedule tasks in a QQ group. Your computer makes outbound connections. No public port is needed.
 
@@ -18,7 +18,7 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin **0.11.0**, append `--ref v0.11.0` to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin **0.12.0**, append `--ref v0.12.0` to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
@@ -55,11 +55,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.11.0**, run the following commands instead.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.12.0**, run the following commands instead.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.11.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.12.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -110,6 +110,7 @@ Open **Commands**, search by command or description, then click a result to copy
 | Command | Effect |
 | --- | --- |
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
+| `/tools` | Check local Codex capabilities and loaded MCP servers |
 | `/more` | Read up to three more parts of the latest local Codex reply |
 | `/dot message` | Send one question to Dot without switching the default destination |
 | `/engine`, `/engine dot`, `/engine codex` | Check the current and default chat or switch subsequent messages. Use `/engine default` to restore the local default |
@@ -125,9 +126,28 @@ Switch to `/engine codex` before changing the model, reasoning, permissions or i
 
 New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
+**Available tools.** Local Codex DMs retain native command and file tools plus configured MCP servers. Access depends on permissions, network policy and sign-in. Operations requiring interactive approval may fail. Try “What time is it, and which tools can you use?” or “Send report.pdf from my export folder.” File export requires local authorization. Dot uses its own tools. [Tool availability](docs/PROTOCOL.md#interactive-im-tools)
+
 **Reading long replies.** Codex and Dot automatically send up to three parts per DM reply, each at most 1,800 Unicode code points. For longer local Codex answers, send `/more`. The listener keeps up to 60,000 code points per answer in memory for 15 minutes. Restarting clears unread parts. A typing indicator may appear on supported clients.
 
 **Reading code and tables.** In a Windows WeChat check, headings, bold, lists, quotes, inline code, highlighted code blocks with a copy button and simple tables rendered natively. QQ supports two heading levels, bold, lists and quotes. The plugin turns tables into readable lines and favors copyable source code in QQ. Other clients may display these differently. [Formatting details](docs/PROTOCOL.md#message-formatting)
+
+## Scheduled tasks and reminders
+
+In a WeChat or QQ DM with local Codex, try “Schedule a summary of progress.md every Friday at 5 PM.” Ask “What’s scheduled?”, “Reschedule the report for 4 PM” or “Cancel the report.” In QQ groups, mention the bot first. Codex uses `im_schedule` to manage your jobs. **Check the six-digit ID, time and text with `/jobs` in the same chat.**
+
+| Send | What happens |
+| --- | --- |
+| `/remind 1m Drink water` | Send text in a minute without a model call |
+| `/schedule 18:00 Review the plan` | Ask Codex to work once at the next 18:00 |
+| `/remind 2030-05-01 08:30 Pack passport` | Send on a specific date |
+| `/schedule daily 09:00 List today's tasks` | Run every morning at 09:00 |
+| `/schedule weekly 5 17:00 Write a report` | Run every Friday at 17:00 |
+| `/jobs`, `/edit 123456 18:00 [new text]`, `/cancel 123456` | List, update or cancel. Use the actual ID. Omit the new text to keep the original |
+
+**Results return only to the originating chat.** WeChat and QQ DMs have separate lists. Group members manage only their own jobs in that group, and everyone sees the results. In Dot mode, natural language goes to Dot’s scheduler. These slash commands still manage local jobs.
+
+Keep the listener running. It uses your computer’s clock. Future jobs survive restarts. Missed occurrences are skipped. Changing permissions or workspace invalidates affected jobs. Scheduled tasks cannot create more jobs. Keep sensitive information out of job text. WeChat’s 24-hour window applies. QQ groups must allow proactive posts. [Scheduling details](docs/PROTOCOL.md#local-im-schedules)
 
 ## Notifications and attachments
 
@@ -137,7 +157,7 @@ Ask a desktop Codex session to do something specific, for example **“When the 
 
 **WeChat has a 24-hour reply window** after your last DM to the bot, according to a [Tencent repository collaborator](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836). Codex and Dot alerts may go undelivered after that. Start the WeChat listener and DM the bot `/status` to renew contact. Leaving the computer online does not extend the window.
 
-For a scheduled local Codex task, include the destination in the task itself, such as “Every Friday at 5 PM, use Codex IM to send this week’s test summary to my QQ DM.” The task needs access to the local plugin at run time. Local notifications and attachments default to QQ if the channel is omitted. An interrupted task or a pending approval can prevent delivery. The plugin never switches channels automatically.
+For an automation created in the Codex desktop app, include the destination in the task itself, such as “Every Friday at 5 PM, use Codex IM to send this week’s test summary to my QQ DM.” The automation needs access to the local plugin at run time. Desktop notifications and attachments default to QQ if the channel is omitted. An interrupted task or a pending approval can prevent delivery. The plugin never switches channels automatically.
 
 ### From your phone to Codex
 
@@ -158,16 +178,7 @@ Invite a group-capable bot and start the QQ listener. Under **QQ groups**, check
 - **Workspace read & write** is the default. Members can list, read and write UTF-8 text files up to 256 KiB each under `qq-groups/<group key>/` in the workspace. Read-only mode permits listing and reading. Neither mode offers a shell.
 - **Full access** requires local confirmation. **Every group member can ask Codex to run commands, use the network and modify files outside the workspace.** Enable this only if you trust every member of every group the bot joins.
 
-| Mention the bot with | Result |
-| --- | --- |
-| `/status`, `/help`, `/more`, `/new` | Check the current conversation, list commands, read another part or start fresh |
-| `/schedule 10m Summarize progress.md` | Ask Codex to work on the task in ten minutes |
-| `/schedule 18:00 Review the plan` | Run once at the next 18:00 |
-| `/schedule daily 09:00 List today's tasks` | Run every day at 09:00 |
-| `/remind 10s Drink water` | Post a reminder directly to this group in ten seconds |
-| `/jobs`, `/cancel 123456` | List or cancel your pending jobs in this group |
-
-The QQ listener schedules group jobs using the computer’s clock, independently of Codex desktop automations. Keep QQ reception and group replies enabled. Future jobs survive restarts, missed occurrences are skipped, and a change to the group permission or workspace invalidates existing jobs. Results go to the original group and require QQ permission to post proactively.
+Mention the bot with `/status`, `/help`, `/more` or `/new` to check the current conversation, list commands, read another part or start fresh. For [scheduled tasks](#scheduled-tasks-and-reminders), keep QQ reception and group replies enabled.
 
 **For a proactive post**, give local Codex a saved group alias or the group OpenID. No local switch, registration or recent activity is required. To mention one person, explicitly specify their member OpenID for that group. The group owner must allow proactive posts in QQ. Platform limits can still block delivery. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
 
@@ -175,6 +186,6 @@ Under **Recent activity**, copy a group OpenID or expand **Last sender** to chec
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.11.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.11.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.12.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.12.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

@@ -8,7 +8,7 @@ import { boundedText, readState, validId } from "./config.mjs";
 import { ReplyPages } from "./replies.mjs";
 import { permissionName } from "./permissions.mjs";
 import { groupFile, groupFolder } from "./group-files.mjs";
-import { createGroupJobs, isGroupJobCommand, openId } from "./group-jobs.mjs";
+import { createJobs, isJobCommand, openId } from "./jobs.mjs";
 
 export { openId };
 
@@ -94,7 +94,7 @@ export async function recentGroups(qq) {
 }
 
 const help =
-  "@机器人 提问，回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看任务 · /cancel 编号 取消";
+  "@机器人 提问，回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
 const labels = {
   "read-only": "只读",
   "workspace-write": "工作区读写",
@@ -144,7 +144,20 @@ export function createGroupRouter({
     await client.forget(id);
   }
 
-  async function answer(group, key, text) {
+  function toolInfo() {
+    return [
+      "本群 · " + labels[permission],
+      "im_status 状态与时间",
+      "im_schedule 本人定时任务 · /jobs 查看",
+      full
+        ? "可运行本机命令，MCP 工具按服务授权使用。"
+        : "group_files 本群文本文件" +
+          (permission === "workspace-write" ? "读写" : "只读"),
+      "结果全群可见。",
+    ].join("\n");
+  }
+
+  async function answer(group, key, text, source) {
     if (!client) {
       if (!full) work ??= await mkdtemp(join(tmpdir(), "codex-im-group-"));
       client = await factory({
@@ -165,6 +178,22 @@ export function createGroupRouter({
     };
     if (id) remember(id);
     return client.run(id, text, remember, signal, {
+      imStatus: source
+        ? async () => {
+            if (!(await valid())) throw Error("Settings changed.");
+            return (
+              toolInfo() +
+              "\n本机时间 " +
+              new Date().toLocaleString("sv-SE", { hour12: false })
+            );
+          }
+        : undefined,
+      schedule: source
+        ? async (args) => {
+            if (!(await valid())) throw Error("Settings changed.");
+            return jobs.tool(source, args);
+          }
+        : undefined,
       groupFile: async (args) => {
         if (!(await valid())) throw Error("Settings changed.");
         return groupFile(cfg, group, args, signal);
@@ -182,12 +211,12 @@ export function createGroupRouter({
     if (text.length > 12000 || [...text].length > 6000)
       return "请将问题缩短至 6000 字以内。";
     pages.clear(key);
-    return pages.start(key, await answer(m.group, key, text))[0];
+    return pages.start(key, await answer(m.group, key, text, m))[0];
   }
 
   // Share the model queue, never a member's chat history. Simple reminders
   // skip the model. Delivery uses only the original group and no reply ID.
-  const jobs = createGroupJobs({
+  const jobs = createJobs({
     store,
     signal,
     verifyConfig: valid,
@@ -265,7 +294,8 @@ export function createGroupRouter({
           running === key ? "回答中" : threads.has(key) ? "续聊中" : "新对话";
         answer =
           "群聊 · " + state + " · " + labels[permission] + "\n回复全群可见。";
-      } else if (/^\/permission(?:\s|$)/.test(text))
+      } else if (text === "/tools") answer = toolInfo();
+      else if (/^\/permission(?:\s|$)/.test(text))
         answer = permissionInfo(m.group);
       else
         answer =
@@ -315,8 +345,8 @@ export function createGroupRouter({
       // Keep /more and /new serialized with model output. A short, separate
       // queue lets /help and /status pass without touching the model or pages.
       const fast =
-        /^\/(?:status|help|permission)(?:\s|$)/.test(text) ||
-        isGroupJobCommand(text) ||
+        /^\/(?:status|help|tools|permission)(?:\s|$)/.test(text) ||
+        isJobCommand(text) ||
         queued >= 8;
       if (fast && quick >= 4) return;
       pending.add(receipt);

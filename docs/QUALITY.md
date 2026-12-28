@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.11.0
+# Verification · Codex IM 0.12.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -14,6 +14,12 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The desktop manager runs independently of Codex. Closing and reopening Codex leaves active listeners running. Loading the plugin starts the MCP tools only. Restart stopped listeners in **Connections**. The browser test exercises closing the settings page and reopening it against the same manager. It does not automate a full Codex desktop restart.
+
+## 0.12.0 · Interactive tools
+
+- The real local app-server and a synthetic model exercise tool calls in a new private thread, following a restart, in an older thread, and in an isolated QQ group. The fixture checks both direct functions and calls through Code Mode, including duplicate mutations and delivery to a simulated file sink.
+- The offline suite checks caller scope, attachment isolation, per-turn delivery consent, cancellation, updates, local dates, weekly recurrence, permission changes, missed runs, persistence errors and rejected deliveries. A mock of QQ error `40034105` checks that only the original sender in that group can query the recent error and that the hint expires.
+- The local plugin exposes five desktop MCP tools. The additional interactive tools belong to individual conversations. They do not give desktop callers access to other people's reminders.
 
 ## 0.11.0 · Group tasks, sign-in and local latency
 
@@ -35,6 +41,22 @@ Run `node scripts/bench.mjs --dot` to measure the current build. The timer start
 ## Live checks
 
 Each heading identifies the version actually exercised. Offline adapters can verify multipart boundaries, temporary file cleanup and typing requests. They cannot prove that a particular client renders the indicator, that all reply parts reach a phone or that a local model can read a given document.
+
+### 0.12.0 development build · Windows
+
+The real model created a reminder, listed it, changed its time and canceled it. It invoked status and group file tools together. The file listing was a fixture. In a separate private test it invoked `im_status`, `im_schedule` and `im_send_file`. The file went to an in-memory sink. A native command with the existing full-access setting read a random marker from a disposable file.
+
+An additional probe of read-only and workspace-write commands failed on this Windows Store build of Codex CLI 0.180.0-alpha.5.1. The app-server reported `registered Core process has no package identity`. The same error occurred outside the IM bridge. Native commands require a functional host sandbox. IM tools and isolated group file operations worked without a native shell. No automatic privilege change was made.
+
+The delivery harness injected a local request into each router. A real model invoked the scheduler with a five-second reminder and a fixed approved body. The test used disposable job stores, suppressed the conversational confirmations and called each authorized outbound API once.
+
+| Route | Tool call after local input | Dispatch after tool call | Provider response |
+| --- | ---: | ---: | --- |
+| WeChat DM | 5.15 s | 5.02 s | Accepted |
+| QQ DM | 4.37 s | 5.00 s | Accepted |
+| QQ group | 4.19 s | 5.00 s | Rejected with `40034105` (group owner permission for proactive posts) |
+
+No fallback or retry followed. These are individual observations. They exclude inbound network latency and do not establish receipt on a phone. The group test did not send a member mention or verify a regular group reply.
 
 ### 0.10.0 development build · QQ group reply on Windows
 
@@ -95,7 +117,7 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.11.0
+node scripts/smoke-codex-plugin.mjs codex 0.12.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -104,7 +126,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.11.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.12.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

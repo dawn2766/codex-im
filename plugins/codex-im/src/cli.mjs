@@ -74,7 +74,12 @@ async function listen(name) {
   if (!codexPath && c.codexPath)
     throw Error("Codex executable missing. Re-detect it in local settings.");
   const runtime = { ...c, workspace, codexPath };
-  client = new Codex({ ...runtime, permission });
+  client = new Codex({
+    ...runtime,
+    permission,
+    imTools: true,
+    toolThread: store.data.toolThread,
+  });
   const relevant = (cfg) => ({
     workspace: cfg.workspace,
     codexPath: cfg.codexPath,
@@ -109,6 +114,21 @@ async function listen(name) {
     service: s,
     store,
     codex: client,
+    workspace,
+    async runScheduled(job, options, signal) {
+      // Only model jobs need a worker. Never resume the private chat, attach
+      // scheduling tools or contend with an active interactive turn.
+      const task = new Codex({
+        ...runtime,
+        permission: job.permission,
+        ephemeral: true,
+      });
+      try {
+        return await task.run(undefined, job.text, () => {}, signal, options);
+      } finally {
+        task.close();
+      }
+    },
     dot,
     engine: c[name].engine,
     engineEpoch: c[name].engineEpoch,
@@ -160,6 +180,7 @@ async function listen(name) {
     client.close();
     await dot?.close();
     await groups?.close();
+    await bridge.jobs?.close();
     await bridge.receipts.catch(() => {});
     await bridge.active?.catch(() => {});
     bridge.pages.close();

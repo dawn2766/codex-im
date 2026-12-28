@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
+import { imContext, imTools } from "./im-tools.mjs";
 import { fileSpec } from "./group-files.mjs";
 import { threadId as isThreadId } from "./config.mjs";
 import {
@@ -63,8 +64,8 @@ export class RPC extends EventEmitter {
         return;
       }
       if (m.method && m.id != null) {
-        if (m.method === "item/tool/call" && this.onGroupTool) {
-          this.onGroupTool(m.params).then(
+        if (m.method === "item/tool/call" && this.onIMTool) {
+          this.onIMTool(m.params).then(
             (value) =>
               this.write({
                 id: m.id,
@@ -84,7 +85,9 @@ export class RPC extends EventEmitter {
                 result: {
                   success: false,
                   errorMessage:
-                    "Group file unavailable. Check the relative path, text size and permission.",
+                    m.params?.tool === "group_files"
+                      ? "Group file unavailable. Check the path, text size and permission."
+                      : "IM tool unavailable or invalid arguments. Do not claim success or use an alternative.",
                 },
               }),
           );
@@ -237,12 +240,57 @@ function listenerRPC({ codexPath, workspace }) {
   );
 }
 
+// Older and pinned threads cannot acquire new tools on resume. Use an
+// isolated turn for IM requests without changing the conversation binding.
+function needsTools(text, options) {
+  if (options.fileRequest) return true;
+  if (
+    /代码|重构|调试|源码|实现|开发|写一个|原理|教程|如何|为什么|怎么做|\b(?:code|refactor|implement|explain)\b/iu.test(
+      text,
+    )
+  )
+    return false;
+  return /提醒|闹钟|定时|倒计时|日程|计划任务|排程|每[日天周晚早]|每星期|(?:哪些|取消|修改|查看|删除|推迟|提前|调整).{0,24}任务|^(?:请|帮我|麻烦)?取消|(?:改到|改成|改为|延后|挪到).{0,12}(?:\d|点|时|分钟|明天|周)|(?:\d|[一二两三四五六七八九十])(?:分钟|秒|小时|天)后|(?:哪些|什么|可用)工具|当前权限|本机时间|当前配置|\b(?:remind\w*|schedul\w*|timers?|recurring|every day|every week|available tools|send me)\b/iu.test(
+    text,
+  );
+}
+
+async function isolatedStart(rpc, params) {
+  const result = await rpc.request("thread/start", {
+    ...params,
+    ...permission,
+    ephemeral: true,
+    environments: [],
+    isolatedDynamicTools: true,
+  });
+  const { thread, sandbox } = result;
+  if (
+    result.isolatedDynamicTools !== true ||
+    thread?.ephemeral !== true ||
+    thread.environments?.length !== 0 ||
+    result.instructionSources?.length !== 0 ||
+    sandbox?.type !== "readOnly" ||
+    sandbox.networkAccess !== false ||
+    !isThreadId(thread.id)
+  ) {
+    if (isThreadId(thread?.id))
+      await rpc
+        .request("thread/unsubscribe", { threadId: thread.id }, 3000)
+        .catch(() => {});
+    throw Object.assign(Error("Codex isolation was not confirmed."), {
+      code: "EISOLATION",
+    });
+  }
+  return result;
+}
+
 export class Codex {
   constructor(
     cfg,
     { factory = () => listenerRPC(cfg), turnMs = turnBudget(cfg) } = {},
   ) {
     this.cfg = cfg;
+    this.toolThread = cfg.toolThread;
     this.factory = factory;
     this.turnMs = turnMs;
   }
@@ -251,7 +299,7 @@ export class Codex {
       const rpc = this.factory();
       this.rpc = rpc;
       try {
-        this.ready = rpc.init(this instanceof GroupCodex);
+        this.ready = rpc.init(this instanceof GroupCodex || !!this.cfg.imTools);
         await this.ready;
       } catch (e) {
         rpc.close();
@@ -268,6 +316,24 @@ export class Codex {
     this.cachedUntil = Date.now() + 5 * 60_000;
     return this.cachedModels;
   }
+  async mcpTools() {
+    if (this instanceof GroupCodex && !this.full) return [];
+    const rpc = await this.connect();
+    const { data } = await rpc.request(
+      "mcpServerStatus/list",
+      { detail: "toolsAndAuthOnly", limit: 100 },
+      3000,
+    );
+    return data.flatMap(({ name, tools }) => {
+      const count = Object.keys(tools ?? {}).length;
+      return count &&
+        typeof name === "string" &&
+        /^[a-zA-Z0-9_.-]{1,80}$/.test(name) &&
+        !/codex[-_]im/i.test(name)
+        ? [{ server: name, count }]
+        : [];
+    });
+  }
   async forget(id) {
     if (id && this.rpc && !this.rpc.closed)
       await this.rpc
@@ -277,6 +343,18 @@ export class Codex {
   async openThread(rpc, id, onThread, settings) {
     const { work, mode, approvalPolicy } = settings;
     const per = { approvalPolicy, sandbox: mode };
+    if (settings.helper) {
+      const { thread } = await isolatedStart(rpc, {
+        cwd: work,
+        ...(settings.model ? { model: settings.model } : {}),
+        baseInstructions:
+          "You assist a private IM user. Use the available tools for their request. Reply in their language.",
+        developerInstructions:
+          "Only use the provided IM tools. Ask for clarification if the request depends on missing prior context.",
+        dynamicTools: settings.specs,
+      });
+      return thread.id;
+    }
     if (id) {
       if (!isThreadId(id)) throw Error("Invalid local thread binding.");
       const { thread } = await rpc.request("thread/read", {
@@ -320,21 +398,39 @@ export class Codex {
     } else {
       const result = await rpc.request("thread/start", {
         cwd: work,
+        ...(this.cfg.ephemeral ? { ephemeral: true } : {}),
+        ...(settings.specs.length ? { dynamicTools: settings.specs } : {}),
         ...(settings.model ? { model: settings.model } : {}),
         ...per,
       });
       id = result.thread.id;
       if (!isThreadId(id)) throw Error("Invalid thread returned by Codex.");
-      await onThread(id);
+      if (settings.specs.length) this.toolThread = id;
+      await onThread(id, this.toolThread === id);
     }
     return id;
   }
   async run(id, text, onThread, signal, options = {}, files = []) {
+    const group = this instanceof GroupCodex;
+    const interactive = !files.length && !this.cfg.ephemeral;
+    const tools = imTools(options, { group, files: this.files, interactive });
+    const enabled = interactive && !!options.schedule;
+    const helper = !!(
+      enabled &&
+      id &&
+      !group &&
+      this.toolThread !== id &&
+      needsTools(text, options)
+    );
     const ceiling = permissionName(this.cfg.permission);
-    const mode = permissionName(options.permission ?? ceiling, ceiling);
+    const mode = helper
+      ? "read-only"
+      : permissionName(options.permission ?? ceiling, ceiling);
     const approvalPolicy =
       mode === "danger-full-access" ? "never" : permission.approvalPolicy;
     const settings = {
+      specs: tools.specs,
+      helper,
       mode,
       approvalPolicy,
       work: await scopedDirectory(this.cfg.workspace),
@@ -342,11 +438,8 @@ export class Codex {
       effort: effortName(options.effort ?? this.cfg.effort),
     };
     const identity =
-      this instanceof GroupCodex
-        ? ""
-        : identityContext(options.prompt ?? this.cfg.prompt);
-    if (files.length && this instanceof GroupCodex)
-      throw Error("Group attachments are disabled.");
+      group || helper ? "" : identityContext(options.prompt ?? this.cfg.prompt);
+    if (files.length && group) throw Error("Group attachments are disabled.");
     const input = [
       {
         type: "text",
@@ -432,26 +525,28 @@ export class Codex {
     rpc.once("closed", closed);
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      if (this instanceof GroupCodex && this.files && options.groupFile) {
-        rpc.onGroupTool = async (p) => {
+      if (tools.specs.length) {
+        rpc.onIMTool = async (p) => {
           if (
             !turn ||
             done ||
             signal?.aborted ||
             p?.threadId !== id ||
             p.turnId !== turn ||
-            p.namespace ||
-            p.tool !== "group_files"
+            p.namespace
           )
-            throw Error("Unexpected group tool.");
-          return options.groupFile(p.arguments);
+            throw Error("Unexpected IM tool request.");
+          return tools.call(p);
         };
       }
       const start = await rpc.request("turn/start", {
         threadId: id,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
-        ...(this instanceof GroupCodex && !this.full
+        ...(enabled && (group || helper || this.toolThread === id)
+          ? { additionalContext: imContext() }
+          : {}),
+        ...(helper || (this instanceof GroupCodex && !this.full)
           ? { environments: [] }
           : {}),
         input,
@@ -467,10 +562,16 @@ export class Codex {
         interrupt();
         fail(Error("Codex turn timed out; check its state locally."));
       }, this.turnMs);
-      return await result;
+      const final = await result;
+      return tools.receipt ? await tools.receipt : final;
+    } catch (e) {
+      if (tools.receipt) return await tools.receipt;
+      if (tools.lastList) return tools.lastList;
+      throw e;
     } finally {
       done = true;
-      if (this instanceof GroupCodex) delete rpc.onGroupTool;
+      delete rpc.onIMTool;
+      if (helper) await this.forget(id);
       clearTimeout(timer);
       rpc.off("event", onEvent);
       rpc.off("closed", closed);
@@ -512,7 +613,7 @@ export class GroupCodex extends Codex {
     this.full = full;
     this.files = !full && groupPermission ? fileSpec(groupPermission) : null;
   }
-  async openThread(rpc, id, onThread, { work, model }) {
+  async openThread(rpc, id, onThread, { work, model, specs }) {
     if (id && this.isolated.get(id) === rpc) return id;
     this.isolated.delete(id);
     let result;
@@ -524,8 +625,9 @@ export class GroupCodex extends Codex {
           sandbox: "danger-full-access",
           approvalPolicy: "never",
           ...(model ? { model } : {}),
+          dynamicTools: specs,
           developerInstructions:
-            "You are responding to a public QQ group. Answer concisely. Do not share private data. Use /schedule and /remind for timers.",
+            "You are responding to a public QQ group. Answer concisely. Do not share private data.",
         });
         if (
           result.thread?.ephemeral !== true ||
@@ -534,34 +636,18 @@ export class GroupCodex extends Codex {
         )
           throw Error();
       } else {
-        result = await rpc.request("thread/start", {
+        result = await isolatedStart(rpc, {
           cwd: work,
           ...(model ? { model } : {}),
-          ...permission,
-          ephemeral: true,
-          environments: [],
-          isolatedDynamicTools: true,
-          dynamicTools: this.files ? [this.files] : [],
+          dynamicTools: specs,
           baseInstructions:
             "You are a conversational assistant in a QQ group. Answer in the user's language.",
           developerInstructions:
             "Replies are public. Answer concisely. No private chat or Dot access. " +
             (this.files
-              ? "Use group_files for the current group's shared text files. "
-              : "") +
-            "For scheduled work suggest /schedule 10m task or /remind 10m text. Never claim to have scheduled via conversation.",
+              ? "Use group_files for the current group's shared text files."
+              : ""),
         });
-        const { thread, sandbox } = result;
-        if (
-          result.isolatedDynamicTools !== true ||
-          thread.ephemeral !== true ||
-          thread.environments?.length !== 0 ||
-          result.instructionSources?.length !== 0 ||
-          sandbox?.type !== "readOnly" ||
-          sandbox.networkAccess !== false ||
-          !isThreadId(thread.id)
-        )
-          throw Error();
       }
     } catch {
       if (isThreadId(result?.thread?.id)) await super.forget(result.thread.id);

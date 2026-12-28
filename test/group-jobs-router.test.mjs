@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { isGroupJobCommand } from "../plugins/codex-im/src/group-jobs.mjs";
+import { isJobCommand } from "../plugins/codex-im/src/jobs.mjs";
 import { createGroupRouter } from "../plugins/codex-im/src/qq-groups.mjs";
 import { qqChannel } from "../plugins/codex-im/src/qq.mjs";
 
 // Exercise the real QQ payload builder with an in-memory transport and clock.
-function fixture(t, { confirm = true } = {}) {
+function fixture(t, { confirm = true, call } = {}) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1700000000000 });
   const qq = {
     appId: "bot",
@@ -47,10 +47,10 @@ function fixture(t, { confirm = true } = {}) {
     factory: async (options) => {
       models.push(options);
       return {
-        async run(id, text, remember) {
+        async run(id, text, remember, signal, tools) {
           turns.push({ id, text });
           if (!id) remember("thread-" + turns.length);
-          return "完成 " + text;
+          return call ? call(tools, text) : "完成 " + text;
         },
         async forget(id) {
           forgotten.push(id);
@@ -83,8 +83,9 @@ test("job commands match complete words and explicit Chinese reminders", () => {
     "/jobs",
     "/cancel 123456",
     "10分钟后提醒我喝水",
+    "一分钟后提醒我喝水",
   ])
-    assert.equal(isGroupJobCommand(text), true);
+    assert.equal(isJobCommand(text), true);
   for (const text of [
     "/scheduler",
     "/jobs-old",
@@ -92,7 +93,7 @@ test("job commands match complete words and explicit Chinese reminders", () => {
     "讨论10分钟后提醒我",
     "/new",
   ])
-    assert.equal(isGroupJobCommand(text), false);
+    assert.equal(isJobCommand(text), false);
 });
 
 test("group tasks keep the local group permission, start fresh and post only to the source group", async (t) => {
@@ -162,4 +163,41 @@ test("an unconfirmed scheduled post gets no automatic retry or private fallback"
   assert.equal(posts.length, 2);
   assert.equal(posts[1].path, "/v2/groups/source/messages");
   assert.equal(posts[1].body.msg_id, undefined);
+});
+
+test("group tools use the current member and room and cannot schedule recursively", async (t) => {
+  const calls = [];
+  const { receive, tick, models, posts, store } = fixture(t, {
+    async call(tools, text) {
+      calls.push(tools);
+      if (text === "报告") return "任务完成";
+      if (text === "状态") return tools.imStatus();
+      if (text === "查询") return tools.schedule({ action: "list" });
+      return tools.schedule({
+        action: "create",
+        kind: "task",
+        when: "3s",
+        text: "报告",
+      });
+    },
+  });
+  await receive("tools", "/tools");
+  assert.equal(models.length, 0);
+  assert.match(posts[0].body.content, /im_status.*im_schedule.*group_files/s);
+  assert.doesNotMatch(posts[0].body.content, /im_send_file|private|MCP/);
+  await receive("status", "状态");
+  assert.match(posts[1].body.content, /文本文件读写.*本机时间/s);
+  await receive("one", "三秒后交报告");
+  const task = store.data.groupJobs[0];
+  assert.deepEqual([task.sender, task.group], ["member", "source"]);
+  assert.equal(calls[1].sendFile, undefined);
+  await receive("two", "查询", "different");
+  assert.doesNotMatch(posts[3].body.content, new RegExp(task.id));
+  await receive("three", "查询");
+  assert.match(posts[4].body.content, new RegExp(task.id));
+  await tick(3000);
+  assert.equal(calls.at(-1).schedule, undefined);
+  assert.equal(calls.at(-1).imStatus, undefined);
+  assert.equal(posts.at(-1).body.content, "任务完成");
+  assert.deepEqual(store.data.groupJobs, []);
 });

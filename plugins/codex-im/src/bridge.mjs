@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { readState, save, stateFile } from "./config.mjs";
+import { createJobs, isJobCommand } from "./jobs.mjs";
 import { ReplyPages } from "./replies.mjs";
 import {
   permissionName,
@@ -28,10 +29,17 @@ const dotActivity = {
 const help = [
   "私聊指令",
   "/status 查看状态 · /config 查看设置",
+  "/tools 查看私聊工具",
   "/engine dot 切换到 Dot",
   "/engine codex 返回本机 Codex",
   "/engine default 恢复默认",
   "/dot 消息 仅这条发给 Dot",
+  "",
+  "本机定时 · Dot 模式也可用指令",
+  "/remind 10m 休息",
+  "/schedule daily 09:00 整理计划",
+  "/jobs 查看 · /cancel 编号 取消",
+  "/edit 编号 时间 [新正文]",
   "",
   "本机 Codex",
   "/new 新建对话（未固定时）",
@@ -63,6 +71,41 @@ const validators = {
   prompt: promptText,
   permission: permissionName,
 };
+const fileSent = "文件已发送到当前私聊。";
+const fileFailed = "未确认文件送达。请先核对收件记录、导出目录和文件大小。";
+
+// Only the incoming text can authorize a transfer. Ignore quoted examples
+// and refuse ambiguous instructions. /file remains the exact-path alternative.
+function fileRequested(text) {
+  const input = text
+    .normalize("NFKC")
+    .replace(/`[^`]*`|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’/gu, " ")
+    .replace(/\s+/g, " ");
+  if (
+    /(?:不|别|勿|禁止|无需|取消|如何|怎么|解释).{0,24}(?:发|传|返回|附件)/u.test(
+      input,
+    ) ||
+    /(?:发|传)(?:送)?给(?!我)|群聊|邮箱|邮件|(?:发|传).{0,6}(?:消息|提醒|通知|验证码|链接)/u.test(
+      input,
+    ) ||
+    /\b(?:not|never|don['’]t|without|explain|email|how to|message|reminder|link)\b/iu.test(
+      input,
+    )
+  )
+    return false;
+  return (
+    /(?:发|传)(?:送)?(?:给我|我|过来)|给我(?:发|传)|(?:作为|以)附件(?:形式)?(?:发|返回)/u.test(
+      input,
+    ) ||
+    /(?:发送|返回|附上|发回)\s*(?:(?:一份|这个|该)?(?:文件|附件)|\S+\.\w+\b)/u.test(
+      input,
+    ) ||
+    /\b(?:send|share|return|attach) (?:me\b|(?:the |a |this )?(?:attachment|file|[\w.-]+\.\w+)\b)/iu.test(
+      input,
+    )
+  );
+}
+
 function revision(epoch, settings) {
   return createHash("sha256")
     .update(JSON.stringify([epoch, settings]))
@@ -79,7 +122,7 @@ export async function makeStore(channel, identity, conversationEpoch) {
   let data = await readState(channel, identity),
     tail = Promise.resolve();
   if (conversationEpoch && data.conversationEpoch !== conversationEpoch) {
-    data = { ...data, conversationEpoch, thread: null };
+    data = { ...data, conversationEpoch, thread: null, toolThread: null };
     await save(stateFile(channel), data);
   }
   return {
@@ -121,6 +164,8 @@ export class Bridge {
     effort = "",
     prompt = "",
     settingsEpoch = "",
+    workspace,
+    runScheduled,
     prepareFile,
     verifyConfig,
   }) {
@@ -166,17 +211,71 @@ export class Bridge {
     this.active = null;
     this.queueSize = 0;
     this.pages = new ReplyPages();
+    if (workspace) {
+      this.jobs = createJobs({
+        privateChat: true,
+        store,
+        signal,
+        workspace,
+        permission: () => this.permission,
+        verifyConfig: verifyConfig ?? (() => true),
+        execute: (job) => this.executeJob(job, runScheduled),
+      });
+      this.jobs.start();
+    }
+  }
+  async executeJob(job, runScheduled) {
+    const inScope = () =>
+      job.sender === this.service.owner &&
+      job.identity === (this.store.data.identity ?? this.store.identity) &&
+      job.permission === this.permission;
+    if (this.signal?.aborted || !inScope()) return;
+    const controller = new AbortController();
+    this.scheduledController = controller;
+    const signal = this.signal
+      ? AbortSignal.any([this.signal, controller.signal])
+      : controller.signal;
+    try {
+      let output = job.text;
+      if (job.kind === "task") {
+        // A fresh engine gets only the private preferences, never this chat's
+        // thread, live RPC, attachment paths or scheduling tool.
+        try {
+          output = await runScheduled(job, { ...this.options }, signal);
+        } catch {
+          output = "任务 " + job.id + " 未能完成。";
+        }
+      }
+      if (!output || signal.aborted) return;
+      if (this.verifyConfig && !(await this.verifyConfig())) return;
+      if (signal.aborted || !inScope()) return;
+      const context = this.service.identity.startsWith("weixin:")
+        ? this.store.data.reply
+        : undefined;
+      // At most two UTF-16 units per code point, plus a truncation probe.
+      const points = [...output.slice(0, 1800 * 2 + 1)];
+      const text =
+        points.length > 1800 ? points.slice(0, 1799).join("") + "…" : output;
+      await this.service.send(text, context, signal, { proactive: true });
+    } finally {
+      this.scheduledController = null;
+    }
   }
   get permission() {
     return this.options.permission;
   }
   async change(patch) {
+    const prior = this.permission;
     const next = { ...this.options, ...patch };
     const values = Object.fromEntries(
       Object.entries(next).filter(([k, v]) => v !== this.local[k]),
     );
     await this.store.update({ overrides: { revision: this.revision, values } });
     this.options = next;
+    if (this.permission !== prior) {
+      this.scheduledController?.abort();
+      await this.jobs?.prune();
+    }
   }
   summary(config = false, activity) {
     if (this.engine === "dot")
@@ -215,6 +314,119 @@ export class Bridge {
   }
   permissionSummary() {
     return `权限 ${permissions[this.permission]} · 上限 ${permissions[this.local.permission]}`;
+  }
+  async tools() {
+    if (this.engine === "dot")
+      return [
+        "Dot 主会话 · 仅文字",
+        this.dotIssue() || "可与 Dot 对话。工具由 Dot 主会话管理。",
+        ...(this.jobs ? ["本机定时指令仍可用，发 /jobs 查看。"] : []),
+        "/engine codex 切回本机后发 /tools 查看本机工具。",
+      ].join("\n");
+    const capability = {
+      "read-only": "命令只读，不能联网",
+      "workspace-write": "命令可写工作区，不能联网",
+      "danger-full-access": "命令可读写工作区外文件并联网",
+    }[this.permission];
+    const lines = [
+      "本机 Codex · " + permissions[this.permission],
+      capability,
+      ...(this.jobs
+        ? ["im_status 状态与时间", "im_schedule 本机定时 · /jobs 管理"]
+        : []),
+      this.prepareFile
+        ? (this.jobs ? "im_send_file 需本条明确要求 · " : "") + "/file 相对路径"
+        : "文件导出已关闭",
+    ];
+    try {
+      const servers = (await this.codex.mcpTools()).filter(
+        (s) => Number.isSafeInteger(s?.count) && s.count > 0,
+      );
+      const names = servers
+        .filter(
+          (s) =>
+            typeof s.server === "string" &&
+            /^[a-z][\w.-]{0,31}$/i.test(s.server) &&
+            !/^(?:sk-|gh[pousr]_|xox.-|eyJ)|token|password|secret/i.test(
+              s.server,
+            ),
+        )
+        .slice(0, 10)
+        .map((s) => s.server + " × " + s.count);
+      const count = servers.reduce((sum, s) => sum + s.count, 0);
+      lines.push(
+        "MCP 已发现 " + servers.length + " 个服务，" + count + " 个工具",
+      );
+      if (names.length) lines.push(names.join(" · "));
+      if (count) lines.push("实际可用范围取决于各服务的授权。");
+    } catch {
+      lines.push("暂时无法查询 MCP 工具。");
+    }
+    return lines.join("\n");
+  }
+
+  // Capture the source of this turn, not the latest message's reply token.
+  guard(m, signal, controller) {
+    const { service, permission } = this;
+    const identity = service.identity;
+    return async () => {
+      signal?.throwIfAborted();
+      if (this.verifyConfig && !(await this.verifyConfig()))
+        throw Error("Settings changed.");
+      signal?.throwIfAborted();
+      const current = this.store.data.identity ?? this.store.identity;
+      if (
+        this.engine !== "codex" ||
+        this.service !== service ||
+        service.identity !== identity ||
+        (current !== undefined && current !== identity) ||
+        service.owner !== m.sender ||
+        this.permission !== permission ||
+        (controller && this.taskController !== controller)
+      )
+        throw Error("Turn ended.");
+    };
+  }
+  async sendExport(path, reply, signal, check) {
+    if (!reply || typeof path !== "string" || !path.trim()) return fileFailed;
+    try {
+      await check();
+      const descriptor = await this.prepareFile(path);
+      await check();
+      await this.service.sendFile(descriptor, reply, signal);
+      return fileSent;
+    } catch {
+      return fileFailed;
+    }
+  }
+  turnTools(m, text, controller, signal) {
+    const check = this.guard(m, signal, controller);
+    const allowed = this.prepareFile && fileRequested(text);
+    return {
+      fileRequest: !!allowed,
+      schedule: async (args) => {
+        await check();
+        return this.jobs.tool(m, args);
+      },
+      imStatus: async () => {
+        await check();
+        const now = new Date().toLocaleString("sv-SE", { hour12: false });
+        return [
+          this.summary(true),
+          "本机时间 " +
+            now +
+            " " +
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+          "本轮工具 im_status、im_schedule" + (allowed ? "、im_send_file" : ""),
+        ].join("\n");
+      },
+      sendFile: async (path) => {
+        if (!this.prepareFile) return "请先在电脑上开启文件导出。";
+        if (!allowed)
+          return "本条消息未明确要求发送文件。可用 /file 相对路径。";
+        return this.sendExport(path, m.reply, signal, check);
+      },
+    };
   }
   async setPermission(arg) {
     const usage =
@@ -354,7 +566,7 @@ export class Bridge {
     if (cmd === "/new" && !arg) {
       if (this.configuredThread) return "已固定对话。请先在电脑上解除固定。";
       const id = this.store.data.thread;
-      await this.store.update({ thread: null });
+      await this.store.update({ thread: null, toolThread: null });
       this.pages.close();
       if (id) await this.codex.forget?.(id);
       return "下一条消息将开启新对话。设置不变。";
@@ -412,6 +624,12 @@ export class Bridge {
       return this.reply(this.summary(false, activity), m.reply);
     }
     if (text === "/config") return this.reply(this.summary(true), m.reply);
+    if (text === "/tools") {
+      const tools = await this.tools();
+      if (!this.verifyConfig || (await this.verifyConfig()))
+        return this.reply(tools, m.reply);
+      return;
+    }
     if (text === "/help") return this.reply(help, m.reply);
     if (text === "/stop") {
       if (this.engine === "dot")
@@ -441,6 +659,13 @@ export class Bridge {
       }
       return;
     }
+    // Dot retains natural-language messages. Explicit local commands remain
+    // available while using Dot or waiting for a foreground Codex turn.
+    if (this.jobs && !m.loadAttachments && isJobCommand(text)) {
+      const receipt = await this.jobs.command(m, text);
+      if (receipt) await this.reply(receipt, m.reply);
+      return;
+    }
     if (this.busy)
       return this.reply(
         this.taskController
@@ -453,18 +678,10 @@ export class Bridge {
         return this.reply("请先在电脑上开启文件导出。", m.reply);
       if (!arg)
         return this.reply("/file 相对路径\n例如 /file 周报.pdf", m.reply);
+      const check = this.guard(m, this.signal);
       this.begin(async () => {
-        try {
-          const descriptor = await this.prepareFile(arg);
-          this.signal?.throwIfAborted();
-          await this.service.sendFile(descriptor, m.reply, this.signal);
-        } catch {
-          if (!this.signal?.aborted)
-            await this.reply(
-              "未确认文件送达。请先核对收件记录、导出目录和文件大小。",
-              m.reply,
-            );
-        }
+        const result = await this.sendExport(arg, m.reply, this.signal, check);
+        if (result !== fileSent) await this.reply(result, m.reply);
       });
       return;
     }
@@ -501,12 +718,20 @@ export class Bridge {
               m.reply,
             );
         }
+        const tools =
+          this.jobs && !m.loadAttachments
+            ? this.turnTools(m, text, controller, signal)
+            : {};
         output = await this.codex.run(
           this.configuredThread || this.store.data.thread,
           text,
-          (id) => this.store.update({ thread: id }),
+          (id, registered) =>
+            this.store.update({
+              thread: id,
+              ...(this.jobs ? { toolThread: registered ? id : null } : {}),
+            }),
           signal,
-          this.options,
+          { ...this.options, ...tools },
           attachments?.files,
         );
       } catch (error) {

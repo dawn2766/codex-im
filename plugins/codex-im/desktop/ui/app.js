@@ -31,7 +31,7 @@ const E = {
   groupWrite: "Workspace read & write",
   groupJobs: "Scheduled tasks",
   jobsHint:
-    "Mention the bot with /schedule 10m Summarize progress. Keep QQ listening and allow proactive group posts.",
+    "Mention the bot and ask it to summarize progress every Friday. Keep QQ listening and allow proactive group posts.",
   jobsExamples: "Commands",
   recentHint: "Last 24 hours",
   scope:
@@ -157,7 +157,7 @@ const E = {
   related: "Chat & files",
   readMore: "Continue",
   commandIntro:
-    "Click to copy. Send in a private chat unless marked for QQ groups.",
+    "Click to copy for a DM. In QQ groups, mention the bot for scheduling or use /help to see group commands.",
   findCommand: "Search commands or descriptions",
   noMatches: "No matches. Try a different term.",
   showDot: "Manage connection",
@@ -502,8 +502,16 @@ const dynamic = {
     "Every member of every group can run local commands, access the network and edit files outside the workspace without approval. Trusted groups only.",
   ],
   jobsReset: [
-    "更换工作区或群权限后，原来的群定时任务将失效。",
-    "Changing the workspace or group permission invalidates pending group tasks.",
+    "工作区或权限变化会使受影响的本机定时任务失效。请在原聊天发送 /jobs 核对。",
+    "A workspace or permission change invalidates affected local jobs. Check /jobs in the original chat.",
+  ],
+  jobsGuide: [
+    "可直接请本机 Codex 创建、查询、修改或取消任务。私聊选用 Dot 时，自然语言交给 Dot，以下斜杠指令仍管理本机任务。",
+    "Ask local Codex to create, list, edit or cancel a job. In a Dot chat, plain language goes to Dot. These slash commands still manage local jobs.",
+  ],
+  jobsDelivery: [
+    "按电脑时间执行，只回原聊天。请保持接收开启。微信有 24 小时回复窗口，QQ 群需允许主动发言。请勿填写敏感信息。",
+    "Uses this computer’s clock and replies only to the original chat. Keep the listener running. WeChat has a 24-hour window. QQ groups must allow proactive posts. Leave out sensitive information.",
   ],
   autoStartRisk: [
     "Windows 登录时也会按此权限自动接收。",
@@ -715,12 +723,87 @@ try {
   appearance("system");
 }
 
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 1);
+const sampleDate = [
+  tomorrow.getFullYear(),
+  String(tomorrow.getMonth() + 1).padStart(2, "0"),
+  String(tomorrow.getDate()).padStart(2, "0"),
+].join("-");
+const jobCommands = [
+  "定时任务与提醒 · 私聊和 QQ 群",
+  "Scheduled tasks & reminders · DMs and QQ groups",
+  [
+    [
+      "一分钟后提醒我喝水",
+      "直接说出时间和提醒内容",
+      "Ask in your own words",
+      "Remind me to drink water in one minute",
+    ],
+    [
+      "/remind 1m 喝水",
+      "1 分钟后发提醒，无需模型",
+      "Remind me in one minute without a model call",
+      "/remind 1m Drink water",
+    ],
+    [
+      "/schedule 10m 总结进度",
+      "10 分钟后让 Codex 执行",
+      "Ask Codex to run a task in ten minutes",
+      "/schedule 10m Summarize progress",
+    ],
+    [
+      "/remind 18:00 下班打卡",
+      "下一个 18:00 提醒一次",
+      "Send once at the next 18:00",
+      "/remind 18:00 Clock out",
+    ],
+    [
+      `/remind ${sampleDate} 14:00 开会`,
+      "指定日期和时间，提醒一次",
+      "Send once on a specific date",
+      `/remind ${sampleDate} 14:00 Meeting`,
+    ],
+    [
+      "/schedule daily 09:00 制定计划",
+      "每天 09:00 执行",
+      "Run every day at 09:00",
+      "/schedule daily 09:00 Plan the day",
+    ],
+    [
+      "/schedule weekly 5 17:00 整理周报",
+      "每周五 17:00 执行",
+      "Run every Friday at 17:00",
+      "/schedule weekly 5 17:00 Write a weekly report",
+    ],
+    [
+      "/jobs",
+      "查看你在这里的任务和编号",
+      "List your jobs and IDs in this chat",
+    ],
+    [
+      "/edit 123456 18:00",
+      "替换编号后改时间，可在末尾加新正文",
+      "Replace the ID to change the time. Append new text if needed.",
+    ],
+    [
+      "/cancel 123456",
+      "替换为你的任务编号后取消",
+      "Replace the ID to cancel your job",
+    ],
+  ],
+];
 const commandGroups = [
   [
     "会话",
     "Conversation",
     [
       ["/status", "查看连接和任务进度", "Check connection and progress"],
+      [
+        "/tools",
+        "查看本机 Codex 能力和已加载的 MCP 服务",
+        "Check local Codex capabilities and loaded MCP servers",
+      ],
       ["/config", "查看当前配置", "Show chat settings"],
       ["/new", "开启新的本机对话", "Start a local chat"],
       ["/more", "继续阅读本机长回复", "Continue a local reply"],
@@ -728,6 +811,7 @@ const commandGroups = [
       ["/help", "查看全部私聊指令", "Show private chat commands"],
     ],
   ],
+  jobCommands,
   [
     "切换对话",
     "Routing",
@@ -763,36 +847,11 @@ const commandGroups = [
       ],
     ],
   ],
-  [
-    "QQ 群聊 · 先 @ 机器人",
-    "QQ groups · Mention the bot first",
-    [
-      [
-        "/schedule 10m 总结进度",
-        "10 分钟后执行任务",
-        "Run in ten minutes",
-        "/schedule 10m Summarize progress",
-      ],
-      [
-        "/schedule daily 09:00 制定计划",
-        "每天按本机时间执行",
-        "Run every day in local time",
-        "/schedule daily 09:00 Plan the day",
-      ],
-      [
-        "/remind 15m 开会",
-        "定时提醒，不调用模型",
-        "Send a reminder without a model turn",
-        "/remind 15m Meeting",
-      ],
-      ["/jobs", "查看你在本群的定时任务", "Your scheduled tasks in this group"],
-      ["/cancel 123456", "按编号取消你的任务", "Cancel your task by ID"],
-    ],
-  ],
 ];
 function commands() {
   const list = $("#commandList");
-  const groups = commandGroups.map(([zh, en, items]) => {
+  const groups = commandGroups.map((group) => {
+    const [zh, en, items] = group;
     const section = document.createElement("section"),
       title = document.createElement("h3"),
       rows = document.createElement("div");
@@ -814,7 +873,18 @@ function commands() {
       row.append(line, hint, copyIcon);
       rows.append(row);
     }
-    section.append(title, rows);
+    section.append(title);
+    if (group === jobCommands) {
+      section.id = "jobCommands";
+      const guide = document.createElement("p");
+      guide.className = "hint";
+      text(guide, tr("jobsGuide"));
+      section.append(guide, rows);
+      const delivery = document.createElement("p");
+      delivery.className = "hint";
+      text(delivery, tr("jobsDelivery"));
+      section.append(delivery);
+    } else section.append(rows);
     return section;
   });
   list.replaceChildren(...groups);
@@ -830,8 +900,12 @@ function filterCommands() {
   const sections = $$("#commandList section");
   for (const section of sections) {
     const rows = $$("[data-command-row]", section);
+    const headingMatches = $("h3", section)
+      .textContent.toLowerCase()
+      .includes(query);
     for (const row of rows)
-      row.hidden = !row.textContent.toLowerCase().includes(query);
+      row.hidden =
+        !headingMatches && !row.textContent.toLowerCase().includes(query);
     section.hidden = rows.every((r) => r.hidden);
   }
   $("#noMatches").hidden = sections.some((s) => !s.hidden);
@@ -2068,7 +2142,7 @@ for (const n of $$("[data-view],[data-go]"))
     if (n.dataset.i === "jobsExamples") {
       $("#commandSearch").value = "";
       filterCommands();
-      const section = $("#commandList section:last-child");
+      const section = $("#jobCommands");
       $("button", section)?.focus({ preventScroll: true });
       section.scrollIntoView({ block: "start" });
     }
@@ -2279,7 +2353,8 @@ form.addEventListener("submit", (e) => {
       summary.push(tr("autoStartRisk"));
     if (
       config.qq.groupPermission !== old.qq.groupPermission ||
-      (old.qq.groupReplies && config.workspace !== old.workspace)
+      codes.some((ch) => config[ch].permission !== old[ch].permission) ||
+      config.workspace !== old.workspace
     )
       summary.push(tr("jobsReset"));
     if (config.qq.groupReplies && !old.qq.groupReplies)

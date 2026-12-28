@@ -1,5 +1,6 @@
 // Real local app-server, disposable Codex profile, synthetic Responses API.
-// No IM provider, external model request, or commands returned by the mock.
+// No IM provider, external model request or shell commands. The mock invokes
+// only the fixture's explicit IM handlers, directly or through Code Mode.
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -21,7 +22,22 @@ function exposedTools(request) {
   ];
   return declared.flatMap((t) => t.tools ?? [t]);
 }
+// In Code Mode the private tool declarations appear in functions.exec.
+function codeModeTools(request) {
+  const names = new Set();
+  for (const tool of exposedTools(request)) {
+    if (tool.name !== "exec") continue;
+    for (const [, name] of tool.description.matchAll(
+      /declare const tools:\s*\{\s*(im_\w+|group_files)\(/g,
+    ))
+      names.add(name);
+  }
+  return names;
+}
 const requests = [];
+// Each run below supplies the exact provider actions to take. A tool call
+// always gets a unique ID, including duplicate mutations in the same turn.
+let plan = [];
 const server = createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/responses") {
     res.writeHead(404).end();
@@ -40,19 +56,39 @@ const server = createServer(async (req, res) => {
         "\n\n",
     );
   const last = requests.at(-1).input.at(-1);
-  const ask =
-    last?.role === "user" && last.content?.at(-1)?.text === "Use group_files";
-  const item = ask
+  const call =
+    plan.shift() ??
+    (last?.role === "user" && last.content?.at(-1)?.text === "Use group_files"
+      ? [
+          "group_files",
+          {
+            action: "write",
+            path: "note.txt",
+            text: "saved by the isolated model",
+          },
+        ]
+      : null);
+  const useCode = call && codeModeTools(requests.at(-1)).has(call[0]);
+  const item = call
     ? {
-        id: "fc_1",
-        type: "function_call",
-        name: "group_files",
-        call_id: "call_1",
-        arguments: JSON.stringify({
-          action: "write",
-          path: "note.txt",
-          text: "saved by the isolated model",
-        }),
+        id: "fc_" + requests.length,
+        call_id: "call_" + requests.length,
+        ...(useCode
+          ? {
+              type: "custom_tool_call",
+              name: "exec",
+              input:
+                "text(await tools." +
+                call[0] +
+                "(" +
+                JSON.stringify(call[1]) +
+                "))",
+            }
+          : {
+              type: "function_call",
+              name: call[0],
+              arguments: JSON.stringify(call[1]),
+            }),
         status: "completed",
       }
     : {
@@ -78,6 +114,256 @@ const server = createServer(async (req, res) => {
   res.end();
 });
 
+async function scriptedTurn(client, id, text, options, calls) {
+  assert.equal(plan.length, 0);
+  plan = calls.slice();
+  const from = requests.length;
+  let thread = id;
+  const answer = await client.run(
+    id,
+    text,
+    (next) => {
+      assert.equal(
+        thread,
+        undefined,
+        "A resumed conversation must keep its original ID",
+      );
+      thread = next;
+    },
+    undefined,
+    options,
+  );
+  assert.ok(thread);
+  assert.equal(
+    plan.length,
+    0,
+    "The provider did not receive every tool request",
+  );
+  assert.equal(requests.length, from + calls.length + 1);
+  const first = requests[from];
+  const names = exposedTools(first).map((t) => t.name);
+  const registered = codeModeTools(first);
+  for (const name of names)
+    if (/^im_|^group_files$/.test(name)) registered.add(name);
+  const reports = calls.map(([name], index) => {
+    const callId = "call_" + (from + index + 1);
+    const output = requests[from + index + 1].input.find(
+      (i) =>
+        ["function_call_output", "custom_tool_call_output"].includes(i.type) &&
+        i.call_id === callId,
+    );
+    assert.ok(output, "Missing app-server tool result for " + name);
+    return JSON.stringify(output.output);
+  });
+  return {
+    thread,
+    answer,
+    names,
+    registered: [...registered].sort(),
+    reports,
+    first,
+  };
+}
+
+async function checkIMTools(cfg, legacyThread) {
+  const privateTools = ["im_schedule", "im_send_file", "im_status"];
+  const groupTools = ["group_files", "im_schedule", "im_status"];
+  const reminder = {
+    action: "create",
+    kind: "remind",
+    when: "10m",
+    text: "休息",
+  };
+  const update = { action: "update", id: "123456", when: "30m" };
+  const receipt = "已添加提醒 123456 · 休息";
+  const revised = "已更新提醒 123456 · 30 分钟后休息";
+  const actions = [];
+  const schedule = async (args) => {
+    actions.push(args);
+    return args.action === "list"
+      ? "当前提醒 123456"
+      : args.action === "update"
+        ? revised
+        : receipt;
+  };
+  const files = [];
+  const options = {
+    schedule,
+    imStatus: async () => "私聊状态样例",
+    sendFile: async (file) => {
+      files.push(file);
+      return "文件已模拟发送";
+    },
+  };
+  const client = new Codex(
+    { ...cfg, imTools: true, permission: "read-only" },
+    { turnMs: 15000 },
+  );
+  try {
+    // The old thread was created with no IM tool definitions. The isolated
+    // helper must not expose history or replace the user's thread binding.
+    const legacy = await scriptedTurn(
+      client,
+      legacyThread,
+      "十分钟后提醒我休息",
+      options,
+      [["im_schedule", reminder]],
+    );
+    assert.equal(legacy.answer, receipt);
+    assert.deepEqual(actions, [reminder]);
+    assert.deepEqual(legacy.names.sort(), privateTools);
+    assert.doesNotMatch(
+      JSON.stringify(legacy.first.input),
+      /OWNER_ONLY|Question 0/,
+    );
+    const original = await scriptedTurn(
+      client,
+      legacyThread,
+      "继续之前的对话",
+      options,
+      [],
+    );
+    assert.match(JSON.stringify(original.first.input), /Question 0/);
+    assert.doesNotMatch(
+      JSON.stringify(original.first.input),
+      /十分钟后提醒我休息/,
+    );
+    await client.forget(legacyThread);
+
+    // A normal private turn keeps native tools. The original mutation receipt
+    // must win over the model's synthetic final answer ("OK").
+    const first = await scriptedTurn(
+      client,
+      undefined,
+      "查看当前状态，十分钟后提醒我休息",
+      options,
+      [
+        ["im_status", {}],
+        ["im_schedule", reminder],
+        ["im_schedule", reminder],
+      ],
+    );
+    assert.deepEqual(first.registered, privateTools);
+    assert.ok(
+      first.names.some((name) => /shell|^exec$|exec_command/.test(name)),
+    );
+    assert.match(first.reports[0], /私聊状态样例/);
+    assert.match(first.reports[1], /已添加提醒 123456/);
+    assert.equal(first.answer, receipt);
+    assert.deepEqual(
+      actions,
+      [reminder, reminder],
+      "Duplicate submission in one turn",
+    );
+    const next = await scriptedTurn(
+      client,
+      first.thread,
+      "把刚才的提醒推迟到三十分钟后",
+      { ...options, imStatus: async () => "续聊状态样例" },
+      [
+        ["im_status", {}],
+        ["im_schedule", { action: "list" }],
+        ["im_schedule", update],
+      ],
+    );
+    assert.deepEqual(next.registered, privateTools);
+    assert.match(next.reports[0], /续聊状态样例/);
+    assert.match(next.reports[1], /当前提醒 123456/);
+    assert.deepEqual(actions.slice(2), [{ action: "list" }, update]);
+    assert.equal(next.answer, revised);
+
+    // Keep the same client and its registration marker, but force a fresh
+    // app-server process to recover this thread and its dynamic tools.
+    client.close();
+    const resumed = await scriptedTurn(
+      client,
+      first.thread,
+      "查看我之前设置的提醒",
+      { ...options, imStatus: async () => "重连状态样例" },
+      [
+        ["im_status", {}],
+        ["im_schedule", { action: "list" }],
+      ],
+    );
+    assert.deepEqual(resumed.registered, privateTools);
+    assert.match(JSON.stringify(resumed.first.input), /把刚才的提醒推迟/);
+    assert.match(resumed.reports[0], /重连状态样例/);
+    assert.match(resumed.reports[1], /当前提醒 123456/);
+    assert.deepEqual(actions.slice(4), [{ action: "list" }]);
+
+    const file = await scriptedTurn(
+      client,
+      first.thread,
+      "把 note.txt 发给我",
+      options,
+      [["im_send_file", { path: "note.txt" }]],
+    );
+    assert.match(file.reports[0], /文件已模拟发送/);
+    assert.equal(file.answer, "文件已模拟发送");
+    assert.deepEqual(files, ["note.txt"]);
+    const blocked = await scriptedTurn(
+      client,
+      first.thread,
+      "当前未启用文件发送",
+      { schedule, imStatus: options.imStatus },
+      [["im_send_file", { path: "blocked.txt" }]],
+    );
+    assert.doesNotMatch(blocked.reports[0], /文件已模拟发送/);
+    assert.deepEqual(files, ["note.txt"], "An earlier turn's callback leaked");
+    await client.forget(first.thread);
+  } finally {
+    client.close();
+  }
+
+  const group = new GroupCodex(
+    { ...cfg, groupPermission: "workspace-write" },
+    { turnMs: 15000 },
+  );
+  try {
+    const read = { action: "read", path: "group.txt" };
+    const reads = [];
+    const shared = {
+      schedule,
+      imStatus: async () => "群聊状态样例",
+      groupFile: async (args) => {
+        reads.push(args);
+        return "本群文件内容";
+      },
+    };
+    const first = await scriptedTurn(
+      group,
+      undefined,
+      "查看群状态和文件",
+      shared,
+      [
+        ["im_status", {}],
+        ["group_files", read],
+      ],
+    );
+    assert.deepEqual(first.names.sort(), groupTools);
+    assert.match(first.reports[0], /群聊状态样例/);
+    assert.match(first.reports[1], /本群文件内容/);
+    assert.deepEqual(reads, [read]);
+    const next = await scriptedTurn(
+      group,
+      first.thread,
+      "十分钟后提醒我休息",
+      shared,
+      [["im_schedule", reminder]],
+    );
+    assert.deepEqual(next.names.sort(), groupTools);
+    assert.equal(next.answer, receipt);
+    assert.deepEqual(actions.slice(5), [reminder]);
+    assert.doesNotMatch(
+      JSON.stringify(next.first.input),
+      /私聊状态样例|OWNER_ONLY/,
+    );
+    await group.forget(first.thread);
+  } finally {
+    group.close();
+  }
+}
+
 const dir = await mkdtemp(path.join(tmpdir(), "codex-im-engine-"));
 const original = process.cwd();
 try {
@@ -87,12 +373,17 @@ try {
   process.env.CODEX_HOME = dir;
   delete process.env.OPENAI_API_KEY;
   delete process.env.CODEX_API_KEY;
+  // The test provider and all dynamic tool outputs are local fixtures.
+  process.env.NO_PROXY = "127.0.0.1,localhost";
+  process.env.no_proxy = process.env.NO_PROXY;
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   await writeFile(
     path.join(dir, "config.toml"),
     [
       'model_provider="fixture"',
+      "analytics.enabled=false",
+      "check_for_update_on_startup=false",
       "[model_providers.fixture]",
       'name="fixture"',
       'base_url="http://127.0.0.1:' + server.address().port + '/v1"',
@@ -103,6 +394,7 @@ try {
   const models = await listModels(cfg);
   const model = models.find((m) => m.efforts.includes("high"));
   assert.ok(model, "A local model supporting high reasoning is required");
+  let legacyThread;
   for (const engine of [GroupCodex, Codex]) {
     const group = engine === GroupCodex;
     const client = new engine(
@@ -150,6 +442,7 @@ try {
         }
         if (group) assert.deepEqual(exposedTools(request), []);
       }
+      if (!group) legacyThread = thread;
       await client.forget(thread);
     } finally {
       client.close();
@@ -207,8 +500,9 @@ try {
       client.close();
     }
   }
+  await checkIMTools({ ...cfg, model: model.id, effort: "high" }, legacyThread);
   console.log(
-    "PASS: local app-server model picker, isolated group text, real file tool call, read-only and full-access tool selection, and 4 private turns with user-scoped identity, change, clear and restore.",
+    "PASS: local app-server model selection, identity overrides, sandboxed group files, native permissions, legacy and resumed conversations, scoped IM tools and authoritative scheduling receipts.",
   );
 } finally {
   server.close();
