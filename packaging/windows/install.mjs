@@ -1,0 +1,157 @@
+// One-user graphical installer. There is deliberately no service, logon task or credential access.
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+
+const product = "io.github.dawn2766.ternpost.desktop";
+const marker = ".ternpost-owner";
+const error = code => Object.assign(new Error("Installation step " + code + " failed."), { installCode: code });
+const child = (exe, args, opts = {}) => new Promise((resolve, reject) => {
+  const cp = spawn(exe, args, { windowsHide: true, shell: false, stdio: "ignore", ...opts });
+  cp.once("error", reject);
+  cp.once("exit", status => status === 0 ? resolve() : reject(Error("Child failed.")));
+});
+const exists = async p => fs.lstat(p).then(() => true, e => e.code === "ENOENT" ? false : Promise.reject(e));
+
+function within(base, p) {
+  const rel = path.relative(base, p);
+  return !!rel && !rel.startsWith(".."+path.sep) && rel !== ".." && !path.isAbsolute(rel);
+}
+async function directory(p) {
+  const st = await fs.lstat(p);
+  if (!st.isDirectory() || st.isSymbolicLink()) throw error(6);
+  const actual = await fs.realpath(p);
+  if (path.relative(path.resolve(p), actual) !== "") throw error(6);
+}
+async function checkedFile(base, rel) {
+  if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(rel) || rel.split("/").some(p => p === "." || p === ".." || p.endsWith(".") || /^(?:aux|con|nul|prn|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p)))
+    throw error(3);
+  const p = path.resolve(base, rel);
+  const st = await fs.lstat(p);
+  if (!within(base,p) || !st.isFile() || st.isSymbolicLink() || path.relative(p,await fs.realpath(p)) !== "") throw error(3);
+  return p;
+}
+async function copyVerified(source, stage, manifest) {
+  if (manifest.product !== product || !/^\d+\.\d+\.\d+$/.test(manifest.version) || typeof manifest.files !== "object" || !manifest.files) throw error(3);
+  const files = Object.entries(manifest.files);
+  if (!files.length || files.length > 256) throw error(3);
+  let bytes = 0;
+  const required = ["package.json","package-lock.json","plugins/ternpost/desktop/launch.mjs","plugins/ternpost/desktop/server.mjs","plugins/ternpost/desktop/windows/Launch.vbs"];
+  if (!required.every(n => Object.hasOwn(manifest.files,n))) throw error(3);
+  for (const [rel, hash] of files) {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw error(3);
+    const from = await checkedFile(source, rel);
+    const to = path.resolve(stage, rel);
+    const buf = await fs.readFile(from);
+    bytes += buf.length;
+    if (!within(stage,to) || bytes > 16 * 1024 * 1024 || createHash("sha256").update(buf).digest("hex") !== hash) throw error(3);
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.writeFile(to, buf, { flag:"wx" });
+  }
+  const pkg = JSON.parse(await fs.readFile(path.join(stage,"package.json"),"utf8"));
+  const lock = JSON.parse(await fs.readFile(path.join(stage,"package-lock.json"),"utf8"));
+  if (pkg.version !== manifest.version || lock.version !== pkg.version || lock.name !== "ternpost-im" || lock.lockfileVersion !== 3 || !lock.packages) throw error(3);
+  for (const [name,p] of Object.entries(lock.packages)) {
+    if (!name) continue;
+    const u = new URL(p.resolved);
+    if (!name.startsWith("node_modules/") || p.link || u.origin !== "https://registry.npmjs.org" || u.username || u.password || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(p.integrity)) throw error(3);
+  }
+}
+async function fetchDeps(stage) {
+  // Direct Node -> npm CLI; no cmd.exe, per-user npmrc tokens, lifecycle scripts or audit calls.
+  const npm = path.join(path.dirname(process.execPath),"node_modules","npm","bin","npm-cli.js");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:NPM_CONFIG_|NODE_OPTIONS$)/i.test(k)));
+  const cfg = await fs.mkdtemp(path.join(os.tmpdir(),"ternpost-npm-"));
+  try {
+    for (const f of ["user","global"]) await fs.writeFile(path.join(cfg,f),"");
+    await child(process.execPath, [npm,"ci","--omit=dev","--ignore-scripts","--no-audit","--no-fund","--no-bin-links",
+      "--registry=https://registry.npmjs.org","--replace-registry-host=never","--fetch-retries=1","--fetch-timeout=45000",
+      "--userconfig="+path.join(cfg,"user"),"--globalconfig="+path.join(cfg,"global")], {cwd:stage,env});
+    for (const key of Object.keys(JSON.parse(await fs.readFile(path.join(stage,"package.json"),"utf8")).dependencies)) {
+      const moduleDir = path.join(stage,"node_modules", ...key.split("/"));
+      const p = JSON.parse(await fs.readFile(path.join(moduleDir,"package.json"),"utf8"));
+      if (p.name !== key) throw error(4);
+    }
+  } finally {
+    // Only generated empty files are removed here.
+    await Promise.all(["user","global"].map(n=>fs.unlink(path.join(cfg,n)).catch(()=>{})));
+    await fs.rmdir(cfg).catch(()=>{});
+  }
+}
+async function register(app,setup) {
+  const cscript = path.join(process.env.SystemRoot,"System32","cscript.exe");
+  await child(cscript,["//NoLogo","//B",path.join(setup,"shortcuts.vbs"),app]);
+}
+// All recursive removal is restricted to unique staging/backup trees created/renamed by this invocation inside our marked root.
+async function removeGenerated(root,p) {
+  if (path.dirname(p) !== root || !/^\.(?:stage|backup)-[a-f0-9-]{36}$/.test(path.basename(p)) || await fs.readFile(path.join(root,marker),"utf8") !== product) throw error(6);
+  await directory(root);
+  if (await exists(p)) { await directory(p); await fs.rm(p,{recursive:true,force:false,maxRetries:3}); }
+}
+
+export async function install({setup,local,fetch=fetchDeps,shortcuts=register,stop=async app=>{
+  await child(process.execPath,[path.join(app,"plugins/ternpost/desktop/launch.mjs"),"--stop"],{cwd:app});
+}}) {
+  const [major,minor] = process.versions.node.split(".").map(Number);
+  if (major<22 || major===22 && minor<16) throw error(2);
+  if (!path.isAbsolute(local)) throw error(6);
+  const root = path.resolve(local,"Programs","Ternpost"), current = path.join(root,"app");
+  const source = path.resolve(setup,"..","app");
+  let manifest;
+  try {
+    await directory(source); await directory(setup);
+    manifest = JSON.parse(await fs.readFile(await checkedFile(setup,"manifest.json"),"utf8"));
+  } catch { throw error(3); }
+  if (source === current || within(root,source)) throw error(6);
+  await directory(local);
+  const parent = path.dirname(root);
+  await fs.mkdir(parent,{recursive:true});
+  await directory(parent);
+  let fresh = false;
+  try { await fs.mkdir(root); fresh = true; }
+  catch (e) {if (e.code !== "EEXIST") throw e;}
+  await directory(root);
+  if (fresh) await fs.writeFile(path.join(root,marker),product,{flag:"wx"});
+  if (!(await exists(path.join(root,marker))) || await fs.readFile(await checkedFile(root,marker),"utf8") !== product) throw error(6);
+  const lock = path.join(root,".install-lock");
+  const handle = await fs.open(lock,"wx").catch(()=>{throw error(6);});
+  const stage = path.join(root,".stage-"+randomUUID()), backup = path.join(root,".backup-"+randomUUID());
+  let saved=false, switched=false;
+  try {
+    await fs.mkdir(stage);
+    try { await copyVerified(source,stage,manifest); } catch { throw error(3); }
+    try { await fetch(stage); } catch { throw error(4); }
+    // Pin the actual Node accepted by the installer; support Unicode installation directories in Windows Script Host.
+    await fs.writeFile(path.join(stage,"node-runtime.txt"),Buffer.from("\uFEFF"+process.execPath+"\r\n","utf16le"),{flag:"wx"});
+    if (await exists(current)) {
+      await directory(current);
+      // Only replace a previous installation we created, never an arbitrary same-named directory.
+      const oldMarker = path.join(current,marker);
+      if (!(await exists(oldMarker)) || await fs.readFile(await checkedFile(current,marker),"utf8") !== product) throw error(6);
+      try { await stop(current); } catch { throw error(5); }
+      await fs.rename(current,backup); saved=true;
+    }
+    await fs.writeFile(path.join(stage,marker),product,{flag:"wx"});
+    await fs.rename(stage,current); switched=true;
+    await shortcuts(current,setup);
+  } catch (cause) {
+    if (switched) await fs.rename(current,stage);
+    if (saved) await fs.rename(backup,current);
+    throw cause;
+  } finally {
+    try { await removeGenerated(root,stage); } finally { await handle.close(); await fs.unlink(lock); }
+  }
+  if (saved) await removeGenerated(root,backup).catch(()=>{}); // locked old files do not invalidate the successful upgrade
+  return current;
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  try {
+    if (process.platform !== "win32" || !process.env.LOCALAPPDATA) throw error(6);
+    await install({ setup:path.dirname(fileURLToPath(import.meta.url)),local:process.env.LOCALAPPDATA });
+  } catch (e) {
+    process.exitCode=e.installCode || 1; console.error("Ternpost installation failed (code " + process.exitCode + ").");
+  }
+}

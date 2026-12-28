@@ -1,6 +1,15 @@
 # Verification notes · v0.2
 
-## Tested offline and locally
+## Desktop control room · v0.3
+
+- Windows: exercised the windowed WScript entry, separate Node manager, same-instance re-open, opt-in workers, crash backoff, external listener coexistence, graceful shutdown and installation rollback. Closing the whole isolated Edge browser did not stop the manager. The same shortcut authenticated again and recovered the saved configuration. No real bot credentials were used for these scenarios.
+- The double-click installer and shortcuts were exercised against isolated temporary Windows locations; no service or automatic login entry is created by installation. Startup selection and changes of binding or access scope have separate regression tests.
+- Local tests cover session expiry, single-use launcher tickets, same-origin checks, tab-bound proof in addition to cookies, hidden PIN and QQ proof prompts, manual QQ fallback, QR cancellation, preserving prior config, explicit unbinding and scoped export permissions. The screenshot is a real browser rendering using demonstration data.
+- One Dawn / Node 24.16 measurement: the WScript entry started an unbound manager in **1.52 s** (includes local authentication). It had no visible window, ~**85 MiB** working set / 60 MiB private, and 0.00 s additional CPU measured over a brief three-second idle interval. This is a local sample, not a sustained uptime or throughput claim. An offline incoming message processed by the real listener while the entire browser was closed produced the expected mock reply.
+- Single-machine receipt benchmark (Windows, Node 24.16): 150 samples, p50 **1.692 ms**, p95 **2.121 ms**; 10,000 replay checks **4.09 ms**. This is neither end-to-end provider latency nor a browser/GPU benchmark.
+- Repeat with `node scripts/smoke-desktop.mjs` (optionally pass a Chromium executable for the additional real-browser pass). The Windows-only installer smoke and native Codex read-only discovery scripts are under `scripts/`. Real QQ/WeChat production delivery still requires the owner to pair and authorize it.
+
+## Earlier adapter verification (v0.2)
 
 - Native marketplace package, stdio MCP discovery of **status / notify / notify_file**, and local read-only status. On Windows, the installed Codex CLI was exercised without starting a model turn.
 - **57 offline tests**: original v0.1 behavior plus official QQ QR callbacks, owner confirmation/fallback, WeChat QR status/PIN, local setup transaction/cancel/rebind, protected storage (real synthetic Windows DPAPI fixture), mocked native file transfer and original byte recovery, fixed destination, provider errors/failed upload/no retry, cancellation after upload, traversal/credential roots/links/hard links, file sizes, migration without file permission, explicit roles and owner-only operations, native app-server pipe fixture with workspace-write policy, stale scope rejection and duplicate/busy handling.

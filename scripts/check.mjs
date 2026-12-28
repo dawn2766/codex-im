@@ -14,14 +14,16 @@ async function walk(p) {
   ).flat();
 }
 const entries = (
-  await Promise.all(["plugins", "docs", "scripts", "test"].map(walk))
+  await Promise.all(
+    ["plugins", "docs", "scripts", "test", "packaging"].map(walk),
+  )
 )
   .flat()
   .concat("README.md", "README.en.md");
 let refs = 0,
   js = 0;
 for (const f of entries) {
-  if (f.endsWith(".mjs")) {
+  if (/\.(?:mjs|js)$/.test(f)) {
     const r = spawnSync(process.execPath, ["--check", f], { stdio: "inherit" });
     if (r.status) throw Error("Invalid JS: " + f);
     js++;

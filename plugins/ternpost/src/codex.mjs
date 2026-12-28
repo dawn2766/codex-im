@@ -1,3 +1,4 @@
+import { version } from "./version.mjs";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import path from "node:path";
@@ -5,6 +6,7 @@ import { realpath } from "node:fs/promises";
 import { threadId as isThreadId } from "./config.mjs";
 import {
   permissionName,
+  modelName,
   sandboxFor,
   scopedDirectory,
   taskText,
@@ -108,7 +110,7 @@ export class RPC extends EventEmitter {
   }
   async init() {
     await this.request("initialize", {
-      clientInfo: { name: "ternpost", title: "Ternpost", version: "0.2.0" },
+      clientInfo: { name: "ternpost", title: "Ternpost", version },
       capabilities: { experimentalApi: false },
     });
     this.write({ method: "initialized", params: {} });
@@ -160,6 +162,7 @@ export class Codex {
   }
   async run(id, text, onThread, signal, { preset = "assistant" } = {}) {
     const mode = permissionName(this.cfg.permission);
+    const model = modelName(this.cfg.model);
     const work = await scopedDirectory(this.cfg.workspace);
     const per = { ...permission, sandbox: mode };
     if (!path.isAbsolute(work))
@@ -238,6 +241,7 @@ export class Codex {
     try {
       const start = await rpc.request("turn/start", {
         threadId: id,
+        ...(model ? { model } : {}),
         input: [
           { type: "text", text: taskText(text, preset), text_elements: [] },
         ],

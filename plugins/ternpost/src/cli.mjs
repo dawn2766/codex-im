@@ -19,6 +19,22 @@ import { permissionName, presetName, scopedDirectory } from "./permissions.mjs";
 const [cmd, name, ...args] = process.argv.slice(2);
 let release, client, stop;
 const ac = new AbortController();
+const managed =
+  cmd === "listen" &&
+  args.includes("--managed") &&
+  typeof process.send === "function";
+const tell = (type) => {
+  if (managed && process.connected) process.send({ type }, () => {});
+};
+const onControl = (m) => {
+  if (m?.type === "stop") stop?.();
+};
+let orphanTimer;
+const onDisconnect = () => {
+  stop?.();
+  // A vendor socket may fail to honor abort. Never keep accepting after parent loss.
+  orphanTimer = setTimeout(() => process.exit(1), 8500).unref();
+};
 if (["listen", "pair", "setup"].includes(cmd)) {
   stop = () => {
     ac.abort();
@@ -26,10 +42,16 @@ if (["listen", "pair", "setup"].includes(cmd)) {
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  if (managed) {
+    process.on("message", onControl);
+    process.once("disconnect", onDisconnect);
+  }
 }
 async function listen(name) {
   channelName(name);
-  release = await acquire(name);
+  release = await acquire(name, {
+    managedId: managed ? process.env.TERNPOST_LISTENER_ID : undefined,
+  });
   const c = await config();
   if (c.qq?.threadId && c.qq.threadId === c.weixin?.threadId)
     throw Error("Choose a different pinned thread for each channel.");
@@ -37,8 +59,8 @@ async function listen(name) {
   const permission = permissionName(c[name]?.permission),
     preset = presetName(c[name]?.preset);
   const s = await channel(name, c),
-    store = await makeStore(name, s.identity);
-  client = new Codex({ ...c, workspace, permission });
+    store = await makeStore(name, s.identity, c[name]?.conversationEpoch);
+  client = new Codex({ ...c, workspace, permission, model: c[name]?.model });
   const relevant = (cfg) => ({
     workspace: cfg.workspace,
     codexPath: cfg.codexPath,
@@ -77,6 +99,8 @@ async function listen(name) {
       preset +
       ". Ctrl+C stops.",
   );
+  ac.signal.throwIfAborted();
+  tell("ready");
   try {
     await s.listen((m) => bridge.accept(m), ac.signal, store);
   } finally {
@@ -148,6 +172,8 @@ try {
     if (cmd) process.exitCode = 2;
   }
 } catch (e) {
+  if (managed && e.code === "ELISTENERLOCK") tell("external");
+  if (managed && e.code === "EREPAIRREQUIRED") tell("repair");
   if (e.name !== "AbortError") {
     console.error(
       e.code === "EEXIST"
@@ -163,4 +189,10 @@ try {
   }
   client?.close();
   if (release) await release();
+  if (managed) {
+    process.off("message", onControl);
+    process.off("disconnect", onDisconnect);
+    clearTimeout(orphanTimer);
+    if (process.connected) process.disconnect();
+  }
 }

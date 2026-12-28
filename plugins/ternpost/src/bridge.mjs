@@ -1,9 +1,13 @@
 import { readState, save, stateFile } from "./config.mjs";
 import { truncate } from "./net.mjs";
 import { presetName, permissionName, PRESETS } from "./permissions.mjs";
-export async function makeStore(channel, identity) {
+export async function makeStore(channel, identity, conversationEpoch) {
   let data = await readState(channel, identity),
     tail = Promise.resolve();
+  if (conversationEpoch && data.conversationEpoch !== conversationEpoch) {
+    data = { ...data, conversationEpoch, thread: null };
+    await save(stateFile(channel), data);
+  }
   return {
     get data() {
       return data;

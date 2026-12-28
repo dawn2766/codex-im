@@ -12,24 +12,39 @@
 
 An independent community project, not affiliated with OpenAI, Tencent or WeChat.
 
-## Install the native plugin
+## Windows: set it up without a terminal
+
+[Download Ternpost Desktop 0.3.0 for Windows](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip) · [SHA-256](https://github.com/dawn2766/ternpost/releases/download/v0.3.0/Ternpost-Desktop-0.3.0-Windows.zip.sha256)
+
+1. Install **Node.js 22.16+** (with npm) and sign in to Codex. Extract the whole ZIP, then double-click **Install Ternpost.vbs**. It fetches locked dependencies from the upstream npm registry. No administrator rights required.
+2. Open **Ternpost Control Room** from your desktop or Start menu. Choose a project, detect or browse to the Codex CLI, choose permissions, and save. Each channel has an optional model and role; file export is off by default.
+3. Pair WeChat or QQ from its channel card, follow the official QR on your phone, then start that channel. Existing bindings are kept. Close the browser and terminal: the separate background process keeps receiving. Sending a notification from Codex alone does not require a running listener, subject to provider rights and a valid WeChat reply context.
+4. Reopen the shortcut to stop one channel or quit the entire background process. The host must remain awake and online. Optionally resume your selected active listeners at Windows sign-in; this is **off by default**. Re-arm it after changing a binding or access scope.
+
+![Control Room in a desktop browser, with demonstration data only](docs/control-room.png)
+
+**Upgrading from 0.2?** No re-pairing is needed. An existing CLI listener is shown as external and is never terminated for you. After its current task finishes, press Ctrl+C in the original terminal, then start the same channel in the control room. Do not delete a live lock. The control room listens only on loopback; do not forward its port, temporary access links or verification codes.
+
+[Windows install, migration and uninstall notes](docs/windows-install.md).
+
+## Install or update the native Codex plugin
 
 Use Node.js **22.16+** on PATH and Codex with the native `codex plugin` commands. Windows testing used Codex 0.180; CI covers Node 22 and 24 on Windows and Linux.
 
 ```sh
-codex plugin marketplace add dawn2766/ternpost --ref v0.2.0
+codex plugin marketplace add dawn2766/ternpost --ref v0.3.0
 codex plugin add ternpost@ternpost-labs
 codex plugin list -m ternpost-labs --json
 ```
 
-Upgrading from the v0.1.0 pinned marketplace? Run `codex plugin remove ternpost@ternpost-labs`, then `codex plugin marketplace remove ternpost-labs`, then the two install commands above. This touches only Ternpost. The separate pairing configuration is retained. Installation does not log into any bot or send a message.
+Upgrading from an older pinned marketplace? Run `codex plugin remove ternpost@ternpost-labs`, then `codex plugin marketplace remove ternpost-labs`, then the two install commands above. This touches only Ternpost. The separate pairing configuration is retained. Installation does not log into any bot or send a message.
 
-## Scan once
+## Optional: terminal pairing (cross-platform)
 
-Download and extract the [release source](https://github.com/dawn2766/ternpost/releases/tag/v0.2.0) or clone:
+Download and extract the [release source](https://github.com/dawn2766/ternpost/releases/tag/v0.3.0) or clone:
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/dawn2766/ternpost.git
+git clone --branch v0.3.0 --depth 1 https://github.com/dawn2766/ternpost.git
 cd ternpost
 npm ci --ignore-scripts
 npm run im -- setup
@@ -72,7 +87,7 @@ File sending is opt-in. The file must be in the local export root, without trave
 
 Proactive QQ messaging requires platform rights. WeChat needs a valid reply context obtained from a recent incoming DM, so start listening and send an initial non-sensitive message. Provider acceptance is not independent proof that the phone received anything.
 
-## Operate
+## Optional: foreground commands and diagnostics
 
 ```sh
 npm run im -- listen weixin

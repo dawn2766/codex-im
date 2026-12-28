@@ -1,0 +1,399 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  writeFile,
+  rm,
+  access,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import {
+  createSettings,
+  qrImage,
+} from "../plugins/ternpost/desktop/settings.mjs";
+import {
+  config,
+  file,
+  save,
+  credential,
+  acquire,
+} from "../plugins/ternpost/src/config.mjs";
+import { modelName } from "../plugins/ternpost/src/permissions.mjs";
+import { Codex } from "../plugins/ternpost/src/codex.mjs";
+import { EventEmitter } from "node:events";
+import { makeStore } from "../plugins/ternpost/src/bridge.mjs";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+
+async function fixture(t, options = {}) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "ternpost-desktop-test-")),
+    old = process.env.TERNPOST_HOME;
+  process.env.TERNPOST_HOME = path.join(root, "private");
+  const dir = path.join(root, "workspace");
+  await mkdir(dir);
+  await mkdir(process.env.TERNPOST_HOME);
+  const api = createSettings(options);
+  t.after(async () => {
+    await api.close();
+    if (old === undefined) delete process.env.TERNPOST_HOME;
+    else process.env.TERNPOST_HOME = old;
+    await rm(root, { recursive: true, force: true });
+  });
+  return { api, dir, root };
+}
+const by = async (api, test) => {
+  const end = Date.now() + 8000;
+  do {
+    const x = await api.snapshot();
+    if (test(x)) return x;
+    await wait(8);
+  } while (Date.now() < end);
+  assert.fail("timed out waiting for mock");
+};
+const pending = (signal) =>
+  new Promise((_, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+const absent = (p) => assert.rejects(access(p), { code: "ENOENT" });
+
+test("desktop reads v0.2, guards revisions, validates complete settings and preserves non-editable fields", async (t) => {
+  const { api, dir } = await fixture(t);
+  const prior = await config();
+  prior.qq.owner = "untouched-private-owner";
+  prior.qq.threadId = "local-pinned-id";
+  prior.extra = "opaque metadata";
+  await save("config.json", prior);
+  const blank = await api.snapshot();
+  assert.equal(blank.config.qq.model, "");
+  assert.equal(blank.config.filesEnabled, false);
+  assert.doesNotMatch(
+    JSON.stringify(blank),
+    /untouched-private-owner|local-pinned-id|opaque metadata/,
+  );
+  const edits = {
+    ...blank.config,
+    workspace: dir,
+    qq: { permission: "read-only", preset: "reviewer", model: "test-model.2" },
+  };
+  await api.configure({ revision: blank.revision, config: edits });
+  let c = await config();
+  assert.equal(c.qq.owner, prior.qq.owner);
+  assert.equal(c.qq.threadId, prior.qq.threadId);
+  assert.equal(c.extra, prior.extra);
+  assert.equal(c.qq.model, "test-model.2");
+  await assert.rejects(
+    api.configure({ revision: blank.revision, config: edits }),
+    { statusCode: 409 },
+  );
+  const { revision } = await api.snapshot();
+  for (const conf of [
+    { ...edits, qq: { ...edits.qq, secret: "not accepted" } },
+    { ...edits, qq: { ...edits.qq, permission: "danger-full-access" } },
+    { ...edits, qq: { ...edits.qq, model: "invalid model" } },
+    { ...edits, turnTimeoutMinutes: 181 },
+    { ...edits, fileMaxMiB: 0 },
+    { ...edits, filesEnabled: "true" },
+    { ...edits, workspace: "relative" },
+    { ...edits, workspace: path.parse(dir).root },
+    { ...edits, workspace: "", filesEnabled: true, fileRoot: "" },
+    { ...edits, codexPath: process.execPath },
+    { ...edits, filesEnabled: true, fileRoot: process.env.TERNPOST_HOME },
+  ])
+    await assert.rejects(api.configure({ revision, config: conf }), {
+      statusCode: 400,
+    });
+  assert.deepEqual(await config(), c);
+  const unlock = await acquire("weixin");
+  try {
+    await assert.rejects(api.configure({ revision, config: edits }), {
+      statusCode: 409,
+    });
+  } finally {
+    await unlock();
+  }
+  await absent(file("qq.lock"));
+});
+
+test("QQ QR refresh, explicit local confirmation, no secrets in state, preserves other channel, removes data on unbind", async (t) => {
+  let step;
+  const release = new Promise((r) => (step = r));
+  const { api } = await fixture(t, {
+    qq: async ({ onQR }) => {
+      onQR("https://q.qq.com/ac/one");
+      await release;
+      onQR("https://q.qq.com/ac/refresh");
+      return {
+        owner: "secret-owner",
+        appId: "app-secretid",
+        secret: "sensitive-token",
+      };
+    },
+  });
+  await writeFile(file("weixin.auth.json"), "unrelated sentinel");
+  await save("qq.state.json", {
+    identity: "prior",
+    seen: ["old"],
+    reply: "private-context",
+  });
+  await api.pair({ channel: "qq", replace: false });
+  const scan = await by(api, (x) => x.pairing?.status === "scan");
+  assert.match(scan.pairing.qr, /^data:image\/svg\+xml;base64,/);
+  assert.doesNotMatch(
+    Buffer.from(scan.pairing.qr.split(",")[1], "base64").toString(),
+    /q\.qq|one|https:/,
+  );
+  assert.equal(scan.pairing.qr, qrImage("https://q.qq.com/ac/one", "qq"));
+  await assert.rejects(api.pair({ channel: "weixin" }), { statusCode: 409 });
+  step();
+  const confirm = await by(api, (x) => x.pairing?.prompt === "confirm");
+  assert.equal(confirm.pairing.qr, undefined);
+  await assert.rejects(api.answer({ value: "no" }), { statusCode: 400 });
+  await api.answer({ value: "yes" });
+  await by(api, (x) => x.pairing?.status === "done" && x.bound.qq);
+  await api.cancel();
+  await absent(file("qq.state.json"));
+  assert.equal((await credential("qq")).secret, "sensitive-token");
+  assert.doesNotMatch(
+    JSON.stringify(await api.snapshot()),
+    /sensitive-token|private-context|secret-owner|app-secretid/,
+  );
+  await assert.rejects(api.pair({ channel: "qq" }), { statusCode: 409 });
+  await save("qq.state.json", { seen: ["only-test"] });
+  await api.unbind({ channel: "qq" });
+  assert.equal((await api.snapshot()).bound.qq, false);
+  await absent(file("qq.auth.json"));
+  await absent(file("qq.state.json"));
+  assert.equal(
+    await readFile(file("weixin.auth.json"), "utf8"),
+    "unrelated sentinel",
+  );
+  assert.equal((await config()).qq.owner, "");
+});
+
+test("QQ without OpenID accepts existing adapter's owner-proving DM phrase; cancellation releases lock and discards secrets", async (t) => {
+  const phrase = "bind 111111111111111111111111";
+  const { api } = await fixture(t, {
+    qq: async () => ({ appId: "qq-test", secret: "private-token" }),
+    qqOwner: async (a, s, { signal, print }) => {
+      print("Never echo this provider detail. " + phrase);
+      return pending(signal);
+    },
+  });
+  await api.pair({ channel: "qq" });
+  const result = await by(api, (x) => x.pairing?.prompt === "phrase");
+  assert.equal(result.pairing.phrase, phrase);
+  assert.doesNotMatch(JSON.stringify(result), /echo this|private-token/);
+  await assert.rejects(api.answer({ value: phrase }), { statusCode: 409 });
+  await api.cancel();
+  assert.equal((await api.snapshot()).pairing, null);
+  await absent(file("qq.auth.json"));
+  await absent(file("qq.lock"));
+});
+
+test("WeChat QR/PIN stays ephemeral, single channel pairing coexists with another listener lock", async (t) => {
+  let finish, supplied;
+  const gate = new Promise((r) => (finish = r));
+  const { api } = await fixture(t, {
+    weixin: async ({ qrDisplay, readPin, signal }) => {
+      qrDisplay("https://liteapp.weixin.qq.com/q/test-only");
+      supplied = await readPin(signal);
+      await gate;
+      return {
+        owner: "wx-testowner",
+        token: "test-private-token",
+        base: "https://ilinkai.weixin.qq.com",
+        bot: "bot",
+      };
+    },
+  });
+  const unlock = await acquire("qq");
+  try {
+    await api.pair({ channel: "weixin" });
+    await by(api, (x) => x.pairing?.prompt === "pin");
+    await assert.rejects(api.answer({ value: "letters" }), { statusCode: 400 });
+    await api.answer({ value: "12345" });
+    assert.equal(supplied, "12345");
+    assert.doesNotMatch(JSON.stringify(await api.snapshot()), /12345/);
+    finish();
+    await by(api, (x) => x.pairing?.status === "done");
+    await api.cancel();
+  } finally {
+    await unlock();
+  }
+  assert.equal((await credential("weixin")).token, "test-private-token");
+  assert.doesNotMatch(
+    JSON.stringify(await api.snapshot()),
+    /test-private-token|wx-testowner/,
+  );
+});
+
+test("failed unbind restores both untouched private blobs without reading/decrypting them", async (t) => {
+  const { api } = await fixture(t, {
+    persist: async () => {
+      throw Error("simulated disk failure");
+    },
+  });
+  await writeFile(file("qq.auth.json"), "old credential blob");
+  await writeFile(file("qq.state.json"), "old state blob");
+  await assert.rejects(api.unbind({ channel: "qq" }));
+  assert.equal(
+    await readFile(file("qq.auth.json"), "utf8"),
+    "old credential blob",
+  );
+  assert.equal(await readFile(file("qq.state.json"), "utf8"), "old state blob");
+});
+
+test("existing QQ AppID/secret uses verified private DM binding without QR or secret echo", async (t) => {
+  let complete;
+  const proof = new Promise((r) => (complete = r)),
+    phrase = "bind 222222222222222222222222";
+  const manual = { appId: "123456789", secret: "manual-only-fixture" };
+  const { api } = await fixture(t, {
+    qq: () => assert.fail("manual pairing cannot request a QR"),
+    qqOwner: async (app, secret, { print }) => {
+      assert.equal(app, manual.appId);
+      assert.equal(secret, manual.secret);
+      print("Send: " + phrase);
+      return proof;
+    },
+  });
+  await assert.rejects(api.pair({ channel: "weixin", manual }), {
+    statusCode: 400,
+  });
+  await assert.rejects(
+    api.pair({ channel: "qq", manual: { ...manual, secret: "bad value" } }),
+    { statusCode: 400 },
+  );
+  await api.pair({ channel: "qq", manual });
+  const s = await by(api, (x) => x.pairing?.prompt === "phrase");
+  assert.equal(s.pairing.phrase, phrase);
+  assert.doesNotMatch(JSON.stringify(s), /123456789|manual-only-fixture/);
+  await absent(file("qq.auth.json"));
+  complete("owner-fixture");
+  await by(api, (x) => x.pairing?.status === "done" && x.bound.qq);
+  await api.cancel();
+  assert.equal((await credential("qq")).secret, manual.secret);
+});
+
+test("provider failure and expired QR do not expose upstream errors, credentials or stale QR", async (t) => {
+  const { api } = await fixture(t, {
+    weixin: async ({ qrDisplay }) => {
+      qrDisplay("https://liteapp.weixin.qq.com/one");
+      throw Error("https://provider/?token=SECRET");
+    },
+  });
+  await api.pair({ channel: "weixin" });
+  const failed = await by(api, (x) => x.pairing?.status === "failed");
+  assert.doesNotMatch(JSON.stringify(failed), /data:image|token=SECRET/);
+  await api.cancel();
+  await absent(file("weixin.auth.json"));
+  assert.throws(() => qrImage("javascript:bad", "weixin"));
+  assert.throws(() => qrImage("https://other.example/x", "qq"));
+});
+test("local model is passed as data to Codex turn/start; defaults and privileges unchanged", async (t) => {
+  const rpc = new EventEmitter(),
+    reqs = [];
+  rpc.init = async () => {};
+  rpc.close = () => {};
+  const id = "11111111-1111-1111-1111-111111111111";
+  rpc.request = async (method, p) => {
+    if (method === "thread/start") return { thread: { id } };
+    if (method === "turn/start") {
+      reqs.push(p);
+      queueMicrotask(() =>
+        rpc.emit("event", {
+          method: "turn/completed",
+          params: {
+            threadId: id,
+            turn: { id: "test", status: "completed", items: [] },
+          },
+        }),
+      );
+      return { turn: { id: "test" } };
+    }
+    assert.fail("unexpected RPC");
+  };
+  for (const model of ["gpt-test.2", ""]) {
+    const c = new Codex(
+      { workspace: process.cwd(), model },
+      { factory: () => rpc },
+    );
+    await c.run("", "local test", async () => {});
+    c.close();
+  }
+  assert.equal(reqs[0].model, "gpt-test.2");
+  assert.equal(reqs[1].model, undefined);
+  assert.equal(reqs[0].sandboxPolicy.type, "readOnly");
+  assert.equal(reqs[0].approvalPolicy, "on-request");
+  assert.throws(() => modelName("--flag"));
+  assert.throws(() => modelName("test\nno"));
+});
+
+test("changing an existing GUI workspace releases incompatible thread pins atomically, retaining both accounts and receipt cursors", async (t) => {
+  const { api, dir, root } = await fixture(t),
+    other = path.join(root, "another-project");
+  await mkdir(other);
+  const previous = await config();
+  previous.workspace = dir;
+  for (const n of ["weixin", "qq"]) {
+    previous[n].threadId = "11111111-1111-1111-1111-111111111111";
+    await save(n + ".state.json", {
+      identity: n + ":old-owner",
+      cursor: "unchanged",
+      reply: "unchanged",
+      seen: ["already handled"],
+      thread: "11111111-1111-1111-1111-111111111111",
+    });
+  }
+  previous.qq.owner = "owner";
+  await save("config.json", previous);
+  const before = await api.snapshot();
+  await api.configure({
+    revision: before.revision,
+    config: { ...before.config, workspace: other },
+  });
+  const next = await config();
+  assert.equal(next.qq.owner, "owner");
+  for (const n of ["weixin", "qq"]) {
+    assert.equal(next[n].threadId, "");
+    assert.ok(next[n].conversationEpoch);
+    const state = await makeStore(
+      n,
+      n + ":old-owner",
+      next[n].conversationEpoch,
+    );
+    assert.equal(state.data.thread, null);
+    assert.equal(state.data.cursor, "unchanged");
+    assert.equal(state.data.reply, "unchanged");
+    assert.deepEqual(state.data.seen, ["already handled"]);
+    await state.update({ thread: "new-native-thread" });
+    assert.equal(
+      (await makeStore(n, n + ":old-owner", next[n].conversationEpoch)).data
+        .thread,
+      "new-native-thread",
+    );
+  }
+});
+test("a confirmed dead, marked desktop QR/config lock can be recovered; ordinary legacy locks are never removed", async (t) => {
+  const { api } = await fixture(t);
+  const dead = spawnSync(process.execPath, ["--version"], {
+    windowsHide: true,
+  });
+  assert.equal(dead.status, 0);
+  await writeFile(
+    file("weixin.lock"),
+    "ternpost-desktop/1 " + dead.pid + " " + randomUUID(),
+  );
+  await api.unbind({ channel: "weixin" });
+  await absent(file("weixin.lock"));
+  await writeFile(file("weixin.lock"), String(dead.pid));
+  await assert.rejects(api.unbind({ channel: "weixin" }), { statusCode: 409 });
+  assert.equal(await readFile(file("weixin.lock"), "utf8"), String(dead.pid));
+});

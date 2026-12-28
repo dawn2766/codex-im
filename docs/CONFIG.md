@@ -1,6 +1,6 @@
 # Advanced configuration / 高级配置
 
-Use the interactive `npm run im -- setup` instead of editing JSON for routine changes. Stop both listeners first; changes to relevant local settings cause older listener snapshots to reject new tasks until restarted. A request already submitted to Codex or the provider cannot necessarily be recalled.
+Open Ternpost Control Room for everyday settings. The optional interactive `npm run im -- setup` remains available. Stop both listeners first; changes to relevant local settings cause older listener snapshots to reject new tasks until restarted. A request already submitted to Codex or the provider cannot necessarily be recalled.
 
 Default config is private to the machine/user: Windows `%LOCALAPPDATA%/ternpost/config.json`, or `$XDG_CONFIG_HOME/ternpost/config.json` / `~/.config/ternpost/config.json`. `TERNPOST_HOME` overrides the directory. Do not commit the directory or its credentials.
 
@@ -35,6 +35,7 @@ Example (not real credentials):
 - **fileRoot**: absolute approved directory or, when explicitly enabled, empty to use workspace. Prefer a dedicated export subdirectory. `fileMaxMiB` is an integer 1–100; native QQ upload caps at 20 MiB, both default to 20 MiB. Providers can impose lower limits.
 - **turnTimeoutMinutes**: defaults to 30; integer 1–180. The bridge asks Codex to interrupt a known turn at its deadline. Provider reply windows can be shorter; inspect Codex if a long answer cannot be returned.
 - **permission**: `read-only` or `workspace-write`; no remote escalation option. Sandbox writes are limited by native Codex policy. Codex may persist the selected permission for later turns in a resumed thread. Prefer a dedicated thread. Trusted configured tools may have their own permissions outside the filesystem sandbox.
+- **model** (optional, per channel): a model ID supported by your locally authorized Codex; leave blank to inherit Codex defaults. This does not add model access or change subscription limits.
 - **preset**: assistant/reviewer/developer. A bound owner may select another preset via `/preset`; persisted state remembers the choice until the local default changes or identity is re-paired.
 - **threadId**: optional existing Codex thread UUID (from a link `codex://threads/<UUID>`). Project directory must match and the thread must be idle. Otherwise the bridge creates and persists a dedicated thread automatically. `/new` clears only the automatic thread binding. Setup clears an explicit pin on re-pair to avoid exposing its old history.
 - **appId / owner**: QQ application and provider-returned per-bot OpenID, not a QQ number. Do not insert a friend's identity; use setup to bind your own account. WeChat auth comes from confirmed scanning account.

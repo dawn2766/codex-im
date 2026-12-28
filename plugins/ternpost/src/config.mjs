@@ -50,7 +50,7 @@ export async function save(name, value, exclusive = false) {
     await unlink(tmp).catch(() => {});
   }
 }
-export async function acquire(name) {
+export async function acquire(name, { managedId } = {}) {
   await prepare();
   const target = file(channelName(name) + ".lock");
   let handle;
@@ -58,11 +58,18 @@ export async function acquire(name) {
     handle = await open(target, "wx", 0o600);
   } catch (e) {
     if (e.code === "EEXIST")
-      throw Error("Listener already running or stale lock: " + target);
+      throw Object.assign(
+        Error("Listener already running or stale lock: " + target),
+        { code: "ELISTENERLOCK" },
+      );
     throw e;
   }
   try {
-    await handle.writeFile(String(process.pid));
+    await handle.writeFile(
+      managedId && /^[a-f0-9-]{36}$/.test(managedId)
+        ? "ternpost-desktop/1 " + process.pid + " " + managedId
+        : String(process.pid),
+    );
   } catch (e) {
     await handle.close();
     await unlink(target);
@@ -120,7 +127,7 @@ export async function readState(c, identity) {
   return s.identity === identity ? s : { identity, seen: [] };
 }
 // Only the Windows current user can decrypt this blob. No secret on the command line.
-function protect(s, encrypt) {
+export function protect(s, encrypt) {
   if (process.platform !== "win32") return s;
   const code =
     "Add-Type -AssemblyName System.Security;$s=[Console]::In.ReadToEnd();" +
@@ -128,7 +135,13 @@ function protect(s, encrypt) {
       ? '$b=[Text.Encoding]::UTF8.GetBytes($s);[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($b,$null,"CurrentUser"))'
       : '$b=[Convert]::FromBase64String($s);[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($b,$null,"CurrentUser"))');
   const r = spawnSync(
-    "powershell.exe",
+    path.join(
+      process.env.SystemRoot || "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
     ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", code],
     { input: s, encoding: "utf8", windowsHide: true, timeout: 15000 },
   );

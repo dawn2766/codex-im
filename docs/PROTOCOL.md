@@ -18,3 +18,7 @@ The optional foreground companion accepts new owner DMs and drives a local app-s
 - [Tencent's Weixin adapter](https://github.com/Tencent/openclaw-weixin) for iLink handshake, QR statuses, PIN and file wire format; independent implementation.
 - [QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html); npm packages [official QR connector](https://www.npmjs.com/package/@tencent-connect/qqbot-connector) and [official QQ Bot Node SDK](https://www.npmjs.com/package/@tencent-connect/qqbot-nodejs), installed separately under their upstream terms; no vendor sources bundled.
 - [dsh-im](https://github.com/xmanrui/dsh-im) by xmanrui (MIT): public reference for the assistant/harness IM onboarding workflow. No dsh-im source or private credentials copied; Ternpost invokes official APIs/SDKs and owns its own bridge and UX.
+
+## Local desktop control plane (0.3)
+
+The manager binds an ephemeral **127.0.0.1** port, not a public webhook. A local authenticated IPC launcher issues a one-time, 60-second URL fragment. The browser removes it before exchanging it for an HttpOnly SameSite session and a separate origin-scoped tab proof. Sessions expire after eight hours; all API actions require an exact Origin and Host. QR codes are drawn locally; no telemetry, CDN, credential in a QR rendering service or cloud backend. Closing the tab leaves explicitly started workers running. Quit stops only workers owned by this manager. See [Windows operation](windows-install.md).

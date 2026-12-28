@@ -19,3 +19,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: node scripts/smoke-mcp.mjs
+      - run: node scripts/smoke-desktop.mjs
+      - name: Reproduce and exercise Windows installer
+        if: matrix.os == 'windows-latest' && matrix.node == 24
+        run: |
+          python scripts/package-desktop.py
+          node scripts/smoke-desktop-install.mjs dist/Ternpost-Desktop-0.3.0-Windows.zip

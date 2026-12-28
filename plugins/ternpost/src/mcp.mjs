@@ -1,3 +1,4 @@
+import { version } from "./version.mjs";
 import { createInterface } from "node:readline";
 import { boundedText, channelName } from "./config.mjs";
 import { FileSelectionError } from "./files.mjs";
@@ -77,7 +78,7 @@ export async function handle(m, api = { notify, notifyFile, status }) {
         ? v
         : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "ternpost", version: "0.2.0" },
+      serverInfo: { name: "ternpost", version },
     });
   }
   if (m.method === "ping") return ok({});

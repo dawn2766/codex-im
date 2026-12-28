@@ -21,6 +21,15 @@ export function permissionName(value = "read-only") {
     );
   return value;
 }
+// Model is a Codex API identifier, never a command, path or arbitrary settings object.
+export function modelName(value = "") {
+  if (
+    typeof value !== "string" ||
+    (value !== "" && !/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,127}$/.test(value))
+  )
+    throw Error("Enter a valid Codex model identifier or leave it empty.");
+  return value;
+}
 export function sameOrInside(root, candidate) {
   const rel = path.relative(root, candidate);
   return (

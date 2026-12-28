@@ -253,7 +253,9 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
           e instanceof ApiError &&
           (e.code === -14 || e.status === 401 || e.status === 403)
         )
-          throw Error("iLink login invalid. Pair again.");
+          throw Object.assign(Error("iLink login invalid. Pair again."), {
+            code: "EREPAIRREQUIRED",
+          });
         await pause(retryDelay(n++), signal);
         continue;
       }

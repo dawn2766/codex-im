@@ -53,17 +53,16 @@ export async function readExport(cfg, channel, request) {
     );
   }
 }
-async function selectExport(cfg, channel, request) {
+const absoluteParts = (x) => path.relative(path.parse(x).root, x);
+export async function exportDirectory(cfg) {
   if (cfg.filesEnabled !== true)
     throw Error(
       "File sending is not enabled. Run local setup and choose an export directory.",
     );
-  const raw = validFilenameRequest(request);
   const configuredRoot = path.resolve(
     validFilenameRequest(cfg.fileRoot || cfg.workspace),
   );
   const root = await scopedDirectory(cfg.fileRoot || cfg.workspace);
-  const absoluteParts = (x) => path.relative(path.parse(x).root, x);
   const lexicalPrivate = path.resolve(path.dirname(file("config.json")));
   const secretDir = await realpath(lexicalPrivate).catch(() => lexicalPrivate);
   if (
@@ -74,6 +73,12 @@ async function selectExport(cfg, channel, request) {
     throw Error(
       "Export roots in credential, metadata or Ternpost private-state directories are not allowed.",
     );
+  return { configuredRoot, root, lexicalPrivate, secretDir };
+}
+async function selectExport(cfg, channel, request) {
+  const { configuredRoot, root, lexicalPrivate, secretDir } =
+    await exportDirectory(cfg);
+  const raw = validFilenameRequest(request);
   // A configured root may be spelled through the OS's own directory alias
   // (e.g. Windows temporary directory junction). Map only an absolute path
   // lexically under that configured root; arbitrary aliases outside stay denied.
