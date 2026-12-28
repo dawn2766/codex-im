@@ -79,6 +79,7 @@ export const defaults = {
   filesEnabled: false,
   fileRoot: "",
   fileMaxMiB: 20,
+  turnTimeoutMinutes: 30,
   qq: {
     appId: "",
     owner: "",

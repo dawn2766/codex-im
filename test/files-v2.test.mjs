@@ -221,3 +221,32 @@ test("export root itself cannot be a credential directory or aliased private ser
     /private-state/,
   );
 });
+test("absolute export through the exact configured directory alias is mapped safely", async (t) => {
+  const { base, root, cfg } = await make(t);
+  const spelling = path.join(base, "out-alias");
+  await symlink(
+    root,
+    spelling,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  const d = await readExport(
+    { ...cfg, fileRoot: spelling },
+    "qq",
+    path.join(spelling, "report.pdf"),
+  );
+  assert.deepEqual(d.bytes, fixture);
+  const unrelated = path.join(base, "other-alias");
+  await symlink(
+    root,
+    unrelated,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  await assert.rejects(
+    readExport(
+      { ...cfg, fileRoot: spelling },
+      "qq",
+      path.join(unrelated, "report.pdf"),
+    ),
+    /outside/,
+  );
+});

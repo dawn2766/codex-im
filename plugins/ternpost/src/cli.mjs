@@ -45,6 +45,7 @@ async function listen(name) {
     filesEnabled: cfg.filesEnabled,
     fileRoot: cfg.fileRoot,
     fileMaxMiB: cfg.fileMaxMiB,
+    turnTimeoutMinutes: cfg.turnTimeoutMinutes,
     channel: cfg[name],
   });
   const verifyConfig = async () =>

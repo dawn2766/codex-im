@@ -59,15 +59,30 @@ async function selectExport(cfg, channel, request) {
       "File sending is not enabled. Run local setup and choose an export directory.",
     );
   const raw = validFilenameRequest(request);
+  const configuredRoot = path.resolve(
+    validFilenameRequest(cfg.fileRoot || cfg.workspace),
+  );
   const root = await scopedDirectory(cfg.fileRoot || cfg.workspace);
   const absoluteParts = (x) => path.relative(path.parse(x).root, x);
   const lexicalPrivate = path.resolve(path.dirname(file("config.json")));
   const secretDir = await realpath(lexicalPrivate).catch(() => lexicalPrivate);
-  if (sensitive(absoluteParts(root)) || sameOrInside(secretDir, root))
+  if (
+    sensitive(absoluteParts(configuredRoot)) ||
+    sensitive(absoluteParts(root)) ||
+    sameOrInside(secretDir, root)
+  )
     throw Error(
       "Export roots in credential, metadata or Ternpost private-state directories are not allowed.",
     );
-  let candidate = path.resolve(root, raw);
+  // A configured root may be spelled through the OS's own directory alias
+  // (e.g. Windows temporary directory junction). Map only an absolute path
+  // lexically under that configured root; arbitrary aliases outside stay denied.
+  const requested = path.resolve(root, raw);
+  const candidateWithinSpelling =
+    path.isAbsolute(raw) && sameOrInside(configuredRoot, requested);
+  let candidate = candidateWithinSpelling
+    ? path.join(root, path.relative(configuredRoot, requested))
+    : requested;
   if (
     candidate === root ||
     !sameOrInside(root, candidate) ||

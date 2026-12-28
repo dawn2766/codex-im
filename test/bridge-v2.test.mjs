@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Codex, RPC } from "../plugins/ternpost/src/codex.mjs";
+import { Codex, RPC, turnBudget } from "../plugins/ternpost/src/codex.mjs";
 import { Bridge } from "../plugins/ternpost/src/bridge.mjs";
 import {
   permissionName,
@@ -182,4 +182,9 @@ test("existing listener fails closed when local scope settings change", async ()
   await b.accept({ id: "2", sender: "o", text: "/file report.pdf" });
   assert.equal(out.length, 2);
   assert.ok(out.every((x) => x.includes("settings changed")));
+});
+test("long tasks have bounded locally configurable turn deadlines", () => {
+  assert.equal(turnBudget({}), 30 * 60000);
+  assert.equal(turnBudget({ turnTimeoutMinutes: 90 }), 90 * 60000);
+  assert.throws(() => turnBudget({ turnTimeoutMinutes: 181 }), /integer/);
 });

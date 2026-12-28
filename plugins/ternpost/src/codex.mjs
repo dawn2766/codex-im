@@ -125,12 +125,21 @@ export class RPC extends EventEmitter {
     this.emit("closed");
   }
 }
+export function turnBudget(cfg) {
+  const minutes = cfg.turnTimeoutMinutes ?? 30;
+  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 180)
+    throw Error("turnTimeoutMinutes must be an integer from 1 to 180.");
+  return minutes * 60000;
+}
 const isFinal = (i) =>
   i?.type === "agentMessage" && (i.phase === "final_answer" || i.phase == null);
 export class Codex {
   constructor(
     cfg,
-    { factory = () => new RPC(cfg.codexPath || "codex"), turnMs = 300000 } = {},
+    {
+      factory = () => new RPC(cfg.codexPath || "codex"),
+      turnMs = turnBudget(cfg),
+    } = {},
   ) {
     this.cfg = cfg;
     this.factory = factory;

@@ -13,6 +13,7 @@ Example (not real credentials):
   "filesEnabled": true,
   "fileRoot": "D:/my-project/exports",
   "fileMaxMiB": 20,
+  "turnTimeoutMinutes": 30,
   "qq": {
     "appId": "",
     "owner": "",
@@ -32,6 +33,7 @@ Example (not real credentials):
 - **codexPath**: blank to use PATH; Windows GUI's backend `resources/codex.exe` is discovered when possible. Select the actual CLI rather than desktop GUI.
 - **filesEnabled**: false by default, including v0.1 upgrades; only enable the export surface knowingly.
 - **fileRoot**: absolute approved directory or, when explicitly enabled, empty to use workspace. Prefer a dedicated export subdirectory. `fileMaxMiB` is an integer 1–100; native QQ upload caps at 20 MiB, both default to 20 MiB. Providers can impose lower limits.
+- **turnTimeoutMinutes**: defaults to 30; integer 1–180. The bridge asks Codex to interrupt a known turn at its deadline. Provider reply windows can be shorter; inspect Codex if a long answer cannot be returned.
 - **permission**: `read-only` or `workspace-write`; no remote escalation option. Sandbox writes are limited by native Codex policy. Codex may persist the selected permission for later turns in a resumed thread. Prefer a dedicated thread. Trusted configured tools may have their own permissions outside the filesystem sandbox.
 - **preset**: assistant/reviewer/developer. A bound owner may select another preset via `/preset`; persisted state remembers the choice until the local default changes or identity is re-paired.
 - **threadId**: optional existing Codex thread UUID (from a link `codex://threads/<UUID>`). Project directory must match and the thread must be idle. Otherwise the bridge creates and persists a dedicated thread automatically. `/new` clears only the automatic thread binding. Setup clears an explicit pin on re-pair to avoid exposing its old history.

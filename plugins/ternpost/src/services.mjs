@@ -67,6 +67,7 @@ export async function status() {
       (!!process.env.TERNPOST_QQ_SECRET || (await exists("qq.auth.json"))),
     weixinPaired: await exists("weixin.auth.json"),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
+    turnTimeoutMinutes: c.turnTimeoutMinutes,
     initialPresets: { qq: c.qq?.preset, weixin: c.weixin?.preset },
     nativeFilesEnabled:
       c.filesEnabled === true && !!(c.fileRoot || c.workspace),
