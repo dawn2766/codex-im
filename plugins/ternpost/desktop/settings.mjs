@@ -162,10 +162,16 @@ async function validate(input, prior, detect) {
   }
   const next = {
     ...prior,
-    workspace,
+    // Preserve an unchanged spelling (e.g. Windows 8.3 aliases). We validate
+    // canonical directories above, but listeners compare persisted values.
+    workspace:
+      input.workspace === prior.workspace ||
+      input.workspace === defaultWorkspace()
+        ? input.workspace
+        : workspace,
     codexPath,
     filesEnabled: input.filesEnabled,
-    fileRoot,
+    fileRoot: input.fileRoot === prior.fileRoot ? prior.fileRoot : fileRoot,
     fileMaxMiB: input.fileMaxMiB,
     turnTimeoutMinutes: input.turnTimeoutMinutes,
   };

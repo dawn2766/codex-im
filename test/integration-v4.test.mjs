@@ -73,6 +73,16 @@ test("export opt-in allows IM artifacts but cannot reach CODEX_HOME credentials,
     (await readExport(cfg, "weixin", "note.txt")).bytes.toString(),
     "ok",
   );
+  assert.equal(
+    (
+      await readExport(
+        { ...cfg, workspace: await realpath(workspace) },
+        "qq",
+        "note.txt",
+      )
+    ).bytes.toString(),
+    "ok",
+  );
   for (const f of [auth, "../auth.json", ".codex/notice.txt"])
     await assert.rejects(readExport(cfg, "qq", f));
   const alias = path.join(workspace, "other");

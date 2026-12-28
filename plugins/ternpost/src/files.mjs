@@ -59,11 +59,11 @@ const absoluteParts = (x) => path.relative(path.parse(x).root, x);
 async function exportScope(configuredRoot, root) {
   const home = await realpath(codexHome()).catch(() => codexHome());
   const im = path.join(home, "im");
-  if (
-    sameOrInside(defaultWorkspace(), configuredRoot) &&
-    sameOrInside(im, root)
-  ) {
-    let dir = defaultWorkspace();
+  const spelling = sameOrInside(defaultWorkspace(), configuredRoot)
+    ? defaultWorkspace()
+    : im;
+  if (sameOrInside(spelling, configuredRoot) && sameOrInside(im, root)) {
+    let dir = spelling;
     for (const part of [
       "",
       ...path.relative(dir, configuredRoot).split(path.sep),
