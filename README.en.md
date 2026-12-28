@@ -1,106 +1,79 @@
-**English** · [简体中文](README.md)
+<p align="center"><img src="docs/hero.svg" width="100%" alt="Codex IM · WeChat + QQ"></p>
+<h3 align="center">Start a Codex task from your phone. Get the result in WeChat or QQ.</h3>
+<p align="center">
+  <a href="https://github.com/dawn2766/codex-im/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/dawn2766/codex-im?color=087b76"></a>
+  <a href="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-087b76"></a>
+</p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
-![Codex IM: a quiet line to your coding desk](docs/hero.svg)
+**Codex IM** connects a local Codex installation to WeChat and QQ. Give it a private task, ask for a notification when a desktop task finishes, or invite selected QQ group members to a tool-free conversation. The listener makes outbound connections and needs no public port.
 
-# Codex IM
+## Quick start
 
-**Codex, a message away.** Send tasks from your own WeChat or QQ bot DM, receive the final answer, and let Codex deliver short updates and native attachments back to you. No public listener or DeepSeek Harness required.
-
-| Scan to connect | Select permissions and roles | Messages and native files |
-| --- | --- | --- |
-| WeChat iLink / official QQ connector | Project, read-only or workspace-write, role presets | Phone → Codex → phone, including file attachments |
-
-An independent community project, not affiliated with OpenAI, Tencent or WeChat.
-
-## Windows: set it up without a terminal
-
-> **Renamed:** Codex IM was formerly Ternpost. The same repository, existing bindings and settings are preserved. The technical plugin ID and internal data directory remain unchanged, preventing duplicate installations.
-
-[Download Codex IM Desktop 0.3.1 for Windows](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip) · [SHA-256](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip.sha256)
-
-1. Install **Node.js 22.16+** (with npm) and sign in to Codex. Extract the whole ZIP, then double-click **Install Codex IM.vbs**. It fetches locked dependencies from the upstream npm registry. No administrator rights required.
-2. Open **Codex IM** from your desktop or Start menu. Choose a project, detect or browse to the Codex CLI, choose permissions, and save. Each channel has an optional model and role; file export is off by default.
-3. Pair WeChat or QQ from its channel card, follow the official QR on your phone, then start that channel. Existing bindings are kept. Close the browser and terminal: the separate background process keeps receiving. Sending a notification from Codex alone does not require a running listener, subject to provider rights and a valid WeChat reply context.
-4. Reopen the shortcut to stop one channel or quit the entire background process. The host must remain awake and online. Optionally resume your selected active listeners at Windows sign-in; this is **off by default**. Re-arm it after changing a binding or access scope.
-
-![Control Room in a desktop browser, with demonstration data only](docs/control-room.png)
-
-**Upgrading from 0.2?** No re-pairing is needed. An existing CLI listener is shown as external and is never terminated for you. After its current task finishes, press Ctrl+C in the original terminal, then start the same channel in the control room. Do not delete a live lock. The control room listens only on loopback; do not forward its port, temporary access links or verification codes.
-
-[Windows install, migration and uninstall notes](docs/windows-install.md).
-
-## Install or update the native Codex plugin
-
-Use Node.js **22.16+** on PATH and Codex with the native `codex plugin` commands. Windows testing used Codex 0.180; CI covers Node 22 and 24 on Windows and Linux.
+Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
 
 ```sh
-codex plugin marketplace add dawn2766/codex-im --ref v0.3.1
+codex plugin marketplace add dawn2766/codex-im
 codex plugin add ternpost@ternpost-labs
-codex plugin list -m ternpost-labs --json
 ```
 
-Upgrading from an older pinned marketplace? Run `codex plugin remove ternpost@ternpost-labs`, then `codex plugin marketplace remove ternpost-labs`, then the two install commands above. This touches only Codex IM. The separate pairing configuration is retained. Installation does not log into any bot or send a message.
+1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** You can also use plugin setup where available. First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Switch to English at the bottom of the sidebar.
+2. Pair your own WeChat or QQ by scanning the QR code. You can also bind an existing QQ bot under Manage. Enter credentials and PINs only in the local settings page.
+3. Check the workspace and permissions, start the corresponding listener and DM the bot `/status`. You can close the tab. Keep your computer online and awake.
 
-## Optional: terminal pairing (cross-platform)
+<img src="plugins/ternpost/assets/control-room.png" width="100%" alt="Local channel pairing, workspace and listener controls">
 
-Download and extract the [release source](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1) or clone:
+The default workspace is `$CODEX_HOME/im` or `~/.codex/im`. No checkout is required. To work on a project, select its directory. A blank workspace enables send-only mode. Changing workspace releases the old thread binding and leaves history in Codex.
+
+<details>
+<summary><b>Upgrading and other installation options</b></summary>
+
+Quit the previous manager, run the commands below and reopen settings in a fresh Codex conversation. The internal ID and existing bindings are preserved. If your old workspace points at this repository, restore the default under Workspace & files. Check the export root before sending a file.
 
 ```sh
-git clone --branch v0.3.1 --depth 1 https://github.com/dawn2766/codex-im.git
-cd codex-im
-npm ci --ignore-scripts
-npm run im -- setup
+codex plugin marketplace upgrade ternpost-labs
+codex plugin add ternpost@ternpost-labs
 ```
 
-Use an interactive terminal for the Chinese-language guided setup. Select a channel, confirm the project directory, accept a detected local Codex CLI or give its path, select permissions and a role, opt into an export directory if desired, and scan the displayed code from your own phone. Existing bindings are kept unless you explicitly choose replacement. The wizard can then start listening if you choose.
+- [Release ZIPs](https://github.com/dawn2766/codex-im/releases/latest) include a standalone local marketplace. Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
+- The [Windows companion](docs/windows-install.md) provides optional shortcuts. Upgrade it too if previously installed.
+- For development, run `npm ci --ignore-scripts` followed by `npm run im -- settings`. Terminal-only setup uses `npm run im -- setup`, then `npm run im -- listen weixin` or `npm run im -- listen qq`.
 
-- **WeChat:** authorize the iLink bot QR in the official mobile client and enter verification digits only in the local setup prompt, if asked.
-- **QQ:** Tencent's official QR connector provisions/authorizes the bot according to the platform's account eligibility. Confirm the selected bot and verified owner; if QQ omits the owner OpenID, send the shown one-time challenge in your own private conversation. When official QR is unavailable, explicitly choose the manual AppID/AppSecret fallback, following the [QQ bot portal](https://q.qq.com/) for eligibility, DM/send permission, sandbox members and IP allowlist. The secret stays in your local hidden input.
+</details>
 
-Neither mode logs into a personal messaging account to enumerate friends or groups. Windows credentials use current-user DPAPI; Unix systems use owner-only files, not at-rest encryption. Stop both listeners before reconfiguring the shared project or export settings.
+## Commands
 
-## On your phone
+Set separate defaults for WeChat and QQ. Load the local model catalog or enter an ID. The signed-in account determines model availability. A local profile edit resets the corresponding DM preferences.
 
-Send a fresh message to your bound bot DM. Plain text starts a local Codex turn, creating a conversation on first use and resuming it on later requests. Long final replies are excerpted; the complete answer stays in Codex.
+<img src="plugins/ternpost/assets/settings.png" width="100%" alt="Per-channel model, reasoning, permission, role and custom identity settings">
 
-| Command | Meaning |
+| Command | Effect |
 | --- | --- |
-| `/status` | Busy/ready, role, current permission |
-| `/preset` | Current role and options |
-| `/preset reviewer` | Select assistant, reviewer or developer |
-| `/file reports/review.pdf` | Request one native file from the locally enabled export root |
-| `/new` | Start a different conversation on the next task, unless pinned locally |
-| `/help` | Command list |
+| `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
+| `/new`, `/stop` | Start fresh on the next task or request cancellation. Completed changes remain |
+| `/model`, `/model ID` | List available models or switch to an ID |
+| `/effort`, `/effort high` | List reasoning levels for the model or select a level |
+| `/permission read`, `/permission write`, `/permission full` | Change access within the local ceiling. Elevating to full requires `/permission full confirm` within 60 seconds |
+| `/preset reviewer` | Choose `assistant`, `reviewer` or `developer` |
+| `/prompt Answer in three lines` | Set a custom role prompt. Use `/prompt` to inspect it and `/prompt clear` to remove it |
+| `/reset` | Restore local model, effort and role defaults while retaining current access. Individual settings also accept `default` |
+| `/file weekly.pdf` | Return one approved attachment in the bound DM |
 
-**Permission** is configured locally: read-only by default; workspace-write permits native Codex edits within the selected project. Both request sandbox networking off. Command/file approvals that reach the remote bridge are declined; go to the desktop for any additional approval. Other configured MCP integrations are not necessarily sandboxed by those parameters, so review the environment that you expose.
+New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
-The authenticated identity is fixed per channel. Role presets are only task framing (assistant, reviewer, developer), never escalation or a different account/model. To pin an existing conversation, locally set the channel's threadId to its UUID and use the matching workspace. Do not operate it simultaneously from another client. Re-pairing clears the pinned thread for the previous account.
+## Notifications and attachments
 
-## From Codex: send a note or a real file
+Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my WeChat.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
 
-Open a new Codex session; reopen the app if tools are not visible. Ask for `status`, for an explicitly requested `notify` to your QQ or WeChat, or say: “Use Codex IM to send the approved file `reports/review.pdf` to my WeChat.” For a terminal invocation:
+The current task calls the notification tool. Interrupted tasks may never reach that step. Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. A provider response confirms acceptance only. Check your phone before retrying. If WeChat rejects a push, enable the listener and send `/status` to establish fresh context.
 
-```sh
-npm run im -- notify qq "The build is ready"
-npm run im -- notify-file weixin "reports/review.pdf"
-```
+## QQ groups
 
-File sending is opt-in. The file must be in the local export root, without traversal, links or known credential/metadata locations. Content is not automatically classified for secrets. Native QQ file upload is capped at 20 MiB here; WeChat is 20 MiB by default and can be configured up to 100 MiB, subject to provider limits. Original bytes travel via platform attachment APIs, not a link or a hosted file service. WeChat's CDN protocol uses encryption in upload; this is not a claim of end-to-end encryption. Specify exactly one intended file and channel, and honor native tool approval prompts.
+Invite a group-capable bot, start QQ and have the intended user mention the bot with `/id 8810`. Match the code locally, approve the group and member, and save. Each member gets a separate, temporary, text-only thread without local tools. Everyone in the group sees replies.
 
-Proactive QQ messaging requires platform rights. WeChat needs a valid reply context obtained from a recent incoming DM, so start listening and send an initial non-sensitive message. Provider acceptance is not independent proof that the phone received anything.
+For proactive posts, enable a specific group alias in settings and ask the group owner to enable proactive bot messages in QQ. A single mention also requires Markdown permission and an explicitly approved group member OpenID. WeChat supports DMs only. [Detailed QQ setup in Chinese](docs/QQ.md)
 
-## Optional: foreground commands and diagnostics
+[Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-```sh
-npm run im -- listen weixin
-npm run im -- listen qq
-npm run im -- doctor
-```
-
-Start desired channels in separate terminals; Ctrl+C stops each. Listening requires the signed-in Codex host to stay online. The notify tools do not require a persistent bridge process, provided the channel is bound and provider rights/context permit it. Notifications can also run on another separately authorized always-on host while the desktop is off. That host cannot start offline desktop threads; no cloud service or native Dot connector is included.
-
-The setup wizard maintains files under Windows `%LOCALAPPDATA%/ternpost`, Unix `~/.config/ternpost` (or XDG_CONFIG_HOME / TERNPOST_HOME). Do not publish this directory or copy a host-specific encrypted credential to another machine. For advanced settings and recovery see [Configuration](docs/CONFIG.md).
-
-**Verified scope:** native plugin discovery and offline end-to-end protocol tests passed. Real account QR provisioning and phone delivery still require your own platform authorization and a first non-sensitive test.
-
-[Configuration](docs/CONFIG.md) · [Design](docs/PROTOCOL.md) · [Quality](docs/QUALITY.md) · [Releases](https://github.com/dawn2766/codex-im/releases) · [MIT](LICENSE)
+Independent community software, unaffiliated with OpenAI or Tencent. Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) and [SwanLab](https://github.com/SwanHubX/SwanLab) for inspiration. [MIT license](LICENSE). Third-party packages retain their respective licenses.

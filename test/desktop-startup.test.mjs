@@ -56,6 +56,12 @@ test("changed account, project or permission footprint cannot resume its channel
   const { s, starts, scopes, running } = sample();
   await s.set({ enabled: true });
   scopes.qq = "owner-changed";
+  assert.deepEqual(await s.snapshot(), {
+    supported: true,
+    enabled: true,
+    channels: [],
+    stale: true,
+  });
   await s.restore();
   assert.deepEqual(starts, []);
   running.qq = "external";

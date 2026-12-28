@@ -53,6 +53,9 @@ try {
   );
   assert.equal(plugin.summary.id, "ternpost@ternpost-labs");
   assert.equal(plugin.summary.interface.displayName, "Codex IM");
+  assert.equal(plugin.onboardingSkill?.name, "ternpost:codex-im-setup");
+  assert.equal(plugin.summary.interface.defaultPrompt?.length, 3);
+  assert.equal(plugin.summary.interface.screenshots?.length, 2);
   const manifest = JSON.parse(
     await readFile(path.join(source, ".codex-plugin", "plugin.json"), "utf8"),
   );
@@ -61,7 +64,13 @@ try {
   assert.equal(manifest.version, installed.version);
   assert.equal(manifest.homepage, "https://github.com/dawn2766/codex-im");
   assert.equal(manifest.repository, manifest.homepage);
-  const expected = ["notify", "notify_file", "status"];
+  const expected = [
+    "notify",
+    "notify_file",
+    "notify_group",
+    "open_settings",
+    "status",
+  ];
   let tools = [];
   // Codex versions may qualify plugin-contributed servers with a namespace.
   for (const name of ["ternpost", "plugin_ternpost_ternpost"]) {
@@ -80,7 +89,7 @@ try {
   assert.deepEqual(
     tools,
     expected,
-    "Native Codex did not discover the exact three Ternpost tools",
+    "Native Codex did not discover all Codex IM tools",
   );
   console.log(
     "Native Codex app-server verified: Codex IM (ternpost@ternpost-labs) " +

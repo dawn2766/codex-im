@@ -4,6 +4,7 @@
   history.replaceState(null, "", location.pathname);
   const notice = document.getElementById("notice");
   if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) return;
+  notice.textContent = "正在连接本机… Connecting locally…";
   try {
     const response = await fetch("/api/login", {
       method: "POST",
@@ -21,5 +22,5 @@
     }
   } catch {}
   notice.textContent =
-    "入口已过期，请重新双击 Codex IM 快捷方式。This link has expired. Reopen Codex IM from its shortcut.";
+    "入口已过期，请在 Codex 中重新打开插件设置。This link expired. Reopen settings from Codex.";
 })();

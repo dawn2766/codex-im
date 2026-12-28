@@ -1,4 +1,5 @@
 import { validId } from "./config.mjs";
+import { loadConnector } from "./runtime.mjs";
 
 // Use the upstream connector as a dependency, not as vendored or reimplemented code.
 // It owns the q.qq.com binding task, refreshed QR codes, polling and credential exchange.
@@ -13,8 +14,7 @@ export async function provisionQQ({
   signal?.throwIfAborted();
   if (!start) {
     try {
-      ({ startQrConnect: start } =
-        await import("@tencent-connect/qqbot-connector"));
+      ({ startQrConnect: start } = await loadConnector());
     } catch {
       throw Error(
         "QQ QR connector unavailable. Install companion dependencies or use the AppID/AppSecret setup.",

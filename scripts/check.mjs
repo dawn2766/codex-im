@@ -43,11 +43,22 @@ const pkg = JSON.parse(await read("package.json")),
   ),
   market = JSON.parse(await read(".agents/plugins/marketplace.json"));
 if (
+  JSON.stringify(JSON.parse(await read("package-lock.json"))) !==
+    JSON.stringify(
+      JSON.parse(await read("plugins/ternpost/runtime-lock.json")),
+    ) ||
   pkg.version !== manifest.version ||
   market.plugins[0].name !== manifest.name
 )
   throw Error("Inconsistent manifests");
-for (const p of [manifest.skills, manifest.mcpServers, manifest.interface.logo])
+for (const p of [
+  manifest.skills,
+  manifest.onboardingSkill,
+  manifest.mcpServers,
+  manifest.interface.logo,
+  manifest.interface.composerIcon,
+  ...manifest.interface.screenshots,
+])
   await access(path.join(root, "plugins/ternpost", p));
 console.log(
   "OK: " +

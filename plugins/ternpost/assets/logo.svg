@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 224" role="img" aria-labelledby="title"><title id="title">Codex IM</title><rect x="2" y="2" width="220" height="220" rx="50" fill="#171c2b"/><g fill="none" stroke-width="17.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="#f4f6fc" d="M102 55H78Q53 55 53 80V128Q53 153 78 153H82V174L109 153H114"/><path stroke="#9eaeff" d="M122 169H146Q171 169 171 144V96Q171 71 146 71H142V50L115 71H110"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Codex IM">
+  <defs>
+    <linearGradient id="ocean" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#123C52"/><stop offset="1" stop-color="#081E31"/>
+    </linearGradient>
+    <linearGradient id="sea" x1=".15" y1="0" x2=".88" y2="1">
+      <stop stop-color="#89FFD9"/><stop offset="1" stop-color="#23D0C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="60" fill="url(#ocean)"/>
+  <path fill="url(#sea)" d="M117 50H182A35 35 0 0 1 217 85V149A35 35 0 0 1 182 184H169L128 214Q119 220 119 209V184L156 147H174A13 13 0 0 0 187 134V95A13 13 0 0 0 174 82H149Z"/>
+  <path d="M60 60 119 118 60 176" stroke="#F6FFFD" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -1,24 +1,38 @@
-# Architecture and protocol · v0.2
+# Execution and delivery
 
-The optional foreground companion accepts new owner DMs and drives a local app-server over newline-delimited stdio. The native Codex plugin exposes only `status`, `notify`, and `notify_file`. No public webhook, arbitrary destination, friend enumeration, or general shell endpoint. Codex IM is independent of DeepSeek Harness.
+## Local components
 
-| Boundary | Choice |
+A Codex marketplace install starts a small stdio MCP server. The setup skill and suggested prompts lead to the same local settings manager as the optional Windows shortcut. The listener opens the local Codex app-server over child-process pipes when needed. There is no hosted relay or inbound public webhook.
+
+| MCP tool | Authority |
 | --- | --- |
-| WeChat | iLink QR, status poll and owner confirmation; manual phone PIN when requested. Bound user only, with cursor-based text polling. Native file: getuploadurl, protocol-encrypted CDN upload, then native file_item with attachment data and recent reply context. |
-| QQ | Official Tencent QR connector for bot authorization and verified owner OpenID; use nonce DM if absent. Official QQ Bot Node SDK WebSocket heartbeat/reconnect for new private text. REST token and fixed C2C endpoints for notifications; native files use type-4 upload then type-7 message, not a URL. SDK's QR and gateway deps are installed by the companion, not needed for stdio MCP sends. |
-| Identity & authority | One approved owner per channel, one locally chosen project; commands and file requests from strangers, groups/bots and stale events ignored. Roles are assistant/reviewer/developer hints, not model or permission overrides. Workspace write is explicit local opt-in; app-server requests native read-only/workspace-write with sandbox network disabled and approval on request. The bridge rejects interactive approval/permission requests. Other configured integrations may be independently privileged. |
-| Files | Export disabled by default, including upgrades. Local opt-in to a root; verify path containment on real files, block root/path credential directories, symlinks/junctions and hard links, verify file identity/size, snapshot bytes before uploading. Explicit owner `/file` or explicitly requested MCP notification/CLI. Known credential names are not a content scanner. Never transmit provider URLs or arbitrary targets. |
-| Crash/retry | Per-channel lock; setup locks both channels and serializes/rolls back credential/config commits. Last 512 IDs saved before execution, so no exactly-once guarantee. Crash after recording may drop a request; no blind retry of turns or uncertain delivery. Provider polling uses capped backoff; cancellation stops new file messages after an upload when possible. |
-| Runtime | One turn per channel; bounded ingress. Busy arrivals get a short response. Long final replies are Unicode-truncated. Only text inbound plus explicit file request command, only final answer forwarded; no live token, logs or attachment parsing. |
-| Offline desktop | Sending can run on a separately authorized always-on host without model inference; it cannot operate disconnected desktop Codex threads. No cloud bridge or Dot connector provisioned. |
+| `status` | Local configuration presence, permission ceilings, limits, authorized QQ aliases and lock presence. No credentials, URLs, owner IDs or network test |
+| `open_settings` | Opens the local browser. On first setup it can install pinned runtime dependencies into the private user directory. The one-time URL stays local |
+| `notify` | One explicitly requested DM to the owner of the specified channel |
+| `notify_file` | One approved regular file from the configured export root to a bound DM |
+| `notify_group` | One text message to an enabled QQ group alias. An optional single mention requires a member OpenID on that group's allowlist |
 
-### Upstream references
+A request to send a completion notice is handled in that Codex task. There is no global transcript reader, automatic forwarding rule or delivery guarantee after a task exits. The local listener disables the plugin's own MCP server in its child Codex process to avoid recursive use.
 
-- [Codex app-server](https://developers.openai.com/codex/app-server) and [OpenAI plugin examples](https://github.com/openai/plugins); [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25).
-- [Tencent's Weixin adapter](https://github.com/Tencent/openclaw-weixin) for iLink handshake, QR statuses, PIN and file wire format; independent implementation.
-- [QQ bot API](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html); npm packages [official QR connector](https://www.npmjs.com/package/@tencent-connect/qqbot-connector) and [official QQ Bot Node SDK](https://www.npmjs.com/package/@tencent-connect/qqbot-nodejs), installed separately under their upstream terms; no vendor sources bundled.
-- [dsh-im](https://github.com/xmanrui/dsh-im) by xmanrui (MIT): public reference for the assistant/harness IM onboarding workflow. No dsh-im source or private credentials copied; Codex IM invokes official APIs/SDKs and owns its own bridge and UX.
+The UI manager binds an ephemeral loopback port. An authenticated local IPC handshake issues a single-use URL fragment valid for 60 seconds. The browser clears the fragment, exchanges it for an HttpOnly session and obtains a separate tab proof. Requests validate Host, Origin and CSRF proof. Sessions expire after eight hours. The QR code is rendered locally. Closing a tab leaves started listeners running.
 
-## Local desktop control plane (0.3)
+## Identity and permissions
 
-The manager binds an ephemeral **127.0.0.1** port, not a public webhook. A local authenticated IPC launcher issues a one-time, 60-second URL fragment. The browser removes it before exchanging it for an HttpOnly SameSite session and a separate origin-scoped tab proof. Sessions expire after eight hours; all API actions require an exact Origin and Host. QR codes are drawn locally; no telemetry, CDN, credential in a QR rendering service or cloud backend. Closing the tab leaves explicitly started workers running. Quit stops only workers owned by this manager. See [Windows operation](windows-install.md).
+A DM must match its bound owner. QR confirmation or a private one-time phrase proves the binding. QQ and WeChat each get an independent thread. The recorded ID is checked for compatible workspace and idle state before resume. The role and custom prompt are user-level framing. Changing the local profile invalidates persisted DM overrides.
+
+| Private mode | Native turn policy |
+| --- | --- |
+| `read-only` | Read-only sandbox, network disabled, interactive approval declined |
+| `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled, interactive approval declined |
+| `danger-full-access` | Full system access subject to host policy, no command approvals. Enabled explicitly on the computer |
+
+Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner. QQ groups have a separate model-only process, temporary directory and ephemeral threads keyed by group and member. The bridge checks native isolation, an empty environment list and absence of inherited instructions before submitting group text. An unsupported server fails closed. [QQ configuration](QQ.md)
+
+## Delivery
+
+- **WeChat** uses QR pairing, optional PIN confirmation and cursor-based iLink polling. Only fresh owner DM text is accepted. Proactive sends use the latest matching context token when present. Tencent's upstream adapter also allows omitting the token, so a first notification can be attempted without prior inbound text. Platform acceptance depends on the account. File delivery reserves an upload, sends protocol-encrypted bytes to a trusted WeChat CDN and submits a native file item. [Tencent adapter](https://github.com/Tencent/openclaw-weixin/blob/main/src/messaging/send.ts) · [Upload](https://github.com/Tencent/openclaw-weixin/blob/main/src/cdn/upload.ts)
+- **QQ** uses Tencent's QR connector, Node.js SDK gateway and authenticated HTTP APIs. Replies carry the event message ID. A proactive message omits that ID. File delivery uses a type-4 upload and a separate type-7 message to the DM. [QQ API guide](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html) · [Message limits](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) · [Mentions](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)
+- **Files** are disabled by default. Paths, canonical containment, common sensitive names, symlinks, junctions, hard links, file identity, size and modification time are checked before transfer. Only the IM subtree can be selected inside Codex home. The proactive sender checks configuration and credential revisions around file selection and credential loading. This cannot revoke an in-flight upload. The checks do not inspect document contents.
+- **Reliability** uses per-channel writer locks, atomic state replacement, bounded ingress and the last 512 DM receipts per channel plus a separate 512 group receipts. Receipts are recorded before execution. A crash can lose work. Uncertain sends and turns are never blindly retried. Each owner DM runs one task at a time. Only final text is forwarded and long responses are shortened. Provider reply windows can be shorter than a task.
+
+[Codex app-server protocol](https://developers.openai.com/codex/app-server) · [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins) · [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25)

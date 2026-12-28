@@ -14,12 +14,49 @@ export function presetName(name = "assistant") {
     throw Error("Choose assistant, reviewer or developer.");
   return name;
 }
-export function permissionName(value = "read-only") {
-  if (!["read-only", "workspace-write"].includes(value))
+export const PERMISSIONS = Object.freeze([
+  "read-only",
+  "workspace-write",
+  "danger-full-access",
+]);
+export function permissionName(
+  value = "read-only",
+  ceiling = "danger-full-access",
+) {
+  if (
+    !PERMISSIONS.includes(value) ||
+    PERMISSIONS.indexOf(value) > PERMISSIONS.indexOf(ceiling)
+  )
     throw Error(
-      "Invalid permission; configure read-only or workspace-write locally.",
+      "Invalid permission or exceeds the locally selected permission.",
     );
   return value;
+}
+// model/list supplies the subset available for each individual model.
+export const EFFORTS = Object.freeze([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "persistent",
+]);
+export function effortName(value = "") {
+  if (value !== "" && !EFFORTS.includes(value))
+    throw Error("Select a supported reasoning effort or use the default.");
+  return value;
+}
+export function promptText(value = "") {
+  if (
+    typeof value !== "string" ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(value) ||
+    Array.from(value).length > 2000
+  )
+    throw Error("Use at most 2,000 characters for the identity prompt.");
+  return value.trim();
 }
 // Model is a Codex API identifier, never a command, path or arbitrary settings object.
 export function modelName(value = "") {
@@ -59,6 +96,7 @@ export async function scopedDirectory(value) {
   return folder;
 }
 export function sandboxFor(mode, workspace) {
+  if (mode === "danger-full-access") return { type: "dangerFullAccess" };
   return permissionName(mode) === "read-only"
     ? { type: "readOnly", networkAccess: false }
     : {
@@ -69,15 +107,18 @@ export function sandboxFor(mode, workspace) {
         excludeSlashTmp: true,
       };
 }
-export function taskText(text, preset) {
+export function taskText(text, preset, prompt = "") {
   const name = presetName(preset);
-  if (name === "assistant") return text;
-  // Presets influence task framing, not model privileges or the persistent system prompt.
+  const role = promptText(prompt);
+  if (name === "assistant" && !role) return text;
+  // Keep custom instructions at user scope. They must not replace Codex's
+  // developer instructions or survive as a sticky policy on a resumed thread.
   return (
     "[Codex IM local role: " +
     name +
     "] " +
     PRESETS[name] +
+    (role ? "\n" + role + "\n" : "") +
     " Follow the configured sandbox and approval rules.\n\nOwner task:\n" +
     text
   );

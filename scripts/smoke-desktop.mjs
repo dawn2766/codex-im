@@ -1,6 +1,6 @@
 // End-to-end lifecycle with an isolated configuration and, optionally, a fresh
 // Chromium profile. No live pairing, platform sends, or real Codex model runs.
-// node scripts/smoke-desktop.mjs [absolute-path-to-Chrome-or-Edge]
+// node scripts/smoke-desktop.mjs [absolute-path-to-Chrome-or-Edge] [screenshot-folder]
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -23,10 +23,12 @@ import {
 
 const exec = promisify(execFile);
 const browserBin = process.argv[2];
+const captures = process.argv[3];
 const root = await mkdtemp(path.join(os.tmpdir(), "ternpost-gui-e2e-"));
 const home = path.join(root, "data");
 await mkdir(home);
 process.env.TERNPOST_HOME = home;
+process.env.CODEX_HOME = path.join(root, ".codex");
 delete process.env.TERNPOST_QQ_SECRET;
 process.env.NODE_OPTIONS =
   "--import=" + new URL("./fixtures/desktop-poll.mjs", import.meta.url).href;
@@ -160,7 +162,22 @@ async function browser(binary, profile) {
       targetId,
       flatten: true,
     });
+    const errors = [];
+    socket.addEventListener("message", (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.method === "Runtime.exceptionThrown") {
+        const e = m.params.exceptionDetails;
+        errors.push(
+          "Unexpected browser exception at line " +
+            (e.lineNumber + 1) +
+            ": " +
+            e.exception?.description?.split("\n")[0],
+        );
+      }
+    });
+    await call("Runtime.enable", {}, sessionId);
     const js = async (expression) => {
+      if (errors.length) throw Error(errors[0]);
       const r = await call(
         "Runtime.evaluate",
         { expression, returnByValue: true, awaitPromise: true },
@@ -171,6 +188,31 @@ async function browser(binary, profile) {
     };
     return {
       js,
+      resize: (width, height) =>
+        call(
+          "Emulation.setDeviceMetricsOverride",
+          { width, height, deviceScaleFactor: 1, mobile: false },
+          sessionId,
+        ),
+      async capture(name) {
+        // Keep the temporary test profile and Windows account out of documentation.
+        if (name.startsWith("overview"))
+          await js(
+            "document.querySelector('#currentWork').textContent='~/.codex/im';true",
+          );
+        await js(
+          "document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))",
+        );
+        const { data } = await call(
+          "Page.captureScreenshot",
+          { format: "png", captureBeyondViewport: true },
+          sessionId,
+        );
+        await writeFile(
+          path.join(captures, name + ".png"),
+          Buffer.from(data, "base64"),
+        );
+      },
       navigate: (url) => call("Page.navigate", { url }, sessionId),
       close,
     };
@@ -266,13 +308,98 @@ try {
       await b.js("document.querySelectorAll('[data-channel]').length"),
       2,
     );
+    for (const [width, height] of [
+      [1300, 850],
+      [375, 790],
+    ]) {
+      await b.resize(width, height);
+      for (const view of [
+        "overview",
+        "settings",
+        "groups",
+        "runtime",
+        "diagnostics",
+      ]) {
+        await b.js(
+          `document.querySelector('[data-view="${view}"]').click();true`,
+        );
+        assert.equal(
+          await b.js("document.documentElement.scrollWidth<=innerWidth"),
+          true,
+          view + " overflow",
+        );
+        if (captures && ["overview", "settings", "groups"].includes(view))
+          await b.capture(view + (width < 400 ? "-compact" : ""));
+      }
+    }
+    await b.resize(1300, 820);
+    assert.equal(
+      await b.js("document.querySelector('[name=workspace]').value"),
+      path.join(root, ".codex", "im"),
+    );
+    await b.js(`document.querySelector('[data-view="groups"]').click();document.querySelector('#addGroup').click();
+document.querySelector('[data-group=id]').value='group-test';
+document.querySelector('[data-group=members]').value='member-a\\nmember-b';
+document.querySelector('[data-group=notify]').click();document.querySelector('#save').click();true;`);
+    assert.equal(
+      await b.js(
+        "document.querySelector('[data-group=alias]').validity.valueMissing",
+      ),
+      true,
+    );
+    await b.js(`document.querySelector('[data-group=alias]').value='fixture';
+document.querySelector('#save').click();true;`);
+    await until(() => b.js("document.querySelector('#askDialog').open"));
+    assert.match(
+      await b.js("document.querySelector('#askBody').textContent"),
+      /fixture/,
+    );
+    await b.js("document.querySelector('#askYes').click();true");
+    await until(() =>
+      b.js(
+        "document.querySelector('#save').disabled && !document.querySelector('#addGroup').disabled",
+      ),
+    );
+    assert.deepEqual(
+      (await api(origin, "state", {}, cookie)).data.config.qq.groups,
+      [
+        {
+          id: "group-test",
+          members: ["member-a", "member-b"],
+          alias: "fixture",
+          notify: true,
+        },
+      ],
+    );
     await b.js(`document.querySelector('[data-view="settings"]').click();
+const permission=document.querySelector('[name="weixin-permission"]');
+permission.value='danger-full-access';
+permission.dispatchEvent(new Event('input',{bubbles:true}));
+document.querySelector('#save').click();true;`);
+    await until(() => b.js("document.querySelector('#askDialog').open"));
+    assert.match(
+      await b.js("document.querySelector('#askBody').textContent"),
+      /完全权限|Full access/,
+    );
+    await b.js("document.querySelector('#askNo').click();true");
+    await until(() => b.js("!document.querySelector('#save').disabled"));
+    assert.equal(
+      (await api(origin, "state", {}, cookie)).data.config.weixin.permission,
+      "read-only",
+    );
+    await b.js(`permission.value='read-only';
+document.querySelector('[name="weixin-prompt"]').value='示例身份';
+document.querySelector('[name="weixin-effort"]').value='low';
+document.querySelector('[data-view="runtime"]').click();
 const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTimeout.value='47';smokeTimeout.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#save').click();true;`);
     await until(
       async () =>
         (await api(origin, "state", {}, cookie)).data.config
           .turnTimeoutMinutes === 47,
     );
+    const saved = (await api(origin, "state", {}, cookie)).data.config;
+    assert.equal(saved.weixin.prompt, "示例身份");
+    assert.equal(saved.weixin.effort, "low");
     // Prepare a synthetic local binding and enable the real listener from the GUI.
     // All child fetches are intercepted by the offline preloader above.
     const workspace = path.join(root, "project");
@@ -322,11 +449,25 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     await until(() =>
       b.js("document.querySelector('#connection')?.dataset.online==='true'"),
     );
-    await b.js(`document.querySelector('[data-view="settings"]').click();true`);
+    await b.js(`document.querySelector('[data-view="runtime"]').click();true`);
     assert.equal(
       await b.js(`document.querySelector('[name="turnTimeoutMinutes"]').value`),
       "47",
     );
+    await b.js(`const taskTimeout=document.querySelector('[name="turnTimeoutMinutes"]');
+taskTimeout.value='48';taskTimeout.dispatchEvent(new Event('input',{bubbles:true}));
+document.querySelector('#save').click();true`);
+    await until(() =>
+      b.js("document.querySelector('#askDialog')?.open===true"),
+    );
+    await b.js("document.querySelector('#askYes').click();true");
+    await until(async () => {
+      const result = (await api(origin, "state", {}, cookie)).data;
+      return (
+        result.config.turnTimeoutMinutes === 48 &&
+        result.channels.weixin.state === "running"
+      );
+    });
     await b.js(
       `document.querySelector('[data-view="diagnostics"]').click();document.querySelector('#quit').click();true`,
     );

@@ -39,11 +39,11 @@ try {
   assert.equal(data[0].result.serverInfo.name, "ternpost");
   assert.deepEqual(
     data[1].result.tools.map((x) => x.name),
-    ["status", "notify", "notify_file"],
+    ["status", "notify", "notify_file", "notify_group", "open_settings"],
   );
   assert.ok(!data[2].result.isError);
   console.log(
-    "MCP initialized; status, notify, notify_file discovered; read-only status:",
+    "MCP initialized, all five tools discovered, read-only status:",
     data[2].result.content[0].text,
   );
 } finally {

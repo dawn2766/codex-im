@@ -16,7 +16,7 @@ const initialStore = () => ({
   },
 });
 test("native workspace-write policy only has selected root and cannot be enabled by role or arbitrary configuration", async (t) => {
-  assert.throws(() => permissionName("danger-full-access"));
+  assert.throws(() => permissionName("danger-full-access", "workspace-write"));
   assert.throws(() => presetName("administrator"));
   assert.deepEqual(sandboxFor("read-only", "ignored"), {
     type: "readOnly",
@@ -111,7 +111,7 @@ test("untrusted messages cannot change preset, select new thread or export files
   });
   await pinned.accept({ sender: "o", id: "5", text: "/new" });
   assert.equal(s.data.thread, "new");
-  assert.match(out.at(-1), /pinned/);
+  assert.match(out.at(-1), /固定对话/);
 });
 test("native /file receipt is owner-only and at-most-once, uses exact current reply context, stays single-flight", async () => {
   const s = initialStore(),
@@ -153,7 +153,7 @@ test("native /file receipt is owner-only and at-most-once, uses exact current re
   await b.accept({ sender: "o", id: "2", text: "/file report.pdf" });
   assert.equal(opened, 1);
   assert.equal(receipts[0].c, "exact-context");
-  assert.match(receipts[1], /one request/);
+  assert.match(receipts[1], /已有任务/);
   finish();
   await b.active;
   assert.equal(receipts.filter((x) => typeof x === "object").length, 1);
@@ -181,7 +181,7 @@ test("existing listener fails closed when local scope settings change", async ()
   await b.accept({ id: "1", sender: "o", text: "run" });
   await b.accept({ id: "2", sender: "o", text: "/file report.pdf" });
   assert.equal(out.length, 2);
-  assert.ok(out.every((x) => x.includes("settings changed")));
+  assert.ok(out.every((x) => x.includes("设置已更改")));
 });
 test("long tasks have bounded locally configurable turn deadlines", () => {
   assert.equal(turnBudget({}), 30 * 60000);

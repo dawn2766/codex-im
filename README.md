@@ -1,133 +1,107 @@
-[English](README.en.md) · **简体中文**
+<p align="center">
+  <img src="docs/hero.svg" width="100%" alt="Codex IM · WeChat + QQ">
+</p>
 
-![Codex IM · A quiet line to your coding desk](docs/hero.svg)
+<h3 align="center">用微信和 QQ 给 Codex 派任务，在手机上收结果。</h3>
 
-# Codex IM
+<p align="center">
+  <a href="https://github.com/dawn2766/codex-im/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/dawn2766/codex-im?color=087b76&label=release"></a>
+  <a href="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://nodejs.org/"><img alt="Node.js 22.16+" src="https://img.shields.io/badge/Node.js-22.16%2B-123c52"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-087b76"></a>
+</p>
 
-**让 Codex 随身可用。** 在微信或 QQ 给自己的机器人发任务，等待 Codex 完成；从 Codex 反向推送进度、报告和原生附件。不需要把电脑上的端口开放到公网，也不依赖 DeepSeek Harness。
+<p align="center">
+  <b>简体中文</b> · <a href="README.en.md">English</a>　│　
+  <a href="#快速开始">快速开始</a> · <a href="#私聊指令">私聊指令</a> · <a href="#任务通知与文件">通知与文件</a> · <a href="docs/QQ.md">QQ 群聊</a> · <a href="docs/CONFIG.md">配置与排障</a>
+</p>
 
-![插件标识](plugins/ternpost/assets/icon.png)
+**Codex IM** 把你电脑上已登录的 Codex 接到微信和 QQ。你可以在手机上继续一段私聊，也可以在电脑上说「测试跑完后微信通知我」。插件在本机运行，通过平台接口收发消息，无需公网端口。
 
-| 扫码就绪 | 按需授权 | 双向消息 · 原生文件 |
+| 想做什么 | 在哪里操作 | 示例 |
 | --- | --- | --- |
-| 微信 iLink / QQ 官方扫码连接器 | 选项目、只读或工作区写入、角色预设 | 手机发任务、Codex 回答、PDF/ZIP 等文件 |
+| 让 Codex 看一个项目 | 微信或 QQ 私聊 | 「检查最近的改动，列出最值得补的三个测试。」 |
+| 开新对话、切换推理强度 | 微信或 QQ 私聊 | 依次发送 `/new`、`/effort high`、`/config` |
+| 任务完成后通知自己 | 电脑上的 Codex | 「全部检查结束后，把结论和失败项发到我的微信。」 |
+| 收到原生附件 | 电脑上的 Codex | 「把导出目录中的 report.pdf 作为文件发到我的 QQ。」 |
+| 邀请群友提问 | 已授权的 QQ 群 | 「@机器人 用一句话解释什么是回归测试。」 |
 
-独立开源社区项目，非 OpenAI、腾讯或微信官方产品。
+## 快速开始
 
-## Windows：不用命令行的控制台
-
-> **更名说明：** Codex IM 原名 Ternpost（燕邮），仓库已原地更名，现有账号绑定、设置和历史对话均保留。技术层面的插件 ID、配置目录仍沿用原值，以免出现重复安装或丢失绑定。
-
-[下载 Codex IM Desktop 0.3.1（Windows ZIP）](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip) · [SHA-256 校验](https://github.com/dawn2766/codex-im/releases/download/v0.3.1/Codex-IM-Desktop-0.3.1-Windows.zip.sha256)
-
-1. 先安装 Node.js **22.16+**（含 npm），确保 Codex 已登录。完整解压 ZIP，双击 **Install Codex IM.vbs**。安装器会从 npm 原始发布源获取已锁定的依赖；不需要管理员权限。
-2. 双击桌面或开始菜单的 **Codex IM**。在「设置」选择项目目录，可浏览或检测 Codex，按需选择角色、模型和权限，然后保存。文件导出默认关闭；若需要，建议单独选择一个导出目录。
-3. 在渠道卡片选微信或 QQ，点击绑定，按手机提示扫码。已有账号无需重绑。打开该渠道的监听后就可以关掉浏览器和终端。只希望从 Codex 发通知、不收任务，不需要常驻监听（微信仍需有效回复上下文）。
-4. 要暂停收件，重新打开控制台，只停止相应渠道；要一起退出，在诊断页选择退出后台。电脑关机、离线或休眠时不能收任务。Windows 登录时恢复监听可手动开启，安装不会替你开启。登录恢复不会启动未选择的渠道，更改关键权限/绑定后需要重新确认。
-
-![控制台界面，演示数据而非真实账户](docs/control-room.png)
-
-**从 v0.2 升级：** 本机配置和绑定不变。旧终端仍在监听时，新界面会标注由外部进程占用；等待当前任务完成，在旧终端按 Ctrl+C，然后在控制台启动同一渠道。不要删除正在使用的锁。控制台只监听本机回环地址，不要转发其地址、验证码或临时登录链接。
-
-[Windows 安装、迁移与卸载说明](docs/windows-install.md)。
-
-## 01 / 安装或更新原生 Codex 插件
-
-要求 Node.js **22.16+** 和支持 `codex plugin` 的 Codex。Dawn / Windows 的 Codex 0.180 系列已验证；Linux/Windows CI 覆盖 Node 22 和 24。
+准备好已登录的本机 Codex、[Node.js 22.16 或更高版本](https://nodejs.org/)（含 npm）和 Git。确认 `codex plugin --help` 支持插件市场。
 
 ```sh
-codex plugin marketplace add dawn2766/codex-im --ref v0.3.1
+codex plugin marketplace add dawn2766/codex-im
 codex plugin add ternpost@ternpost-labs
-codex plugin list -m ternpost-labs --json
 ```
 
-这是项目自己的 GitHub 插件源，不是官方商店上架。使用旧版固定标签的用户，先运行 `codex plugin remove ternpost@ternpost-labs`，再运行 `codex plugin marketplace remove ternpost-labs` 移除仅此插件的旧版本来源，然后按上面命令重新添加固定的 v0.3.1。独立的绑定配置仍保留。详细方式见 [版本发布页](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1)。安装不会自动向任何人发送消息。
+1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
+2. **绑定本人账号**　在「连接管理」选择微信或 QQ，扫码并在手机确认。已有 QQ 机器人可从「管理」手动绑定。登录凭据、验证码只在本机填写。
+3. **启动接收**　检查「对话设置」和「工作区与文件」，启动对应通道。在手机私聊发送 `/status`，收到状态就可以提问了。关闭浏览器可继续接收，电脑需保持开机、联网且不休眠。
 
-## 02 / 可选：命令行扫码向导（跨平台）
+<img src="plugins/ternpost/assets/control-room.png" alt="Codex IM 连接管理，微信与 QQ 扫码入口、工作区及私聊指令" width="100%">
 
-从[版本页](https://github.com/dawn2766/codex-im/releases/tag/v0.3.1)解压源码包，或克隆：
+<details>
+<summary><b>已有旧版本、无法使用 Git 或想从 Windows 开始菜单打开？</b></summary>
+
+- **从 Git 市场升级**　先在「后台与诊断」退出旧后台，执行下列命令，重新打开设置并启动所需通道。保留旧插件 ID `ternpost@ternpost-labs`，升级沿用绑定和自选目录。
+- **本地市场 ZIP**　下载 [最新 Release](https://github.com/dawn2766/codex-im/releases/latest) 中的 `Codex-IM-Marketplace-*.zip`，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
+- **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
+- **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen weixin` 或 `npm run im -- listen qq`。
 
 ```sh
-git clone --branch v0.3.1 --depth 1 https://github.com/dawn2766/codex-im.git
-cd codex-im
-npm ci --ignore-scripts
-npm run im -- setup
+codex plugin marketplace upgrade ternpost-labs
+codex plugin add ternpost@ternpost-labs
 ```
 
-**已有本地源码的话，进入该目录、更新到 v0.3.1 后运行 setup 即可。** 安装好的原生 Codex 插件只暴露发送/状态工具；交互式向导和接收监听来自这个轻量 companion。使用 Windows Terminal / PowerShell 7 或任意交互式终端，不要在无人值守管道里运行向导。
+</details>
 
-向导会引导你：
+## 对话设置
 
-1. 选择 **微信 / QQ**，已有绑定默认保留。
-2. 选择项目目录（明确确认绝对路径）；自动查找 PATH 上或正在运行的 Windows Codex CLI。只需本地 Codex 已登录；不读取你的登录令牌。
-3. 选择权限和角色（下文说明），以及是否启用文件发送、限定导出目录。首次默认只读、文件关闭。
-4. 用本人微信/QQ **扫描终端二维码**，在手机的官方授权界面确认。若需微信手机验证数字，在本机安全输入。QQ 使用腾讯官方扫码连接器；若平台返回已验证的扫码者 OpenID，直接绑定确认，否则按提示从本人私聊发送一次性短语。账户限制、平台审批仍可能要求 [QQ 开放平台](https://q.qq.com/) 手工配置，向导可在你明确同意后切换隐藏输入 AppID/AppSecret 的方式。
-5. 是否立即接收任务由你选择；选“是”即开始监听。关闭前台终端即停止，不会偷偷安排自启动。
+微信、QQ 私聊各自记住模型、推理强度、角色、身份提示词和权限。点击 **读取可用模型**，按本机账号返回的选项选择，也可以手填模型 ID。比如让微信助手「先用中文给结论，最多列三条」，让 QQ 助手专注审阅代码。
 
-未授权时不预先扫码/发测试消息，不用把密钥发给 Codex 或别人。重新配置先停止两个渠道的监听，运行 `npm run im -- setup`；无需每次重新扫码。
+<img src="plugins/ternpost/assets/settings.png" alt="对话设置，两条通道分别选择模型、推理强度、权限上限、角色和身份提示词" width="100%">
 
-## 03 / 手机端
+- **工作区**　新安装默认使用 `~/.codex/im`，也会尊重 `CODEX_HOME`。无需克隆插件仓库或创建 Git 项目。要处理特定项目，选择它的绝对路径。留空进入仅通知模式。原生对话历史继续由 Codex 管理。
+- **权限**　初始只读。允许「工作区写入」后可以修改工作区。**完全权限会解除 Codex 沙箱和逐次命令审批，允许联网及修改工作区外的文件。** 只向可信的本人私聊开放。其他已配置工具可能拥有独立权限。
+- **衔接旧版本**　如果旧工作区恰好是插件源码目录，进入「工作区与文件」点「恢复默认」并保存。切换目录后开始新对话，旧记录保留在 Codex。已开启文件导出的用户应核对授权目录。
 
-绑定后发消息给接入的机器人**本人私聊**：
+## 私聊指令
 
-```text
-帮我分析这次构建报错的原因。
-/status
-/preset reviewer
-请对当前项目的实现做一次代码审查。
-/file reports/review.pdf
-/new
-```
-
-| 命令 | 行为 |
+| 指令 | 用法 |
 | --- | --- |
-| 普通文字 | 进入本地 Codex，第一次开启会话，之后续接。返回最终文本；长回答请在 Codex 查看全文。 |
-| `/status` | 查询是否忙碌、当前角色与权限。 |
-| `/preset [assistant\|reviewer\|developer]` | 在三个固定任务角色间切换；不改变沙箱、身份或账号权限。 |
-| `/file <文件路径>` | 明确要求传回导出目录中的一个文件。必须在本机启用文件发送；通过原生附件回复。 |
-| `/new` | 下一次普通任务开启新会话。固定的本地 threadId 不会被手机替换。 |
-| `/help` | 命令提示。 |
+| `/help` · `/status` · `/config` | 查看帮助、任务状态及当前生效的私聊设置 |
+| `/new` · `/stop` | 下一条任务开启新对话，或请求中断当前任务。中断不会撤销已执行的操作 |
+| `/model` · `/model 模型ID` | 查看模型列表或切换模型。`/model default` 恢复本机设置 |
+| `/effort` · `/effort high` | 查看当前模型支持的推理强度或切换档位。`/effort default` 恢复本机设置 |
+| `/permission read` · `write` · `full` | 在本机上限内切换权限。从较低权限切回完全权限需要在 60 秒内再发 `/permission full confirm` |
+| `/preset reviewer` | 切换角色，可选 `assistant`、`reviewer`、`developer` |
+| `/prompt 先说结论，再给步骤` | 设置身份提示词。单发 `/prompt` 查看，`clear` 清除，`default` 恢复本机值 |
+| `/reset` | 恢复本机模型、推理强度、角色与身份提示词，保留当前权限 |
+| `/file 报告/周报.pdf` | 从本机允许的导出目录取回一个文件 |
 
-权限始终在本机配置。**只读**适合问答、审查；**工作区写入**允许在所选项目内进行 Codex 支持的修改。两者都请求关闭沙箱网络；当原生 Codex 要求命令或文件审批时，桥接不代为批准。回到电脑处理需要额外审批的任务。沙箱参数不能替代对已启用其他 MCP 集成的审查，只启用你愿意在此工作环境使用的集成。
+普通文字会作为任务提交。每条私聊同一时间执行一个任务。私聊设置可跨重启保留，更改本机通道设置时会重置对应偏好。更换角色后如需清除旧上下文，请再发 `/new`。
 
-身份 = 每渠道本人经验证账号与该渠道的会话绑定；角色 = `assistant` 日常助手、`reviewer` 代码审查、`developer` 开发执行风格。角色只是给模型的任务提示，不能提升权限、切换账号或覆盖原设置。模型默认沿用 Codex 本机配置；也可在控制台为每个渠道指定已可用的模型 ID。
+## 任务通知与文件
 
-选定旧会话：在本机配置对应渠道的 `threadId` 为会话链接中的 UUID，`workspace` 须匹配。不同渠道不要固定到同一会话，也不要在桌面同时操作桥接中的会话。重新绑定账号将清除旧的固定会话指向。
+在桌面 Codex 会话里明确说出发送条件、渠道和内容。
 
-## 04 / Codex 推送消息和附件
+> 跑完测试后，用 Codex IM 微信通知我通过和失败的数量。若失败，只附第一个失败用例名。
 
-新开 Codex 会话；如果工具未出现，重新打开 Codex。明确要求：
+> 把生成的周报放到授权导出目录。确认 PDF 能打开后，把 weekly.pdf 原文件发到我的 QQ 私聊。
 
-- “调用 Codex IM 的 status 看连接状态。”
-- “用燕邮给我的 QQ 发消息：构建完成。”
-- “用燕邮把导出目录下的 `报告.pdf` 发送到我的微信。”
+通知由当前 Codex 任务调用插件工具发出。任务提前中断、账号失效、客户端未批准调用或平台限流都可能影响发送。微信优先沿用最近一次本人私聊上下文，若推送被拒，请启动接收并先发送 `/status`。QQ 需允许机器人主动发消息。
 
-工具为 `status`、`notify`、`notify_file`。每次发文件请明确指定路径及渠道，按 Codex 的原生工具审批操作。不支持选其它联系人或群发。也可用终端发送：
+**文件发送默认关闭。** 在「工作区与文件」启用后，建议指定专用导出目录。默认单文件上限 20 MiB，QQ 最高 20 MiB，微信本地可设至 100 MiB，平台还可能收紧。插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。
 
-```sh
-npm run im -- notify qq "构建完成"
-npm run im -- notify-file weixin "reports/review.pdf"
-```
+## QQ 群聊
 
-**这是实际文件，不是下载链接。** QQ 调用官方原生附件上传，再发送文件媒体消息；微信走 iLink 原生文件上传协议、加密 CDN 字节及文件项消息。文件仍通过第三方平台传输，不是本方案提供的端到端加密。默认每文件 20 MiB；QQ 本版固定最多 20 MiB，微信可在本地配置提高到 100 MiB（实际平台限额可能更低）。文件必须来自用户允许的目录，禁止敏感凭据目录/常见凭据文件、目录、链接及越界路径；这不能识别一切敏感内容，**请不要把含密钥或私密数据的报告放入可导出目录**。
+请群管理员邀请有群聊权限的机器人。成员通过 QQ 的 @ 菜单选中机器人并发送 `/id 8810`，在电脑上核对请求，添加允许的成员并保存。**群内回复全群可见。** 每个群、每个成员的对话独立，群内仅允许文本问答，不能执行本机工具、读取项目、改权限或导出文件。
 
-QQ 机器人主动消息与被动回复权限不同；微信需要近期有效回复上下文，所以首次绑定后用手机私聊发送一条普通消息，并让监听接收。平台权限、回复窗、文件大小及频率限制可能影响收发。服务端受理不是手机已收到。
+还可以为群设置别名并单独开启主动通知。群主需在 QQ 端允许机器人主动发言，@ 一位指定成员还需 Markdown 权限和该群已授权成员的 OpenID。微信仅支持本人私聊。[查看群授权、主动通知和 @ 示例](docs/QQ.md)
 
-## 05 / 可选：前台命令与核查
+## 进一步了解
 
-```sh
-npm run im -- listen weixin
-# 或在另一终端中执行
-npm run im -- listen qq
-npm run im -- doctor
-```
+[配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
 
-Ctrl+C 停止监听。只有发送通知、不接收任务时，不需要常驻监听，但微信已有有效回复上下文仍是前提。接收手机任务必须保持 Codex 主机在线、CLI 可认证且监听运行。
-
-本机配置与凭据保存在 Windows `%LOCALAPPDATA%/ternpost` 或 Unix `~/.config/ternpost`（也可用 XDG_CONFIG_HOME / TERNPOST_HOME）。Windows 使用当前用户 DPAPI 保护凭据；Unix 使用私有目录/文件权限，不提供静态加密。勿分享这些文件，也勿把 Windows 凭据复制到云端。仅需按向导修改，无需手工改 JSON；高级设置/旧安装兼容见 [配置说明](docs/CONFIG.md)。
-
-**电脑关机后**，如果只想发送通知，可在另一台可信常在线主机上授权同一目标，安装 companion 并调用发送命令。不需要启动 Codex 推理，但不能执行离线桌面上的会话。此项目未托管云桥，也不是现成 Dot 连接器。
-
-**验收说明：** 已实现并通过离线协议测试与原生插件发现；当前没有代用户真实扫码、发送真人消息或文件。首次平台实际接入需本人授权和一条非敏感测试消息/文件。
-
-[设计协议](docs/PROTOCOL.md) · [质量复核与基准](docs/QUALITY.md) · [安装包及校验](https://github.com/dawn2766/codex-im/releases) · [MIT](LICENSE)
+感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 展示的多渠道配置体验，以及 [SwanLab](https://github.com/SwanHubX/SwanLab) 的开源文档设计。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

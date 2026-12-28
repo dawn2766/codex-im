@@ -20,7 +20,7 @@ test("QQ auth refresh is singleflight; proactive and passive use different offic
     {
       secret: "test-only",
       fetcher: async (u, o) => {
-        if (u.includes("bots.qq.com")) {
+        if (u.endsWith("/app/getAppAccessToken")) {
           tokens++;
           assert.equal(JSON.parse(o.body).clientSecret, "test-only");
           return json({ access_token: "fake", expires_in: 7200 });
@@ -34,7 +34,7 @@ test("QQ auth refresh is singleflight; proactive and passive use different offic
   assert.equal(tokens, 1);
   assert.equal(
     requests[0][0],
-    "https://api.sgroup.qq.com/v2/users/owner-1/messages",
+    "https://api.bot.qq.com/v2/users/owner-1/messages",
   );
   assert.equal(requests[0][1].headers.Authorization, "QQBot fake");
   assert.deepEqual(JSON.parse(requests[0][1].body), {

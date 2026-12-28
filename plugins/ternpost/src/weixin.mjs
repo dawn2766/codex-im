@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { boundedText, validId } from "./config.mjs";
 import { ApiError, jsonRequest, pause, retryDelay } from "./net.mjs";
 import { uploadAttachment } from "./weixin-files.mjs";
+import { version } from "./version.mjs";
 
 const BASE = "https://ilinkai.weixin.qq.com";
 export function origin(s = BASE) {
@@ -32,7 +33,7 @@ const qrStatuses = new Set([
   "expired",
   "verify_code_blocked",
 ]);
-const base_info = { channel_version: "0.2.0", bot_agent: "Ternpost/0.2.0" };
+const base_info = { channel_version: version, bot_agent: "CodexIM/" + version };
 function headers(token) {
   return {
     "Content-Type": "application/json",
@@ -195,7 +196,8 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       fetcher,
       ms,
     );
-  function requireContext(ctx) {
+  function requireContext(ctx, proactive) {
+    if (proactive && ctx === undefined) return;
     if (typeof ctx !== "string" || !ctx.trim())
       throw Error("No reply context. Send the bot a private message first.");
   }
@@ -216,16 +218,16 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       signal,
     );
   }
-  async function send(text, ctx, signal) {
-    requireContext(ctx);
+  async function send(text, ctx, signal, { proactive = false } = {}) {
+    requireContext(ctx, proactive);
     await sendItem(
       { type: 1, text_item: { text: boundedText(text) } },
       ctx,
       signal,
     );
   }
-  async function sendFile(file, ctx, signal) {
-    requireContext(ctx); // Before reserving or uploading any bytes.
+  async function sendFile(file, ctx, signal, { proactive = false } = {}) {
+    requireContext(ctx, proactive); // Before reserving or uploading any bytes.
     const item = await uploadAttachment(
       file,
       auth.owner,
@@ -261,20 +263,26 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       }
       const messages = Array.isArray(batch.msgs) ? batch.msgs : [];
       for (const m of messages) {
-        if (m.message_type !== 1 || m.from_user_id !== auth.owner || m.group_id)
+        if (
+          m?.message_type !== 1 ||
+          m.from_user_id !== auth.owner ||
+          m.group_id ||
+          m.room_id
+        )
           continue;
-        const text = (m.item_list || [])
-          .filter((i) => i.type === 1)
-          .map((i) => i.text_item?.text ?? "")
+        const text = (Array.isArray(m.item_list) ? m.item_list : [])
+          .filter((i) => i?.type === 1 && typeof i.text_item?.text === "string")
+          .map((i) => i.text_item.text)
           .join("\n");
         const id = m.message_id ?? m.client_id;
         const time = Number(m.create_time_ms);
         if (
           !id ||
           !text.trim() ||
-          !m.context_token ||
+          typeof m.context_token !== "string" ||
+          !m.context_token.trim() ||
           !Number.isFinite(time) ||
-          Date.now() - time > 300000
+          Math.abs(Date.now() - time) > 300000
         )
           continue;
         await accept({

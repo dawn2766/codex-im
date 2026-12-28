@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Codex, RPC } from "../plugins/ternpost/src/codex.mjs";
@@ -57,7 +57,10 @@ test("real stdio handshake, new and resumed thread, only final text even if even
 test("different workspace and invalid thread ID rejected before resume", async (t) => {
   const d = await mkdtemp(path.join(os.tmpdir(), "ternpost-work-")),
     c = client(d);
-  t.after(() => c.close());
+  t.after(async () => {
+    c.close();
+    await rm(d, { recursive: true, force: true, maxRetries: 4 });
+  });
   await assert.rejects(
     c.run(id, "do not run", () => {}),
     /different workspace/,
@@ -89,7 +92,7 @@ test("owner-only bridge + actual JSONL child + mock QQ HTTP provider delivers on
     {
       secret: "test",
       fetcher: async (u, o) => {
-        if (u.includes("bots.qq.com"))
+        if (u.endsWith("/app/getAppAccessToken"))
           return Response.json({ access_token: "a", expires_in: 900 });
         sent.push(JSON.parse(o.body));
         return Response.json({ id: "a" });
@@ -156,12 +159,12 @@ test("busy gives a response without parallel Codex turns; status, bounds and int
 });
 test("local state initialization, serial updates, restart identity partition and per-channel lock", async (t) => {
   const previous = process.env.TERNPOST_HOME;
-  process.env.TERNPOST_HOME = await mkdtemp(
-    path.join(os.tmpdir(), "ternpost-test-"),
-  );
-  t.after(() => {
+  const tempHome = await mkdtemp(path.join(os.tmpdir(), "ternpost-test-"));
+  process.env.TERNPOST_HOME = tempHome;
+  t.after(async () => {
     if (previous == null) delete process.env.TERNPOST_HOME;
     else process.env.TERNPOST_HOME = previous;
+    await rm(tempHome, { recursive: true, force: true, maxRetries: 4 });
   });
   await save("config.json", defaults, true);
   assert.deepEqual(await config(), defaults);
@@ -174,7 +177,7 @@ test("local state initialization, serial updates, restart identity partition and
   assert.deepEqual((await makeStore("qq", "identity")).data.seen, ["m1"]);
   assert.equal((await makeStore("qq", "other")).data.thread, undefined);
 });
-test("MCP declares exactly three tools, denies arbitrary destinations and does not acknowledge failures", async () => {
+test("MCP declares five tools, denies arbitrary destinations and does not acknowledge failures", async () => {
   const req = (method, params) => ({ id: 1, method, params }),
     api = {
       status: async () => ({ ready: false }),
@@ -191,7 +194,7 @@ test("MCP declares exactly three tools, denies arbitrary destinations and does n
     await handle(req("tools/list")).then((x) =>
       x.result.tools.map((t) => t.name),
     ),
-    ["status", "notify", "notify_file"],
+    ["status", "notify", "notify_file", "notify_group", "open_settings"],
   );
   assert.ok(
     (

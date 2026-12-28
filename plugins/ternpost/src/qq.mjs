@@ -1,12 +1,16 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { jsonRequest } from "./net.mjs";
 import { boundedText, validId } from "./config.mjs";
+import { loadBot } from "./runtime.mjs";
+import { groupList, openId, groupContent } from "./qq-groups.mjs";
+const api = "https://api.bot.qq.com";
 export function qqChannel(
   cfg,
-  { fetcher = fetch, secret = process.env.TERNPOST_QQ_SECRET } = {},
+  { fetcher = fetch, secret = process.env.TERNPOST_QQ_SECRET, factory } = {},
 ) {
   if (!validId(cfg.appId) || !validId(cfg.owner) || !secret)
     throw Error("Set QQ appId, owner OpenID and TERNPOST_QQ_SECRET first.");
+  const groups = groupList(cfg.groups);
   let token,
     expires = 0,
     refresh;
@@ -16,7 +20,7 @@ export function qqChannel(
       refresh = (async () => {
         const j = await jsonRequest(
           "QQ",
-          "https://bots.qq.com/app/getAppAccessToken",
+          api + "/app/getAppAccessToken",
           {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -35,15 +39,14 @@ export function qqChannel(
       });
     return refresh;
   }
-  const base =
-    "https://api.sgroup.qq.com/v2/users/" + encodeURIComponent(cfg.owner);
+  const dm = "/users/" + encodeURIComponent(cfg.owner);
   async function post(endpoint, body, timeoutMs, signal) {
     signal?.throwIfAborted();
     const currentToken = await access();
     signal?.throwIfAborted();
     return jsonRequest(
       "QQ",
-      base + endpoint,
+      api + "/v2" + endpoint,
       {
         method: "POST",
         headers: {
@@ -57,8 +60,8 @@ export function qqChannel(
       timeoutMs,
     );
   }
-  async function deliver(body, signal) {
-    const j = await post("/messages", body, undefined, signal);
+  async function deliver(body, signal, destination = dm) {
+    const j = await post(destination + "/messages", body, undefined, signal);
     if (!j?.id)
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
   }
@@ -66,6 +69,24 @@ export function qqChannel(
     const body = { msg_type: 0, content: boundedText(text) };
     if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: 1 });
     await deliver(body, signal);
+  }
+  // Replies and notifications have disjoint authorization and payloads. An
+  // expired reply must never be retried as a proactive message.
+  async function replyGroup(m, text, signal) {
+    const group = groups.find((g) => g.id === m.group);
+    if (!group?.members.includes(m.sender) || !m.id || m.reply !== m.id)
+      throw Error("QQ group reply is missing authorization or a message ID.");
+    await deliver(
+      { ...groupContent(text), msg_id: m.reply, msg_seq: 1 },
+      signal,
+      "/groups/" + group.id,
+    );
+  }
+  async function sendGroup(alias, text, member) {
+    const group = groups.find((g) => g.notify && g.alias === alias);
+    if (!group || (member !== undefined && !group.members.includes(member)))
+      throw Error("QQ group or member is not authorized for notifications.");
+    await deliver(groupContent(text, member), undefined, "/groups/" + group.id);
   }
   // Receives only a pre-authorized file snapshot; never resolves paths or reuses
   // someone else's file_info. A completed upload alone is NOT a sent message.
@@ -88,7 +109,7 @@ export function qqChannel(
         "QQ file upload needs a plain filename (no path, up to 255 UTF-8 bytes).",
       );
     const result = await post(
-      "/files",
+      dm + "/files",
       {
         file_type: 4,
         file_name: name,
@@ -117,9 +138,11 @@ export function qqChannel(
       cfg.appId,
       secret,
       (m) => {
-        if (m.sender === cfg.owner) return accept(m);
+        if (m.group || m.sender === cfg.owner) return accept(m);
       },
       signal,
+      factory,
+      true,
     );
   }
   return {
@@ -127,37 +150,56 @@ export function qqChannel(
     owner: cfg.owner,
     send,
     sendFile,
+    replyGroup,
+    sendGroup,
     listen,
   };
 }
 
-export async function gateway(appId, secret, accept, signal, factory) {
+export async function gateway(
+  appId,
+  secret,
+  accept,
+  signal,
+  factory,
+  allowGroups = false,
+) {
   if (!validId(appId) || !secret)
     throw Error("Set qq.appId and a QQ secret first.");
   const options = {
     appId,
     appSecret: secret,
     accountId: appId,
+    tokenBaseUrl: api,
+    baseUrl: api,
     intents: 1 << 25,
     transport: "websocket",
     markdownSupport: false,
   };
-  const bot = factory
-    ? factory(options)
-    : new (await import("@tencent-connect/qqbot-nodejs")).QQBot(options);
+  const bot = factory ? factory(options) : new (await loadBot()).QQBot(options);
   bot.on("message", async (_ctx, m) => {
+    const group =
+      m?.kind === "group" &&
+      allowGroups &&
+      m.rawEventType === "GROUP_AT_MESSAGE_CREATE" &&
+      m.msgType !== 104 &&
+      openId(m.groupOpenid) &&
+      openId(m.senderId);
     if (
-      m?.kind !== "c2c" ||
+      signal.aborted ||
+      (!group && m?.kind !== "c2c") ||
       m.author?.isBot ||
       m.senderIsBot ||
       !validId(m.senderId) ||
       typeof m.content !== "string" ||
-      !m.messageId
+      !m.messageId ||
+      String(m.messageId).length > 1024
     )
       return;
     const time = Date.parse(m.timestamp);
-    if (!Number.isFinite(time) || Date.now() - time > 300000) return;
+    if (!Number.isFinite(time) || Math.abs(Date.now() - time) > 300000) return;
     await accept({
+      ...(group ? { group: m.groupOpenid } : {}),
       id: String(m.messageId),
       sender: m.senderId,
       text: m.content,
@@ -198,7 +240,12 @@ export async function pairQQ(
       appId,
       secret,
       async (m) => {
-        if (!owner && m.text.trim() === nonce && validId(m.sender)) {
+        if (
+          !owner &&
+          !m.group &&
+          m.text.trim() === nonce &&
+          validId(m.sender)
+        ) {
           owner = m.sender;
           ac.abort();
         }

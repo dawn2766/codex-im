@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { QQBot } from "@tencent-connect/qqbot-nodejs";
@@ -72,6 +72,8 @@ test("credentials use local protected storage and correctly roundtrip (fixture d
   process.env.TERNPOST_HOME = await mkdtemp(
     path.join(os.tmpdir(), "ternpost-cred-test-"),
   );
+  const tmp = process.env.TERNPOST_HOME;
+  t.after(() => rm(tmp, { recursive: true, force: true }));
   t.after(() => {
     if (prev == null) delete process.env.TERNPOST_HOME;
     else process.env.TERNPOST_HOME = prev;

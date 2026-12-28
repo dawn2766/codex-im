@@ -1,7 +1,7 @@
 import path from "node:path";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { file } from "./config.mjs";
+import { file, codexHome, defaultWorkspace } from "./config.mjs";
 import { sameOrInside, scopedDirectory } from "./permissions.mjs";
 
 export class FileSelectionError extends Error {}
@@ -31,7 +31,7 @@ export function validFilenameRequest(s) {
     throw Error("Provide one ordinary file path.");
   if (
     process.platform === "win32" &&
-    (/^(?:\\\\[?.]\\|\\\\)/.test(s) || s.replace(/^[a-z]:/i, "").includes(":"))
+    (/^[\\/]{2}/.test(s) || s.replace(/^[a-z]:/i, "").includes(":"))
   )
     throw Error(
       "Network/device and alternate-stream file paths are not supported.",
@@ -54,6 +54,35 @@ export async function readExport(cfg, channel, request) {
   }
 }
 const absoluteParts = (x) => path.relative(path.parse(x).root, x);
+// Only the dedicated IM subtree can be exported from CODEX_HOME. The exception
+// applies to the parent, never to sensitive paths inside that workspace.
+async function exportScope(configuredRoot, root) {
+  const home = await realpath(codexHome()).catch(() => codexHome());
+  const im = path.join(home, "im");
+  if (
+    sameOrInside(defaultWorkspace(), configuredRoot) &&
+    sameOrInside(im, root)
+  ) {
+    let dir = defaultWorkspace();
+    for (const part of [
+      "",
+      ...path.relative(dir, configuredRoot).split(path.sep),
+    ]) {
+      dir = path.join(dir, part);
+      if ((await lstat(dir)).isSymbolicLink())
+        throw Error("Linked IM export root.");
+    }
+    if (!sensitive(path.relative(im, root))) return im;
+  } else if (
+    !sameOrInside(codexHome(), configuredRoot) &&
+    !sameOrInside(home, root) &&
+    !sensitive(absoluteParts(configuredRoot)) &&
+    !sensitive(absoluteParts(root))
+  ) {
+    return path.parse(root).root;
+  }
+  throw Error("Cannot export from a credential or metadata directory.");
+}
 export async function exportDirectory(cfg) {
   if (cfg.filesEnabled !== true)
     throw Error(
@@ -65,18 +94,15 @@ export async function exportDirectory(cfg) {
   const root = await scopedDirectory(cfg.fileRoot || cfg.workspace);
   const lexicalPrivate = path.resolve(path.dirname(file("config.json")));
   const secretDir = await realpath(lexicalPrivate).catch(() => lexicalPrivate);
-  if (
-    sensitive(absoluteParts(configuredRoot)) ||
-    sensitive(absoluteParts(root)) ||
-    sameOrInside(secretDir, root)
-  )
+  const scope = await exportScope(configuredRoot, root);
+  if (sameOrInside(secretDir, root))
     throw Error(
       "Export roots in credential, metadata or Codex IM private-state directories are not allowed.",
     );
-  return { configuredRoot, root, lexicalPrivate, secretDir };
+  return { configuredRoot, root, lexicalPrivate, secretDir, scope };
 }
 async function selectExport(cfg, channel, request) {
-  const { configuredRoot, root, lexicalPrivate, secretDir } =
+  const { configuredRoot, root, lexicalPrivate, secretDir, scope } =
     await exportDirectory(cfg);
   const raw = validFilenameRequest(request);
   // A configured root may be spelled through the OS's own directory alias
@@ -107,7 +133,8 @@ async function selectExport(cfg, channel, request) {
     if (
       actual === root ||
       !sameOrInside(root, actual) ||
-      sensitive(absoluteParts(actual)) ||
+      sensitive(path.relative(scope, actual)) ||
+      (scope === path.parse(root).root && sameOrInside(codexHome(), actual)) ||
       sameOrInside(secretDir, actual)
     )
       throw Error(

@@ -31,8 +31,10 @@ import { randomUUID } from "node:crypto";
 
 async function fixture(t, options = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "ternpost-desktop-test-")),
-    old = process.env.TERNPOST_HOME;
+    old = process.env.TERNPOST_HOME,
+    oldCodex = process.env.CODEX_HOME;
   process.env.TERNPOST_HOME = path.join(root, "private");
+  process.env.CODEX_HOME = path.join(root, ".codex");
   const dir = path.join(root, "workspace");
   await mkdir(dir);
   await mkdir(process.env.TERNPOST_HOME);
@@ -41,6 +43,8 @@ async function fixture(t, options = {}) {
     await api.close();
     if (old === undefined) delete process.env.TERNPOST_HOME;
     else process.env.TERNPOST_HOME = old;
+    if (oldCodex === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = oldCodex;
     await rm(root, { recursive: true, force: true });
   });
   return { api, dir, root };
@@ -63,9 +67,140 @@ const pending = (signal) =>
   });
 const absent = (p) => assert.rejects(access(p), { code: "ENOENT" });
 
+test("new install uses its own IM directory and loads the catalog only on request", async (t) => {
+  let calls = 0;
+  const models = [{ id: "example-1", efforts: ["low", "high"] }];
+  const { api, root } = await fixture(t, {
+    detect: async () => "fixture-codex",
+    listModels: async ({ codexPath }) => {
+      calls++;
+      assert.equal(codexPath, "fixture-codex");
+      return models;
+    },
+  });
+  const s = await api.snapshot();
+  assert.equal(s.defaultWorkspace, path.join(root, ".codex", "im"));
+  assert.equal(s.config.workspace, s.defaultWorkspace);
+  assert.equal(calls, 0);
+  const results = await Promise.all([api.models(), api.models()]);
+  assert.equal(calls, 1);
+  assert.deepEqual(results, [{ models }, { models }]);
+  await api.configure({ config: s.config, revision: s.revision });
+  await access(s.config.workspace);
+  assert.equal((await config()).workspace, s.defaultWorkspace);
+});
+
+test("full access needs explicit confirmation and restarts only an affected, managed listener", async (t) => {
+  const { api } = await fixture(t);
+  const log = [];
+  const supervisor = {
+    status: async (n) => ({ state: n === "qq" ? "external" : "running" }),
+    stop: async (n) => log.push("stop " + n),
+    start: async (n) => log.push("start " + n),
+  };
+  const snap = await api.snapshot();
+  const body = { config: snap.config, revision: snap.revision };
+  Object.assign(body.config.weixin, {
+    permission: "danger-full-access",
+    model: "fixture",
+    effort: "high",
+    prompt: "身份\n第二行",
+  });
+  await assert.rejects(api.configure(body, supervisor), { statusCode: 400 });
+  body.allowFull = true;
+  await assert.rejects(api.configure(body, supervisor), { statusCode: 409 });
+  body.restart = ["weixin"];
+  assert.deepEqual(log, []);
+  assert.deepEqual(await api.configure(body, supervisor), {
+    ok: true,
+    restartFailed: [],
+  });
+  assert.deepEqual(log, ["stop weixin", "start weixin"]);
+  const c = await config();
+  assert.ok(c.weixin.settingsEpoch);
+  assert.equal(c.qq.settingsEpoch, undefined);
+  assert.deepEqual((await api.snapshot()).config.weixin, body.config.weixin);
+  const { revision } = await api.snapshot();
+  for (const patch of [
+    { prompt: "a".repeat(2001) },
+    { prompt: "\u0001" },
+    { effort: "unlimited" },
+    { effort: null },
+  ]) {
+    const invalid = structuredClone(body);
+    invalid.revision = revision;
+    Object.assign(invalid.config.weixin, patch);
+    await assert.rejects(api.configure(invalid, supervisor), {
+      statusCode: 400,
+    });
+  }
+  body.config.turnTimeoutMinutes++;
+  await assert.rejects(
+    api.configure({ ...body, revision, restart: ["qq", "weixin"] }, supervisor),
+    { statusCode: 409 },
+  );
+  assert.deepEqual(log, ["stop weixin", "start weixin"]);
+});
+
+test("failed save restores the confirmed listener, notification-only mode keeps it stopped", async (t) => {
+  let fail = true;
+  const { api } = await fixture(t, {
+    persist: async ({ next }) => {
+      if (fail) throw Error("Offline write failed");
+      await save("config.json", next);
+    },
+  });
+  const log = [];
+  const supervisor = {
+    status: async (n) => ({ state: n === "qq" ? "stopped" : "running" }),
+    stop: async (n) => log.push("stop " + n),
+    start: async (n) => log.push("start " + n),
+  };
+  const s = await api.snapshot();
+  const body = {
+    config: { ...s.config, workspace: "" },
+    revision: s.revision,
+    restart: ["weixin"],
+  };
+  await assert.rejects(api.configure(body, supervisor), /Offline write failed/);
+  assert.deepEqual(log, ["stop weixin", "start weixin"]);
+  fail = false;
+  await api.configure(body, supervisor);
+  assert.deepEqual(log, ["stop weixin", "start weixin", "stop weixin"]);
+  assert.equal((await config()).workspace, "");
+});
+
+test("QQ discovery is local-only, group edits require explicit IDs, unbind drops all grants", async (t) => {
+  const { api } = await fixture(t);
+  const c = await config();
+  Object.assign(c.qq, { owner: "private-owner", appId: "bot1" });
+  await save("config.json", c);
+  const candidate = { id: "grp", member: "mem", code: "8810" };
+  await save("qq.state.json", {
+    identity: "qq:bot1:private-owner",
+    groupCandidates: [{ ...candidate, at: Date.now() }],
+  });
+  const s = await api.snapshot();
+  assert.deepEqual(s.groupCandidates, [candidate]);
+  assert.deepEqual(s.config.qq.groups, []);
+  assert.doesNotMatch(JSON.stringify(s), /private-owner/);
+  const body = { config: s.config, revision: s.revision };
+  body.config.qq.groups = [
+    { id: "grp", members: ["*"], alias: "研发", notify: true },
+  ];
+  await assert.rejects(api.configure(body), { statusCode: 400 });
+  body.config.qq.groups[0].members = ["mem"];
+  await api.configure(body);
+  assert.deepEqual((await config()).qq.groups, body.config.qq.groups);
+  await api.unbind({ channel: "qq" });
+  assert.deepEqual((await config()).qq.groups, []);
+  assert.deepEqual((await api.snapshot()).groupCandidates, []);
+});
+
 test("desktop reads v0.2, guards revisions, validates complete settings and preserves non-editable fields", async (t) => {
   const { api, dir } = await fixture(t);
   const prior = await config();
+  prior.workspace = ""; // v0.2 explicitly allowed notification-only configurations.
   prior.qq.owner = "untouched-private-owner";
   prior.qq.threadId = "local-pinned-id";
   prior.extra = "opaque metadata";

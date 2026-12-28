@@ -16,9 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 WANTED = [
     "LICENSE", "package.json", "package-lock.json",
     "plugins/ternpost/.codex-plugin/plugin.json",
+    "plugins/ternpost/runtime-lock.json",
     "plugins/ternpost/assets/icon.png", "plugins/ternpost/assets/logo.svg",
 ] + [f"plugins/ternpost/src/{module}.mjs" for module in
-     "bridge cli codex config files mcp net permissions qq-qr qq services setup version weixin-files weixin".split()] + [
+     "bridge cli codex config files mcp net permissions qq-qr qq qq-groups runtime services setup version weixin-files weixin".split()] + [
     f"plugins/ternpost/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
      "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]
@@ -41,6 +42,22 @@ def read_safe(relative):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+def archive(name, payload):
+    folder = ROOT / "dist"
+    folder.mkdir(exist_ok=True)
+    output = folder / name
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path, data in sorted(payload.items()):
+            entry = zipfile.ZipInfo(path, date_time=(2024, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | 0o644) << 16
+            z.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    raw = out.getvalue()
+    output.write_bytes(raw)
+    (folder / (output.name + ".sha256")).write_bytes((sha(raw) + "  " + output.name + "\n").encode())
+    print(f"{output.name}: {len(payload)} files, {len(raw):,} bytes; SHA256 {sha(raw)}")
 
 def main():
     payload = {f"app/{i}": read_safe(i) for i in WANTED}
@@ -66,20 +83,13 @@ def main():
     manifest = {"product": "io.github.dawn2766.ternpost.desktop", "version": version,
                 "files": {k[4:]: sha(v) for k, v in sorted(payload.items()) if k.startswith("app/")}}
     payload["setup/manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
-    folder = ROOT / "dist"
-    folder.mkdir(exist_ok=True)
-    output = folder / f"Codex-IM-Desktop-{version}-Windows.zip"
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for name, data in sorted(payload.items()):
-            entry = zipfile.ZipInfo(name, date_time=(2024, 1, 1, 0, 0, 0))
-            entry.create_system = 3
-            entry.external_attr = (stat.S_IFREG | 0o644) << 16
-            z.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-    raw = out.getvalue()
-    output.write_bytes(raw)
-    (folder / (output.name + ".sha256")).write_bytes((sha(raw) + "  " + output.name + "\n").encode())
-    print(f"{output.name}: {len(payload)} files, {len(raw):,} bytes; SHA256 {sha(raw)}")
+    archive(f"Codex-IM-Desktop-{version}-Windows.zip", payload)
+    market = {k[4:]: v for k, v in payload.items() if k.startswith("app/plugins/")}
+    for name in ["LICENSE", ".agents/plugins/marketplace.json", "plugins/ternpost/.mcp.json",
+                 "plugins/ternpost/assets/control-room.png", "plugins/ternpost/assets/settings.png",
+                 "plugins/ternpost/skills/setup/SKILL.md", "plugins/ternpost/skills/ternpost/SKILL.md"]:
+        market[name] = read_safe(name)
+    archive(f"Codex-IM-Marketplace-{version}.zip", market)
 
 if __name__ == "__main__":
     main()

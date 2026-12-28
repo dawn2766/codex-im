@@ -61,12 +61,14 @@ export async function runDesktop() {
       return { ok: true };
     },
     detect: () => settings.detect(),
-    config: (b) => settings.configure(b),
+    models: () => settings.models(),
+    config: (b) => settings.configure(b, supervisor),
     pair: (b) => settings.pair(b),
     answer: (b) => settings.answer(b),
     cancel: () => settings.cancel(),
     unbind: (b) => settings.unbind(b),
     async start({ channel }) {
+      if (settings.writing) throw Error("Settings are being saved.");
       const s = await settings.snapshot();
       if (!s.bound[channel] || !s.config.workspace)
         throw Object.assign(Error("bound workspace required"), {
@@ -77,6 +79,7 @@ export async function runDesktop() {
       return { ok: true };
     },
     async stop({ channel }) {
+      if (settings.writing) throw Error("Settings are being saved.");
       await supervisor.stop(channel);
       return { ok: true };
     },

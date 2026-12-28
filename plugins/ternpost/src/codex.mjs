@@ -7,6 +7,8 @@ import { threadId as isThreadId } from "./config.mjs";
 import {
   permissionName,
   modelName,
+  effortName,
+  EFFORTS,
   sandboxFor,
   scopedDirectory,
   taskText,
@@ -18,7 +20,7 @@ export const permission = {
 
 // An isolated child pipe, never a public WebSocket. Ignore stderr: it can contain user paths.
 export class RPC extends EventEmitter {
-  constructor(bin = "codex", spawnFn = spawn) {
+  constructor(bin = "codex", spawnFn = spawn, cwd) {
     super();
     this.pending = new Map();
     this.seq = 0;
@@ -28,6 +30,7 @@ export class RPC extends EventEmitter {
     for (const k of Object.keys(env))
       if (k.startsWith("TERNPOST_")) delete env[k];
     this.proc = spawnFn(bin, ["app-server"], {
+      cwd,
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
       shell: false,
@@ -53,6 +56,7 @@ export class RPC extends EventEmitter {
       let m;
       try {
         m = JSON.parse(line);
+        if (!m || typeof m !== "object" || Array.isArray(m)) throw Error();
       } catch {
         this.close();
         return;
@@ -108,10 +112,10 @@ export class RPC extends EventEmitter {
       this.write({ id, method, params });
     });
   }
-  async init() {
+  async init(experimentalApi = false) {
     await this.request("initialize", {
       clientInfo: { name: "ternpost", title: "Codex IM", version },
-      capabilities: { experimentalApi: false },
+      capabilities: { experimentalApi },
     });
     this.write({ method: "initialized", params: {} });
   }
@@ -135,13 +139,82 @@ export function turnBudget(cfg) {
 }
 const isFinal = (i) =>
   i?.type === "agentMessage" && (i.phase === "final_answer" || i.phase == null);
+
+// Only expose model picker fields to the browser and IM. Never pass through
+// provider metadata, account details, or error messages.
+async function catalog(rpc) {
+  const result = new Map();
+  const seen = new Set();
+  let cursor;
+  do {
+    if (seen.has(cursor) || seen.size >= 10)
+      throw Error("Invalid model pagination.");
+    seen.add(cursor);
+    const page = await rpc.request("model/list", {
+      limit: 100,
+      cursor,
+      includeHidden: false,
+    });
+    for (const entry of page.data) {
+      if (!entry || entry.hidden) continue;
+      let id;
+      try {
+        id = modelName(entry.model || entry.id);
+      } catch {
+        continue;
+      }
+      if (!id) continue;
+      const efforts = EFFORTS.filter((name) =>
+        entry.supportedReasoningEfforts?.some(
+          (e) => e.reasoningEffort === name,
+        ),
+      );
+      result.set(id, {
+        id,
+        displayName:
+          typeof entry.displayName === "string"
+            ? entry.displayName.slice(0, 128)
+            : id,
+        efforts,
+        defaultEffort: efforts.includes(entry.defaultReasoningEffort)
+          ? entry.defaultReasoningEffort
+          : "",
+        isDefault: entry.isDefault === true,
+      });
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return [...result.values()];
+}
+export async function listModels(cfg) {
+  const client = new Codex(cfg);
+  try {
+    return await client.models();
+  } finally {
+    client.close();
+  }
+}
+
+// A listener must not invoke its own messaging/settings tools via Codex.
+// Apply this to the child only. Never edit the desktop user's config.toml.
+function listenerRPC({ codexPath, workspace }) {
+  const bin = codexPath || "codex";
+  return new RPC(
+    bin,
+    (binary, args, options) =>
+      spawn(
+        binary,
+        [...args, "-c", "plugins.ternpost@ternpost-labs.enabled=false"],
+        options,
+      ),
+    path.isAbsolute(bin) ? workspace || undefined : undefined,
+  );
+}
+
 export class Codex {
   constructor(
     cfg,
-    {
-      factory = () => new RPC(cfg.codexPath || "codex"),
-      turnMs = turnBudget(cfg),
-    } = {},
+    { factory = () => listenerRPC(cfg), turnMs = turnBudget(cfg) } = {},
   ) {
     this.cfg = cfg;
     this.factory = factory;
@@ -152,24 +225,32 @@ export class Codex {
       const rpc = this.factory();
       this.rpc = rpc;
       try {
-        await rpc.init();
+        this.ready = rpc.init(this instanceof GroupCodex);
+        await this.ready;
       } catch (e) {
         rpc.close();
         throw e;
       }
-    }
+    } else await this.ready;
     return this.rpc;
   }
-  async run(id, text, onThread, signal, { preset = "assistant" } = {}) {
-    const mode = permissionName(this.cfg.permission);
-    const model = modelName(this.cfg.model);
-    const work = await scopedDirectory(this.cfg.workspace);
-    const per = { ...permission, sandbox: mode };
-    if (!path.isAbsolute(work))
-      throw Error("Select an absolute workspace locally.");
-    signal?.throwIfAborted();
+  async models() {
+    if (this.cachedModels && Date.now() < this.cachedUntil)
+      return this.cachedModels;
     const rpc = await this.connect();
-    signal?.throwIfAborted();
+    this.cachedModels = await catalog(rpc);
+    this.cachedUntil = Date.now() + 5 * 60_000;
+    return this.cachedModels;
+  }
+  async forget(id) {
+    if (id && this.rpc && !this.rpc.closed)
+      await this.rpc
+        .request("thread/unsubscribe", { threadId: id }, 3000)
+        .catch(() => {});
+  }
+  async openThread(rpc, id, onThread, settings) {
+    const { work, mode, approvalPolicy } = settings;
+    const per = { approvalPolicy, sandbox: mode };
     if (id) {
       if (!isThreadId(id)) throw Error("Invalid local thread binding.");
       const { thread } = await rpc.request("thread/read", {
@@ -180,6 +261,31 @@ export class Codex {
         throw Error("The selected thread belongs to a different workspace.");
       if (!["idle", "notLoaded"].includes(thread.status?.type))
         throw Error("The selected thread is not idle.");
+      // turn/start overrides are sticky on a loaded thread. Resolve "default"
+      // explicitly when restoring local settings after an IM selection.
+      if (
+        (!settings.model && thread.model) ||
+        (!settings.effort && thread.reasoningEffort)
+      ) {
+        const { config } = await rpc.request("config/read", {
+          cwd: work,
+          excludeOrigins: true,
+        });
+        const models = await this.models();
+        settings.model ||= modelName(
+          config.model || models.find((m) => m.isDefault)?.id,
+        );
+        const selected = models.find((m) => m.id === settings.model);
+        if (!settings.effort) {
+          const configured = config.model_reasoning_effort;
+          settings.effort = effortName(
+            EFFORTS.includes(configured) &&
+              (!selected || selected.efforts.includes(configured))
+              ? configured
+              : selected?.defaultEffort,
+          );
+        }
+      }
       await rpc.request("thread/resume", {
         threadId: id,
         excludeTurns: true,
@@ -188,13 +294,38 @@ export class Codex {
     } else {
       const result = await rpc.request("thread/start", {
         cwd: work,
+        ...(settings.model ? { model: settings.model } : {}),
         ...per,
       });
       id = result.thread.id;
       if (!isThreadId(id)) throw Error("Invalid thread returned by Codex.");
       await onThread(id);
     }
+    return id;
+  }
+  async run(id, text, onThread, signal, options = {}) {
+    const ceiling = permissionName(this.cfg.permission);
+    const mode = permissionName(options.permission ?? ceiling, ceiling);
+    const approvalPolicy =
+      mode === "danger-full-access" ? "never" : permission.approvalPolicy;
+    const settings = {
+      mode,
+      approvalPolicy,
+      work: await scopedDirectory(this.cfg.workspace),
+      model: modelName(options.model ?? this.cfg.model),
+      effort: effortName(options.effort ?? this.cfg.effort),
+    };
+    const message = taskText(
+      text,
+      options.preset,
+      options.prompt ?? this.cfg.prompt,
+    );
     signal?.throwIfAborted();
+    const rpc = await this.connect();
+    signal?.throwIfAborted();
+    id = await this.openThread(rpc, id, onThread, settings);
+    signal?.throwIfAborted();
+    const { model, effort, work } = settings;
     let turn,
       timer,
       fail,
@@ -226,7 +357,7 @@ export class Codex {
           if (t.status !== "completed")
             return reject(Error("Codex turn " + (t.status || "failed") + "."));
           const final = t.items?.filter(isFinal).at(-1)?.text || answer;
-          resolve(final || "Codex finished without a text reply.");
+          resolve(final || "Codex 已完成任务，没有返回文本。");
         }
       };
       rpc.on("event", onEvent);
@@ -234,28 +365,35 @@ export class Codex {
     result.catch(() => {});
     const closed = () =>
       fail(Error("Codex disconnected; inspect the thread before retrying."));
-    const abort = () =>
+    const interrupt = () => {
+      if (turn && !rpc.closed)
+        void rpc
+          .request("turn/interrupt", { threadId: id, turnId: turn }, 3000)
+          .catch(() => {});
+    };
+    const abort = () => {
+      interrupt();
       fail(Error("Bridge stopped; inspect the turn locally."));
+    };
     rpc.once("closed", closed);
     signal?.addEventListener("abort", abort, { once: true });
     try {
       const start = await rpc.request("turn/start", {
         threadId: id,
         ...(model ? { model } : {}),
-        input: [
-          { type: "text", text: taskText(text, preset), text_elements: [] },
-        ],
-        approvalPolicy: "on-request",
+        ...(effort ? { effort } : {}),
+        ...(this instanceof GroupCodex ? { environments: [] } : {}),
+        input: [{ type: "text", text: message, text_elements: [] }],
+        approvalPolicy,
         sandboxPolicy: sandboxFor(mode, work),
       });
       turn = start.turn?.id;
       if (!turn) throw Error("Codex did not return a turn ID.");
+      if (signal?.aborted) interrupt();
       for (const m of pending) onEvent(m);
       pending = [];
       timer = setTimeout(() => {
-        void rpc
-          .request("turn/interrupt", { threadId: id, turnId: turn }, 3000)
-          .catch(() => {});
+        interrupt();
         fail(Error("Codex turn timed out; check its state locally."));
       }, this.turnMs);
       return await result;
@@ -269,5 +407,70 @@ export class Codex {
   }
   close() {
     this.rpc?.close();
+  }
+}
+
+// Group threads are valid only on the live server that attested their
+// isolation. Never load a thread from disk or fall back to an ordinary turn.
+export class GroupCodex extends Codex {
+  isolated = new Map();
+  constructor(
+    { codexPath, model, effort, turnTimeoutMinutes, workspace },
+    options,
+  ) {
+    super(
+      {
+        codexPath,
+        model,
+        effort,
+        turnTimeoutMinutes,
+        workspace,
+        permission: "read-only",
+      },
+      options,
+    );
+  }
+  async openThread(rpc, id, onThread, { work, model }) {
+    if (id && this.isolated.get(id) === rpc) return id;
+    this.isolated.delete(id);
+    let result;
+    try {
+      result = await rpc.request("thread/start", {
+        cwd: work,
+        ...(model ? { model } : {}),
+        ...permission,
+        ephemeral: true,
+        environments: [],
+        isolatedDynamicTools: true,
+        dynamicTools: [],
+        baseInstructions:
+          "You are a conversational assistant in a QQ group. Answer in the user's language.",
+        developerInstructions:
+          "Reply with concise plain text. You have no tools, files, private chats or local account access.",
+      });
+      const { thread, sandbox } = result;
+      if (
+        result.isolatedDynamicTools !== true ||
+        thread.ephemeral !== true ||
+        thread.environments?.length !== 0 ||
+        result.instructionSources?.length !== 0 ||
+        sandbox?.type !== "readOnly" ||
+        sandbox.networkAccess !== false ||
+        !isThreadId(thread.id)
+      )
+        throw Error();
+    } catch {
+      if (isThreadId(result?.thread?.id)) await super.forget(result.thread.id);
+      throw Object.assign(Error("Codex group isolation was not confirmed."), {
+        code: "EISOLATION",
+      });
+    }
+    id = result.thread.id;
+    this.isolated.set(id, rpc);
+    await onThread(id);
+    return id;
+  }
+  async forget(id) {
+    if (this.isolated.delete(id)) await super.forget(id);
   }
 }

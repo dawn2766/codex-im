@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { isDeepStrictEqual } from "node:util";
+import { randomUUID } from "node:crypto";
 import {
   config,
   defaults,
@@ -7,8 +8,17 @@ import {
   file,
   channelName,
   acquire,
+  ensureWorkspace,
 } from "./config.mjs";
-import { notify, notifyFile, status, channel } from "./services.mjs";
+import {
+  notify,
+  notifyGroup,
+  notifyFile,
+  status,
+  channel,
+} from "./services.mjs";
+import { createGroupRouter } from "./qq-groups.mjs";
+import { detectCodex, runSetup, persistSetup } from "./setup.mjs";
 import { pairQQ } from "./qq.mjs";
 import { login } from "./weixin.mjs";
 import { serve } from "./mcp.mjs";
@@ -55,12 +65,16 @@ async function listen(name) {
   const c = await config();
   if (c.qq?.threadId && c.qq.threadId === c.weixin?.threadId)
     throw Error("Choose a different pinned thread for each channel.");
-  const workspace = await scopedDirectory(c.workspace);
+  const workspace = await scopedDirectory(await ensureWorkspace(c.workspace));
   const permission = permissionName(c[name]?.permission),
     preset = presetName(c[name]?.preset);
   const s = await channel(name, c),
     store = await makeStore(name, s.identity, c[name]?.conversationEpoch);
-  client = new Codex({ ...c, workspace, permission, model: c[name]?.model });
+  const codexPath = await detectCodex(c.codexPath);
+  if (!codexPath && c.codexPath)
+    throw Error("Codex executable missing. Re-detect it in local settings.");
+  const runtime = { ...c, workspace, codexPath };
+  client = new Codex({ ...runtime, permission });
   const relevant = (cfg) => ({
     workspace: cfg.workspace,
     codexPath: cfg.codexPath,
@@ -80,6 +94,10 @@ async function listen(name) {
     signal: ac.signal,
     permission,
     preset,
+    model: c[name].model,
+    effort: c[name].effort,
+    prompt: c[name].prompt,
+    settingsEpoch: c[name].settingsEpoch,
     verifyConfig,
     prepareFile:
       c.filesEnabled === true
@@ -90,6 +108,16 @@ async function listen(name) {
           }
         : undefined,
   });
+  const groups =
+    name === "qq"
+      ? createGroupRouter({
+          cfg: runtime,
+          service: s,
+          store,
+          signal: ac.signal,
+          verifyConfig,
+        })
+      : null;
   console.log(
     "Listening for the bound " +
       name +
@@ -102,18 +130,25 @@ async function listen(name) {
   ac.signal.throwIfAborted();
   tell("ready");
   try {
-    await s.listen((m) => bridge.accept(m), ac.signal, store);
+    await s.listen(
+      (m) => (m.group ? groups?.accept(m) : bridge.accept(m)),
+      ac.signal,
+      store,
+    );
   } finally {
     ac.abort();
     client.close();
+    await groups?.close();
     await bridge.receipts.catch(() => {});
     await bridge.active?.catch(() => {});
   }
 }
 try {
   if (cmd === "mcp") await serve();
-  else if (cmd === "setup") {
-    const { runSetup } = await import("./setup.mjs");
+  else if (cmd === "settings") {
+    const { openSettings } = await import("./runtime.mjs");
+    await openSettings();
+  } else if (cmd === "setup") {
     const result = await runSetup({ signal: ac.signal });
     if (result?.startListener) await listen(result.channel);
   } else if (cmd === "init") {
@@ -129,10 +164,17 @@ try {
       );
     const c = await config(),
       auth = await login({ signal: ac.signal });
-    const { persistSetup } = await import("./setup.mjs");
     await persistSetup({
       prior: c,
-      next: { ...c, weixin: { ...c.weixin, threadId: "" } },
+      next: {
+        ...c,
+        weixin: {
+          ...c.weixin,
+          threadId: "",
+          conversationEpoch: randomUUID(),
+          settingsEpoch: randomUUID(),
+        },
+      },
       channel: "weixin",
       auth,
     });
@@ -150,24 +192,36 @@ try {
         "For QR setup use setup. For manual pairing supply TERNPOST_QQ_SECRET locally.",
       );
     const owner = await pairQQ(c.qq?.appId, secret, { signal: ac.signal });
-    const { persistSetup } = await import("./setup.mjs");
     await persistSetup({
       prior: c,
-      next: { ...c, qq: { ...c.qq, owner, threadId: "" } },
+      next: {
+        ...c,
+        qq: {
+          ...c.qq,
+          owner,
+          groups: [],
+          threadId: "",
+          conversationEpoch: randomUUID(),
+          settingsEpoch: randomUUID(),
+        },
+      },
       channel: "qq",
       auth: { secret },
     });
     console.log("QQ owner bound. No message was sent.");
   } else if (cmd === "notify")
     console.log(await notify(channelName(name), args.join(" ")));
-  else if (cmd === "notify-file") {
+  else if (cmd === "notify-group") {
+    const member = args[0] === "--mention" ? args.splice(0, 2)[1] : undefined;
+    console.log(await notifyGroup(name, args.join(" "), member));
+  } else if (cmd === "notify-file") {
     if (args.length !== 1)
       throw Error('Use notify-file qq|weixin "path/to/file" (one path).');
     console.log(await notifyFile(channelName(name), args[0]));
   } else if (cmd === "listen") await listen(name);
   else {
     console.log(
-      "Codex IM\n  setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
+      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group ALIAS [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }

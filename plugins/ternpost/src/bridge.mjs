@@ -1,6 +1,41 @@
+import { createHash } from "node:crypto";
 import { readState, save, stateFile } from "./config.mjs";
 import { truncate } from "./net.mjs";
-import { presetName, permissionName, PRESETS } from "./permissions.mjs";
+import {
+  presetName,
+  permissionName,
+  modelName,
+  effortName,
+  promptText,
+  EFFORTS,
+  PRESETS,
+} from "./permissions.mjs";
+
+const help = [
+  "直接发文字交给 Codex。下列指令只影响当前私聊。",
+  "/new 新对话 · /stop 停止任务",
+  "/status 运行状态 · /config 当前配置",
+  "/model [模型 ID] · /effort [推理强度]",
+  "/permission [read | write | full] 不超过本机上限",
+  "/preset [assistant | reviewer | developer]",
+  "/prompt [身份提示词] · /prompt clear 清除",
+  "/reset 恢复本机模型、强度和身份，保留当前权限",
+  "/file 相对路径（需本机开启文件导出）",
+  "省略参数可查看选项，/model default 和 /effort default 恢复本机设置。",
+].join("\n");
+
+const aliases = {
+  read: "read-only",
+  write: "workspace-write",
+  full: "danger-full-access",
+};
+const validators = {
+  preset: presetName,
+  model: modelName,
+  effort: effortName,
+  prompt: promptText,
+  permission: permissionName,
+};
 export async function makeStore(channel, identity, conversationEpoch) {
   let data = await readState(channel, identity),
     tail = Promise.resolve();
@@ -35,6 +70,10 @@ export class Bridge {
     signal,
     permission = "read-only",
     preset = "assistant",
+    model = "",
+    effort = "",
+    prompt = "",
+    settingsEpoch = "",
     prepareFile,
     verifyConfig,
   }) {
@@ -44,30 +83,213 @@ export class Bridge {
       codex,
       configuredThread,
       signal,
-      permission: permissionName(permission),
-      initialPreset: presetName(preset),
       prepareFile,
       verifyConfig,
     });
+    this.local = {
+      permission: permissionName(permission),
+      preset: presetName(preset),
+      model: modelName(model),
+      effort: effortName(effort),
+      prompt: promptText(prompt),
+    };
+    // Do not copy the local identity prompt into the channel state. Binding
+    // overrides to the local revision also invalidates them on a GUI reset.
+    this.revision = createHash("sha256")
+      .update(JSON.stringify([settingsEpoch, this.local]))
+      .digest("hex");
+    const saved = store.data;
+    this.options = { ...this.local };
+    if (saved.overrides?.revision === this.revision) {
+      for (const [key, validate] of Object.entries(validators)) {
+        const v = saved.overrides.values?.[key];
+        if (v !== undefined) this.options[key] = validate(v, permission);
+      }
+    } else if (
+      !settingsEpoch &&
+      !saved.overrides &&
+      saved.presetBase === preset &&
+      Object.hasOwn(PRESETS, saved.preset)
+    ) {
+      this.options.preset = saved.preset;
+    }
     this.receipts = Promise.resolve();
     this.busy = false;
     this.active = null;
     this.queueSize = 0;
   }
   get preset() {
-    const s = this.store.data;
-    return s.presetBase === this.initialPreset &&
-      Object.hasOwn(PRESETS, s.preset)
-      ? s.preset
-      : this.initialPreset;
+    return this.options.preset;
+  }
+  get permission() {
+    return this.options.permission;
+  }
+  async change(patch) {
+    const next = { ...this.options, ...patch };
+    const values = Object.fromEntries(
+      Object.entries(next).filter(([k, v]) => v !== this.local[k]),
+    );
+    await this.store.update({ overrides: { revision: this.revision, values } });
+    this.options = next;
+  }
+  summary() {
+    const { model, effort, prompt, preset, permission } = this.options;
+    return [
+      "Codex IM: " + (this.busy ? "执行中 (working)" : "就绪"),
+      "模型 " + (model || "Codex 默认") + " · 推理 " + (effort || "默认"),
+      "权限 " + permission + "（上限 " + this.local.permission + "）",
+      "角色 " + preset + " · 身份提示词" + (prompt ? "已设置" : "未设置"),
+      "文件导出" + (this.prepareFile ? "已开启" : "已关闭"),
+      "对话" +
+        (this.configuredThread
+          ? "已固定"
+          : this.store.data.thread
+            ? "已连接"
+            : "待新建"),
+    ].join("\n");
+  }
+  async setPermission(arg) {
+    const usage =
+      "权限 " +
+      this.permission +
+      "，本机上限 " +
+      this.local.permission +
+      "。可选 /permission read、write 或 full。";
+    const match =
+      /^(read|read-only|write|workspace-write|full|danger-full-access)( confirm)?$/.exec(
+        arg,
+      );
+    if (!match) return usage;
+    const value = aliases[match[1]] || match[1];
+    try {
+      permissionName(value, this.local.permission);
+    } catch {
+      return "超过本机授权上限，请先在电脑上调整权限。\n" + usage;
+    }
+    if (
+      value === "danger-full-access" &&
+      this.permission !== value &&
+      !(match[2] && Date.now() < this.confirmUntil)
+    ) {
+      this.confirmUntil = Date.now() + 60_000;
+      return "完全权限允许在电脑上运行命令、读写工作区外文件并联网，无需逐次审批。确认请在 60 秒内发送 /permission full confirm。";
+    }
+    this.confirmUntil = 0;
+    await this.change({ permission: value });
+    return "当前权限 " + value + "，下一次任务生效。";
+  }
+  async selectModel(cmd, arg) {
+    let models = [];
+    try {
+      models = await this.codex.models();
+    } catch {
+      // A temporarily unavailable catalog must not block a known model ID.
+    }
+    const current = this.options.model;
+    const selected = models.find((m) =>
+      current ? m.id === current : m.isDefault,
+    );
+    const choices = selected?.efforts?.length ? selected.efforts : EFFORTS;
+    if (cmd === "/effort") {
+      const usage =
+        "当前推理强度 " +
+        (this.options.effort || "默认") +
+        "。可选 /effort " +
+        choices.join(" | ") +
+        " | default";
+      if (!arg) return usage;
+      const effort = arg === "default" ? this.local.effort : arg;
+      if (effort && !choices.includes(effort))
+        return "该模型不支持此强度。\n" + usage;
+      await this.change({ effort });
+      return "推理强度 " + (effort || "默认") + "。";
+    }
+    const usage =
+      "当前模型 " +
+      (current || "Codex 默认") +
+      "。发送 /model 模型ID 或 /model default。\n" +
+      (models.length
+        ? models.map((m) => m.id).join("\n")
+        : "暂时无法读取模型列表，可直接指定模型 ID。");
+    if (!arg) return usage;
+    let model;
+    try {
+      model = modelName(arg === "default" ? this.local.model : arg);
+    } catch {
+      return "模型 ID 格式无效。\n" + usage;
+    }
+    const target = models.find((m) => (model ? m.id === model : m.isDefault));
+    if (models.length && !target && arg !== "default")
+      return "当前模型列表中没有该 ID。\n" + usage;
+    const effort = this.options.effort;
+    const reset =
+      effort && target?.efforts.length && !target.efforts.includes(effort);
+    await this.change({ model, ...(reset ? { effort: "" } : {}) });
+    return (
+      "模型 " +
+      (model || "Codex 默认") +
+      "。" +
+      (reset ? "原推理强度不适用，已恢复模型默认值。" : "")
+    );
+  }
+  async command(cmd, arg) {
+    if (cmd === "/permission") return this.setPermission(arg);
+    if (cmd === "/model" || cmd === "/effort")
+      return this.selectModel(cmd, arg);
+    if (cmd === "/preset") {
+      if (!Object.hasOwn(PRESETS, arg))
+        return (
+          "当前角色 " +
+          this.preset +
+          "。可选 /preset assistant、reviewer 或 developer。"
+        );
+      await this.change({ preset: arg });
+      return "当前角色 " + arg + "，权限不变。";
+    }
+    if (cmd === "/prompt") {
+      if (!arg)
+        return (
+          "当前身份提示词\n" +
+          (this.options.prompt || "未设置") +
+          "\n发送 /prompt 提示词 设置，/prompt clear 清除，/prompt default 恢复本机设置。"
+        );
+      let prompt;
+      try {
+        prompt = promptText(
+          arg === "clear" ? "" : arg === "default" ? this.local.prompt : arg,
+        );
+      } catch {
+        return "提示词最多 2,000 个字符，请去掉控制字符。";
+      }
+      await this.change({ prompt });
+      return (
+        (prompt ? "已更新" : "已清除") +
+        "身份提示词。需要清空旧上下文时请发 /new。"
+      );
+    }
+    if (cmd === "/reset" && !arg) {
+      await this.change({ ...this.local, permission: this.permission });
+      return "已恢复本机模型、推理强度和身份，权限不变。\n" + this.summary();
+    }
+    if (cmd === "/new" && !arg) {
+      if (this.configuredThread)
+        return "本机已固定对话，请在电脑上解除固定后再试。";
+      const id = this.store.data.thread;
+      await this.store.update({ thread: null });
+      if (id) await this.codex.forget?.(id);
+      return "下一条消息将开启新对话。模型、权限和身份设置保持不变。";
+    }
+    return "未识别的指令，请发 /help 查看用法。";
   }
   accept(m) {
     // Ignore foreign senders before disk, reply or Codex.
     if (
       this.signal?.aborted ||
+      m.group ||
       m.sender !== this.service.owner ||
       !m.id ||
-      !m.text?.trim() ||
+      typeof m.text !== "string" ||
+      !m.text.trim() ||
       this.queueSize >= 32
     )
       return Promise.resolve();
@@ -88,84 +310,39 @@ export class Bridge {
       ...(m.reply ? { reply: m.reply } : {}),
     }));
     if (this.verifyConfig && !(await this.verifyConfig()))
-      return this.reply(
-        "Local settings changed; restart this listener before continuing.",
-        m.reply,
-      );
+      return this.reply("本机设置已更改，请重启监听后继续。", m.reply);
     const text = m.text.trim();
-    if (text === "/status")
-      return this.reply(
-        "Codex IM: " +
-          (this.busy ? "Codex is working." : "ready.") +
-          " Role=" +
-          this.preset +
-          "; permission=" +
-          this.permission +
-          ".",
-        m.reply,
-      );
-    if (text === "/help")
-      return this.reply(
-        "Send a task as plain text. /status, /preset [assistant|reviewer|developer], /new, /file <path>. Permissions and identity can only be configured locally.",
-        m.reply,
-      );
-    if (text === "/preset")
-      return this.reply(
-        "Current role: " +
-          this.preset +
-          ". Choose /preset assistant, /preset reviewer, or /preset developer. Permissions do not change.",
-        m.reply,
-      );
+    if (Array.from(text).length > 6000)
+      return this.reply("消息太长，请缩短到 6,000 个字符以内。", m.reply);
+    const [cmd] = text.split(/\s+/, 1);
+    const arg = text.slice(cmd.length).trim();
+    if (cmd !== "/permission") this.confirmUntil = 0;
+    if (text === "/status" || text === "/config")
+      return this.reply(this.summary(), m.reply);
+    if (text === "/help") return this.reply(help, m.reply);
+    if (text === "/stop") {
+      if (!this.taskController)
+        return this.reply("当前没有执行中的 Codex 任务。", m.reply);
+      this.taskController.abort();
+      return this.reply("已请求中断任务。已执行的操作不会撤销。", m.reply);
+    }
     if (this.busy)
-      return this.reply(
-        "Codex IM: one request is running; send again after it finishes.",
-        m.reply,
-      );
-    if (text.startsWith("/preset ")) {
-      const choice = text.slice(8).trim();
-      if (!Object.hasOwn(PRESETS, choice))
-        return this.reply("Choose assistant, reviewer, or developer.", m.reply);
-      await this.store.update({
-        preset: choice,
-        presetBase: this.initialPreset,
-      });
-      return this.reply(
-        "Role: " +
-          choice +
-          ". Local permission remains " +
-          this.permission +
-          ".",
-        m.reply,
-      );
-    }
-    if (text === "/new") {
-      if (this.configuredThread)
+      return this.reply("已有任务在执行，请等待完成或发送 /stop。", m.reply);
+    if (cmd === "/file") {
+      if (!arg || !this.prepareFile)
         return this.reply(
-          "A thread is pinned by local configuration. Change it locally first.",
-          m.reply,
-        );
-      await this.store.update({ thread: null });
-      return this.reply(
-        "Next plain-text task starts a new conversation.",
-        m.reply,
-      );
-    }
-    if (text === "/file" || text.startsWith("/file ")) {
-      const request = text.slice(5).trim();
-      if (!request || !this.prepareFile)
-        return this.reply(
-          "Choose an export file in local setup, then send /file relative/path.ext.",
+          "请先在本机启用文件导出，然后发送 /file 相对路径。",
           m.reply,
         );
       this.begin(async () => {
         try {
-          const descriptor = await this.prepareFile(request);
+          const descriptor = await this.prepareFile(arg);
           this.signal?.throwIfAborted();
           await this.service.sendFile(descriptor, m.reply, this.signal);
-        } catch (e) {
+        } catch {
           if (!this.signal?.aborted)
             await this.reply(
-              "Native file was not confirmed. Verify the allowed directory, file size and messaging permission locally. Do not assume it was delivered.",
+              "未确认文件送达，请检查导出目录、文件大小和消息权限后再试。",
               m.reply,
             );
         }
@@ -173,12 +350,13 @@ export class Bridge {
       return;
     }
     if (text.startsWith("/"))
-      return this.reply(
-        "Unrecognized command. Send /help, or use plain text for a task.",
-        m.reply,
-      );
-    if (Array.from(text).length > 6000)
-      return this.reply("Please use 6,000 characters or fewer.", m.reply);
+      return this.reply(truncate(await this.command(cmd, arg)), m.reply);
+
+    const controller = new AbortController();
+    this.taskController = controller;
+    const signal = this.signal
+      ? AbortSignal.any([controller.signal, this.signal])
+      : controller.signal;
     this.begin(async () => {
       let output;
       try {
@@ -186,14 +364,16 @@ export class Bridge {
           this.configuredThread || this.store.data.thread,
           text,
           (id) => this.store.update({ thread: id }),
-          this.signal,
-          { preset: this.preset },
+          signal,
+          this.options,
         );
       } catch {
         output =
-          "The request did not finish normally. Check your local Codex thread and bridge configuration before retrying.";
+          "任务未正常结束。请先检查本机 Codex 对话、模型和权限。可发 /config 查看设置，或用 /new 开启新对话。";
+      } finally {
+        this.taskController = null;
       }
-      if (!this.signal?.aborted) await this.reply(truncate(output), m.reply);
+      if (!signal.aborted) await this.reply(truncate(output), m.reply);
     });
   }
   begin(task) {

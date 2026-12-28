@@ -131,7 +131,16 @@ export function createStartup(
     const enabled = channels.filter(
       (c) => p?.version === 1 && typeof p?.channels?.[c] === "string",
     );
-    return { supported, enabled: enabled.length > 0, channels: enabled };
+    const ready = [];
+    for (const c of enabled) {
+      if ((await scope(c).catch(() => null)) === p.channels[c]) ready.push(c);
+    }
+    return {
+      supported,
+      enabled: enabled.length > 0,
+      channels: ready,
+      ...(ready.length !== enabled.length ? { stale: true } : {}),
+    };
   }
   function set({ enabled }) {
     return one(async () => {

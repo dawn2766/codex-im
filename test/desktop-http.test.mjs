@@ -107,6 +107,19 @@ test("only authenticated, same-origin JSON actions are routed; reads cannot chan
     ["answer", { value: "x".repeat(1000) }, h, 400],
     ["pair", { channel: "qq", replace: "false" }, h, 400],
     ["browse", { kind: "anything" }, h, 400],
+    ["models", { codexPath: "untrusted" }, h, 400],
+    [
+      "config",
+      { revision: "a", config: {}, restart: ["unknown"], allowFull: true },
+      h,
+      400,
+    ],
+    [
+      "config",
+      { revision: "a", config: {}, restart: ["qq"], allowFull: "true" },
+      h,
+      400,
+    ],
     ["other", {}, h, 404],
   ]) {
     assert.equal((await w.request(name, body, headers)).status, status, name);
@@ -121,8 +134,9 @@ test("only authenticated, same-origin JSON actions are routed; reads cannot chan
     200,
   );
   assert.equal((await w.request("start", { channel: "qq" }, h)).status, 200);
+  assert.equal((await w.request("models", {}, h)).status, 200);
   assert.equal((await w.request("quit", {}, h)).status, 200);
-  assert.equal(w.calls.length, 3);
+  assert.equal(w.calls.length, 4);
 });
 test("static control-room files have explicit paths and MIME types", async (t) => {
   const w = await example(t);

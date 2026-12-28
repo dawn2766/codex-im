@@ -39,7 +39,11 @@ export async function jsonRequest(
     try {
       err = await r.json();
     } catch {}
-    throw new ApiError(service, r.status, err?.code ?? err?.errcode);
+    throw new ApiError(
+      service,
+      r.status,
+      err?.err_code ?? err?.code ?? err?.errcode,
+    );
   }
   const s = await r.text();
   // iLink message_id may exceed JS safe integer range. Keep the exact wire id.
@@ -56,9 +60,16 @@ export async function jsonRequest(
   if (
     (j?.errcode && Number(j.errcode) !== 0) ||
     (j?.ret && Number(j.ret) !== 0) ||
-    (service === "QQ" && Number(j?.code) > 0)
+    (service === "QQ" &&
+      (Number(j?.code || 0) !== 0 || Number(j?.err_code || 0) !== 0))
   )
-    throw new ApiError(service, r.status, j.errcode || j.ret || j.code);
+    throw new ApiError(
+      service,
+      r.status,
+      j.errcode || j.ret || j.err_code || j.code,
+    );
+  if (!j || typeof j !== "object" || Array.isArray(j))
+    throw Error(service + " returned an invalid response.");
   return j;
 }
 export function truncate(text, n = 1750) {

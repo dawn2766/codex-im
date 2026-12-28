@@ -12,8 +12,8 @@ Open Codex IM from the desktop or Start. Choose a workspace, save, pair your acc
 打开桌面或开始菜单的 Codex IM，选择并保存工作区，扫码绑定本人账号，再启动相应通道。
 Closing the browser window does not stop a running listener. Stop the channel inside the control room.
 关闭控制台窗口不影响已启动的监听；需要暂停接收时，请在界面中停止通道。睡眠、关机、断网时不能接收。
-The companion's GUI is separate from the native Codex plugin (the three MCP tools). Install that plugin in Codex separately if needed; use the README guide.
-桌面控制台和 Codex 内置的三项 MCP 工具是两个安装入口；如需在 Codex 会话内发送通知，请按照仓库 README 安装原生插件。
+The companion's GUI is separate from the native Codex plugin (five MCP tools). Install that plugin in Codex separately if needed; use the README guide.
+桌面控制台和 Codex 内置的五项 MCP 工具是两个安装入口；如需在 Codex 会话内发送通知，请按照仓库 README 安装原生插件。
 
 Legacy-compatible app location: %LOCALAPPDATA%\Programs\Ternpost\app
 Account and configuration: %LOCALAPPDATA%\ternpost (or an existing custom TERNPOST_HOME); never included in updates.

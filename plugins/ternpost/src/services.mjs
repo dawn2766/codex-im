@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import {
   channelName,
   config,
@@ -9,6 +9,7 @@ import {
   file,
 } from "./config.mjs";
 import { qqChannel } from "./qq.mjs";
+import { groupList } from "./qq-groups.mjs";
 import { weixinChannel } from "./weixin.mjs";
 import { readExport, fileLimitMiB } from "./files.mjs";
 
@@ -21,28 +22,61 @@ export async function channel(name, cfg) {
       })
     : weixinChannel(await weixinAuth());
 }
-async function destination(name, cfg, serviceFactory = channel) {
-  const service = await serviceFactory(channelName(name), cfg);
-  const state = await readState(name, service.identity);
-  return { service, context: name === "weixin" ? state.reply : undefined };
+// A file snapshot can take long enough for the binding or export permission to
+// change. Pin both atomic files around selection and credential lookup.
+async function revision(name) {
+  const identity = async (key) => {
+    try {
+      const s = await stat(file(key), { bigint: true });
+      return [s.dev, s.ino, s.size, s.ctimeNs].join(":");
+    } catch (e) {
+      if (e.code === "ENOENT") return "";
+      throw e;
+    }
+  };
+  const [binding, settings, busy] = await Promise.all([
+    identity(name + ".auth.json"),
+    identity("config.json"),
+    identity("setup-commit.lock"),
+  ]);
+  if (busy) throw Error("A settings change is in progress.");
+  return binding + "/" + settings;
+}
+async function destination(name, { cfg, serviceFactory = channel }, request) {
+  channelName(name);
+  const expected = await revision(name);
+  cfg ??= await config();
+  const attachment =
+    request === undefined ? undefined : await readExport(cfg, name, request);
+  const service = await serviceFactory(name, cfg);
+  const context =
+    name === "weixin"
+      ? (await readState(name, service.identity)).reply
+      : undefined;
+  if (expected !== (await revision(name)))
+    throw Error("Binding or settings changed. Delivery cancelled.");
+  return { service, context, attachment };
 }
 const accepted =
   "Accepted by the service; delivery to the phone is not independently confirmed.";
-export async function notify(name, text) {
-  const { service, context } = await destination(name, await config());
-  await service.send(text, context);
+export async function notify(name, text, options = {}) {
+  const { service, context } = await destination(name, options);
+  await service.send(text, context, undefined, { proactive: true });
   return accepted;
 }
-export async function notifyFile(
-  name,
-  request,
-  { cfg, serviceFactory = channel } = {},
-) {
-  channelName(name);
-  cfg ??= await config();
-  const attachment = await readExport(cfg, name, request);
-  const { service, context } = await destination(name, cfg, serviceFactory);
-  await service.sendFile(attachment, context);
+export async function notifyGroup(alias, text, member, options = {}) {
+  const { service } = await destination("qq", options);
+  await service.sendGroup(alias, text, member);
+  return accepted;
+}
+export async function notifyFile(name, request, options = {}) {
+  if (typeof request !== "string") throw Error("Specify one file.");
+  const { service, context, attachment } = await destination(
+    name,
+    options,
+    request,
+  );
+  await service.sendFile(attachment, context, undefined, { proactive: true });
   return (
     "Native file " +
     attachment.name +
@@ -66,6 +100,9 @@ export async function status() {
       validId(c.qq?.owner) &&
       (!!process.env.TERNPOST_QQ_SECRET || (await exists("qq.auth.json"))),
     weixinPaired: await exists("weixin.auth.json"),
+    qqNotificationGroups: groupList(c.qq.groups)
+      .filter((g) => g.notify)
+      .map((g) => g.alias),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
     turnTimeoutMinutes: c.turnTimeoutMinutes,
     initialPresets: { qq: c.qq?.preset, weixin: c.weixin?.preset },

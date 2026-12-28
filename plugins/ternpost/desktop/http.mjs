@@ -16,6 +16,7 @@ const channels = ["qq", "weixin"];
 function valid(name, b) {
   switch (name) {
     case "state":
+    case "models":
     case "detect":
     case "cancel":
     case "quit":
@@ -39,7 +40,12 @@ function valid(name, b) {
       );
     case "config":
       return (
-        fields(b, ["revision", "config"]) &&
+        (fields(b, ["revision", "config"]) ||
+          (fields(b, ["revision", "config", "restart", "allowFull"]) &&
+            Array.isArray(b.restart) &&
+            b.restart.length <= channels.length &&
+            b.restart.every((n) => channels.includes(n)) &&
+            typeof b.allowFull === "boolean")) &&
         typeof b.revision === "string" &&
         b.revision.length <= 160 &&
         single(b.config)
@@ -69,7 +75,7 @@ const types = new Map([
 ]);
 const loading = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Codex IM · 本机控制台</title>
-<link rel="icon" href="/icon.png"><body><main><h1>Codex IM · 本机控制台</h1><p id="notice" role="status">请从桌面快捷方式打开控制台。Open Codex IM from its desktop shortcut.</p></main><script src="/signin.js" defer></script></body></html>`;
+<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/app.css"><body class="signin"><main><img src="/logo.svg" width="48" height="48" alt=""><h1>Codex IM</h1><p id="notice" role="status">请在 Codex 中打开插件设置，或使用本机快捷方式。Open settings from Codex or the local shortcut.</p></main><script src="/signin.js" defer></script></body></html>`;
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 async function body(req) {
@@ -81,7 +87,8 @@ async function body(req) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of req) {
-    if ((bytes += chunk.length) > 24_576) throw bad(413, "Request too large.");
+    if ((bytes += chunk.length) > 96 * 1024)
+      throw bad(413, "Request too large.");
     chunks.push(chunk);
   }
   try {
@@ -165,7 +172,7 @@ export async function openHttp({
           (req.headers["sec-fetch-site"] &&
             req.headers["sec-fetch-site"] !== "same-origin")
         )
-          throw bad(403, "Open the local control room from its shortcut.");
+          throw bad(403, "Reopen settings from Codex.");
         if (path === "/api/login") {
           const b = await body(req);
           if (
@@ -189,12 +196,12 @@ export async function openHttp({
           );
         }
         if (!signedIn)
-          throw bad(401, "Session expired. Reopen Codex IM from the shortcut.");
+          throw bad(401, "Session expired. Reopen settings from Codex.");
         // Cookies are shared across loopback ports; the separate tab proof is scoped to this origin.
         if (req.headers["x-ternpost-csrf"] !== entry.csrf)
-          throw bad(401, "Reopen Codex IM from its shortcut.");
+          throw bad(401, "Reopen settings from Codex.");
         const name =
-          /^\/api\/(state|start|stop|pair|answer|cancel|unbind|detect|config|quit|browse|startup)$/.exec(
+          /^\/api\/(state|start|stop|pair|answer|cancel|unbind|detect|models|config|quit|browse|startup)$/.exec(
             path,
           )?.[1];
         if (!name) throw bad(404, "Not found.");

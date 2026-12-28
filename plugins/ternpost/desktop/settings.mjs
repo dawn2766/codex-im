@@ -1,10 +1,13 @@
 // Local control-room domain. Never exposes provider responses, credentials, or owner IDs.
 import { access, realpath, rename, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
+import { qrRequire as require } from "../src/runtime.mjs";
 import path from "node:path";
 import {
   config as read,
+  defaultWorkspace,
+  ensureWorkspace,
   file,
   validId,
   acquire,
@@ -14,6 +17,8 @@ import {
   presetName,
   permissionName,
   modelName,
+  effortName,
+  promptText,
   scopedDirectory,
   sameOrInside,
 } from "../src/permissions.mjs";
@@ -22,13 +27,13 @@ import {
   fileLimitMiB,
   exportDirectory,
 } from "../src/files.mjs";
-import { turnBudget } from "../src/codex.mjs";
+import { listModels, turnBudget } from "../src/codex.mjs";
+import { groupList, groupCandidates } from "../src/qq-groups.mjs";
 import { detectCodex, persistSetup } from "../src/setup.mjs";
 import { provisionQQ, pairQQ } from "../src/qq.mjs";
 import { login } from "../src/weixin.mjs";
 import { reapDeadDesktopLock } from "./supervisor.mjs";
 
-const require = createRequire(import.meta.url);
 export class SettingsError extends Error {
   constructor(message, statusCode = 400) {
     super(message);
@@ -76,6 +81,9 @@ function publicConfig(c) {
     permission: c[n].permission,
     preset: c[n].preset,
     model: c[n].model || "",
+    effort: c[n].effort || "",
+    prompt: c[n].prompt || "",
+    ...(n === "qq" ? { groups: groupList(c.qq.groups) } : {}),
   });
   return {
     workspace: c.workspace,
@@ -97,33 +105,43 @@ async function exists(name) {
     throw e;
   }
 }
-async function directory(s) {
+async function directory(s, workspace = false) {
   const v = safeString(s);
   if (!v) return "";
   try {
-    return await scopedDirectory(validFilenameRequest(v));
+    validFilenameRequest(v);
+    if (workspace) await ensureWorkspace(v);
+    return await scopedDirectory(v);
   } catch {
     bad(
-      "Select an existing, dedicated local folder (not the drive or home folder).",
+      "请选用已存在的独立目录，不能选择整个磁盘或用户目录。Choose an existing dedicated folder.",
     );
   }
 }
 async function validate(input, prior, detect) {
   record(input, fields);
-  for (const n of channels) record(input[n], ["permission", "preset", "model"]);
+  for (const n of channels)
+    record(
+      input[n],
+      ["permission", "preset", "model"],
+      ["prompt", "effort", ...(n === "qq" ? ["groups"] : [])],
+    );
   if (typeof input.filesEnabled !== "boolean")
     bad("Choose whether file export is enabled.");
-  const workspace = await directory(input.workspace),
+  const workspace = await directory(input.workspace, true),
     fileRoot = await directory(input.fileRoot);
   if (workspace) {
-    const home = await realpath(path.dirname(file("config.json")));
+    const privateDir = path.dirname(file("config.json"));
+    const home = await realpath(privateDir).catch(() =>
+      path.resolve(privateDir),
+    );
     if (sameOrInside(workspace, home) || sameOrInside(home, workspace))
       bad(
-        "Choose a workspace separate from Codex IM's private settings and credentials.",
+        "工作区与本机凭据目录必须分开。Keep the workspace separate from IM credentials.",
       );
   }
   if (input.filesEnabled && !workspace && !fileRoot)
-    bad("Choose an export directory before enabling file delivery.");
+    bad("请先选择导出目录。Select an export directory first.");
   const codexPath = safeString(input.codexPath);
   if (codexPath) {
     const win = process.platform === "win32",
@@ -138,7 +156,9 @@ async function validate(input, prior, detect) {
       (win ? base.toLowerCase() !== "codex.exe" : base !== "codex") ||
       (await detect(codexPath)) !== codexPath
     )
-      bad("Select an existing Codex executable or leave it empty to use PATH.");
+      bad(
+        "请指定 Codex 可执行文件的绝对路径，或留空自动查找。Choose the Codex executable or leave blank.",
+      );
   }
   const next = {
     ...prior,
@@ -158,7 +178,7 @@ async function validate(input, prior, detect) {
       });
     } catch {
       bad(
-        "Choose a dedicated export directory outside credential, metadata and Codex IM private-state folders.",
+        "导出目录不能位于凭据或私有配置目录。Choose an export folder outside credential and private-state directories.",
       );
     }
   }
@@ -176,17 +196,39 @@ async function validate(input, prior, detect) {
     for (const n of channels) {
       for (const k of ["permission", "preset", "model"])
         if (typeof input[n][k] !== "string") throw Error();
-      next[n] = {
-        ...prior[n],
-        ...(moved ? { threadId: "", conversationEpoch: epoch } : {}),
+      const profile = {
         permission: permissionName(input[n].permission),
         preset: presetName(input[n].preset),
         model: modelName(input[n].model),
+        effort: effortName(
+          input[n].effort === undefined ? prior[n].effort : input[n].effort,
+        ),
+        prompt: promptText(
+          input[n].prompt === undefined ? prior[n].prompt : input[n].prompt,
+        ),
+      };
+      const changed = Object.keys(profile).some(
+        (k) => profile[k] !== (prior[n][k] ?? ""),
+      );
+      next[n] = {
+        ...prior[n],
+        ...(moved ? { threadId: "", conversationEpoch: epoch } : {}),
+        ...(changed || moved ? { settingsEpoch: randomUUID() } : {}),
+        ...profile,
       };
     }
   } catch {
     bad(
-      "Check the permission, role, model, file limit (1–100 MiB), and turn timeout (1–180 minutes).",
+      "请检查权限、模型、推理强度、提示词（最多 2000 字）、文件大小和超时。Check model, effort, permissions, prompt and limits.",
+    );
+  }
+  try {
+    next.qq.groups = groupList(
+      input.qq.groups === undefined ? prior.qq.groups : input.qq.groups,
+    );
+  } catch {
+    bad(
+      "请核对群与成员 OpenID、唯一别名和推送设置。Check group/member IDs, unique aliases and notification settings.",
     );
   }
   return next;
@@ -295,6 +337,7 @@ export function createSettings(overrides = {}) {
   const ops = {
     read,
     detect: detectCodex,
+    listModels,
     persist: persistSetup,
     lock,
     qq: provisionQQ,
@@ -314,7 +357,7 @@ export function createSettings(overrides = {}) {
     if (closed || writing || job?.running)
       bad("Finish or cancel the current operation first.", 409);
   }
-  async function edit(fn, { background = false, channel } = {}) {
+  async function edit(fn, { background = false, channel, beforeLock } = {}) {
     idle();
     writing = true;
     editDone = new Promise((resolve) => {
@@ -322,7 +365,7 @@ export function createSettings(overrides = {}) {
     });
     let release;
     try {
-      release = await ops.lock(channel);
+      release = await ops.lock(beforeLock ? await beforeLock() : channel);
       if (closed) bad("The manager is closing.", 409);
       const result = await fn();
       if (!background) return result;
@@ -416,7 +459,7 @@ export function createSettings(overrides = {}) {
         if (!validId(owner)) throw Error();
       }
       auth = { secret: r.secret };
-      entry = { ...entry, appId: r.appId, owner };
+      entry = { ...entry, appId: r.appId, owner, groups: [] };
     }
     signal.throwIfAborted();
     j.view = { channel, status: "saving" };
@@ -436,7 +479,11 @@ export function createSettings(overrides = {}) {
     if (job === j) job = null;
     return { ok: true };
   }
+  let querying;
   return {
+    get writing() {
+      return writing;
+    },
     async snapshot() {
       const c = await ops.read();
       const [qq, wx] = await Promise.all([
@@ -445,6 +492,8 @@ export function createSettings(overrides = {}) {
       ]);
       return {
         config: publicConfig(c),
+        defaultWorkspace: defaultWorkspace(),
+        groupCandidates: await groupCandidates(c.qq).catch(() => []),
         revision: revision(c),
         bound: {
           qq:
@@ -460,16 +509,116 @@ export function createSettings(overrides = {}) {
       const current = await ops.read();
       return { path: await ops.detect(current.codexPath) };
     },
-    async configure(body) {
-      record(body, ["config", "revision"]);
-      return edit(async () => {
-        const prior = await ops.read();
+    // Only run an executable from the persisted configuration or local detection.
+    // Coalesce concurrent tabs, and never query the catalog on a status poll.
+    async models() {
+      return (querying ??= (async () => {
+        try {
+          const c = await ops.read();
+          const codexPath = await ops.detect(c.codexPath);
+          if (!codexPath) throw Error();
+          return { models: await ops.listModels({ codexPath }) };
+        } catch {
+          bad(
+            "无法从 Codex 获取模型。请检查可执行文件或手动填写模型 ID。Check the Codex executable or enter a model ID.",
+            503,
+          );
+        }
+      })().finally(() => {
+        querying = null;
+      }));
+    },
+    async configure(body, supervisor) {
+      record(body, ["config", "revision"], ["restart", "allowFull"]);
+      const restart = body.restart ?? [];
+      if (
+        !Array.isArray(restart) ||
+        restart.length > channels.length ||
+        restart.some((n) => !channels.includes(n)) ||
+        (body.allowFull !== undefined && typeof body.allowFull !== "boolean")
+      )
+        bad("Invalid local confirmation.");
+      let prior,
+        next,
+        committed = false;
+      const stopped = [],
+        restartFailed = [];
+      const prepare = async () => {
+        prior = await ops.read();
         if (body.revision !== revision(prior))
-          bad("Settings changed. Reload before saving.", 409);
-        const next = await validate(body.config, prior, ops.detect);
-        await ops.persist({ prior, next, channel: "qq" });
-        return { ok: true };
-      });
+          bad(
+            "本机配置已更新，请重新载入。Settings changed. Reload before saving.",
+            409,
+          );
+        next = await validate(body.config, prior, ops.detect);
+        const old = publicConfig(prior),
+          updated = publicConfig(next);
+        const shared = fields.some(
+          (k) => !channels.includes(k) && old[k] !== updated[k],
+        );
+        const affected = channels.filter(
+          (n) => shared || !isDeepStrictEqual(updated[n], old[n]),
+        );
+        for (const n of channels) if (!affected.includes(n)) next[n] = prior[n];
+        if (
+          !body.allowFull &&
+          affected.some((n) => next[n].permission === "danger-full-access")
+        )
+          bad(
+            "请先在本机确认完全权限风险。Confirm full access on this computer.",
+          );
+        // Stop only explicitly acknowledged, managed channels, after validation.
+        // The exclusive locks and persistSetup's revision check guard the commit.
+        if (supervisor) {
+          const pause = [];
+          for (const n of affected) {
+            const { state } = await supervisor.status(n);
+            if (["stopped", "error"].includes(state)) continue;
+            if (
+              !restart.includes(n) ||
+              !["running", "retrying", "starting"].includes(state)
+            )
+              bad(
+                "接收状态已变化或由其他进程管理，请刷新确认。Listener changed or is externally managed.",
+                409,
+              );
+            pause.push(n);
+          }
+          for (const n of pause) {
+            await supervisor.stop(n);
+            stopped.push(n);
+          }
+        }
+        return affected.length === 1 ? affected[0] : undefined;
+      };
+      try {
+        await edit(
+          async () => {
+            if (revision(await ops.read()) !== body.revision)
+              bad(
+                "本机配置已更新，请重新载入。Settings changed. Reload before saving.",
+                409,
+              );
+            await ops.persist({ prior, next, channel: "qq" });
+            committed = true;
+          },
+          { beforeLock: prepare },
+        );
+      } finally {
+        // Restore even after a failed save, unless another process replaced the
+        // confirmed settings, the user chose send-only mode, or we're closing.
+        const expected = committed ? next : prior;
+        if (!closed && expected?.workspace)
+          for (const n of stopped) {
+            try {
+              if (!isDeepStrictEqual(await ops.read(), expected)) throw Error();
+              await supervisor.start(n);
+            } catch {
+              restartFailed.push(n);
+            }
+          }
+      }
+      return { ok: true, restartFailed };
     },
     async pair(body) {
       record(body, ["channel"], ["replace", "manual"]);
@@ -568,7 +717,7 @@ export function createSettings(overrides = {}) {
           const entry = {
             ...prior[channel],
             threadId: "",
-            ...(channel === "qq" ? { appId: "", owner: "" } : {}),
+            ...(channel === "qq" ? { appId: "", owner: "", groups: [] } : {}),
           };
           await changeBinding(
             { prior, next: { ...prior, [channel]: entry }, channel },

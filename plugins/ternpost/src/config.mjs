@@ -6,6 +6,7 @@ import {
   unlink,
   writeFile,
   open,
+  lstat,
 } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -21,6 +22,24 @@ const home = () =>
     "ternpost",
   );
 export const file = (name) => path.join(home(), name);
+export const codexHome = () => {
+  const env = process.env.CODEX_HOME;
+  return env && path.isAbsolute(env) ? env : path.join(os.homedir(), ".codex");
+};
+export const defaultWorkspace = () => path.join(codexHome(), "im");
+export async function ensureWorkspace(value) {
+  if (
+    typeof value === "string" &&
+    path.isAbsolute(value) &&
+    path.relative(defaultWorkspace(), value) === ""
+  ) {
+    await mkdir(value, { recursive: true, mode: 0o700 });
+    const st = await lstat(value);
+    if (!st.isDirectory() || st.isSymbolicLink())
+      throw Error("The default IM workspace must be a dedicated directory.");
+  }
+  return value;
+}
 export const channels = ["qq", "weixin"];
 export function channelName(s) {
   if (!channels.includes(s)) throw Error("Channel must be qq or weixin.");
@@ -80,8 +99,18 @@ export async function acquire(name, { managedId } = {}) {
     await unlink(target);
   };
 }
+const channelDefaults = {
+  threadId: "",
+  permission: "read-only",
+  preset: "assistant",
+  model: "",
+  effort: "",
+  prompt: "",
+};
 export const defaults = {
-  workspace: "",
+  get workspace() {
+    return defaultWorkspace();
+  },
   codexPath: "",
   filesEnabled: false,
   fileRoot: "",
@@ -90,20 +119,19 @@ export const defaults = {
   qq: {
     appId: "",
     owner: "",
-    threadId: "",
-    permission: "read-only",
-    preset: "assistant",
+    groups: [],
+    ...channelDefaults,
   },
-  weixin: { threadId: "", permission: "read-only", preset: "assistant" },
+  weixin: { ...channelDefaults },
 };
 export async function config() {
-  const c = await readJSON("config.json", defaults);
+  const c = await readJSON("config.json", {});
   if (!c || typeof c !== "object" || Array.isArray(c))
     throw Error("Configuration must be a JSON object.");
   return {
     ...defaults,
     ...c,
-    qq: { ...defaults.qq, ...c.qq },
+    qq: { ...defaults.qq, groups: [], ...c.qq },
     weixin: { ...defaults.weixin, ...c.weixin },
   };
 }

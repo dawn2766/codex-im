@@ -104,7 +104,7 @@ function fixture(replies) {
       secret: "fake-only",
       fetcher: async (url, o) => {
         assert.equal(o.redirect, "error");
-        if (url === "https://bots.qq.com/app/getAppAccessToken")
+        if (url === "https://api.bot.qq.com/app/getAppAccessToken")
           return Response.json({ access_token: "unit", expires_in: 120 });
         posted.push({
           url,
@@ -127,7 +127,7 @@ test("QQ PDF sends original bytes as platform-native file to bound C2C; not a fi
   await service.sendFile({ name: "报告.pdf", bytes: pdf });
   assert.deepEqual(posted, [
     {
-      url: "https://api.sgroup.qq.com/v2/users/owner-xyz/files",
+      url: "https://api.bot.qq.com/v2/users/owner-xyz/files",
       auth: "QQBot unit",
       body: {
         file_type: 4,
@@ -137,7 +137,7 @@ test("QQ PDF sends original bytes as platform-native file to bound C2C; not a fi
       },
     },
     {
-      url: "https://api.sgroup.qq.com/v2/users/owner-xyz/messages",
+      url: "https://api.bot.qq.com/v2/users/owner-xyz/messages",
       auth: "QQBot unit",
       body: { msg_type: 7, msg_seq: 1, media: { file_info: "fixture-ref" } },
     },

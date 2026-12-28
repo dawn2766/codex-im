@@ -17,13 +17,16 @@ import {
   saveCredential,
   file,
   validId,
+  defaultWorkspace,
+  ensureWorkspace,
+  channels,
 } from "./config.mjs";
 
 const exec = promisify(execFile);
 const roles = ["assistant", "reviewer", "developer"].filter((name) =>
   Object.hasOwn(PRESETS, name),
 );
-const perms = ["read-only", "workspace-write"];
+const perms = ["read-only", "workspace-write", "danger-full-access"];
 const abortError = () => new DOMException("Setup cancelled.", "AbortError");
 
 // Inspect installation paths only. Never open a Codex account file or invoke a discovered executable.
@@ -248,7 +251,7 @@ const defaultOps = {
           },
         ),
   detect: detectCodex,
-  dir: scopedDirectory,
+  dir: async (value) => scopedDirectory(await ensureWorkspace(value)),
   weixin: async (opts) => (await import("./weixin.mjs")).login(opts),
   qqQR: async (opts) => (await import("./qq.mjs")).provisionQQ(opts),
   qqOwner: async (...args) => (await import("./qq.mjs")).pairQQ(...args),
@@ -259,7 +262,7 @@ export async function runSetup({
   signal,
   ui,
   ops = {},
-  cwd = process.cwd(),
+  cwd = defaultWorkspace(),
 } = {}) {
   const api = { ...defaultOps, ...ops };
   const io = ui || terminalUI(signal);
@@ -319,15 +322,10 @@ export async function runSetup({
         : "此渠道尚未绑定。",
     );
     const suggestion = prior.workspace || cwd;
-    const allowSendOnly = chan === "qq" || paired;
     const workspace = await directory(
-      "Codex 项目绝对路径（回车即确认所示目录" +
-        (allowSendOnly
-          ? "；输入 - 仅发通知"
-          : "；微信首次绑定需要监听来建立回复上下文") +
-        "）",
+      "Codex 工作区绝对路径（回车确认所示目录；输入 - 仅发通知）",
       suggestion,
-      { sendOnly: allowSendOnly },
+      { sendOnly: true },
     );
     let codexPath = prior.codexPath || "";
     if (workspace) {
@@ -372,13 +370,22 @@ export async function runSetup({
     );
     if (await yes("更改默认权限或身份？")) {
       permission =
-        (await pick(
-          "权限：1 只读 / 2 允许编辑工作区。不会通过 IM 批准敏感命令",
-          ["1", "2"],
-          permission === "workspace-write" ? "2" : "1",
-        )) === "2"
-          ? "workspace-write"
-          : "read-only";
+        perms[
+          Number(
+            await pick(
+              "权限：1 只读 / 2 编辑工作区 / 3 完全访问（仅限本人私聊）",
+              ["1", "2", "3"],
+              String(perms.indexOf(permission) + 1),
+            ),
+          ) - 1
+        ];
+      if (
+        permission === "danger-full-access" &&
+        !(await yes(
+          "完全权限会关闭 Codex 沙箱和命令审批，可读写工作区以外的文件并联网。确认允许？",
+        ))
+      )
+        throw abortError();
       preset =
         roles[
           Number(
@@ -429,10 +436,22 @@ export async function runSetup({
       fileMaxMiB: prior.fileMaxMiB ?? 20,
       [chan]: { ...old, permission, preset },
     };
+    if (old.permission !== permission || old.preset !== preset)
+      next[chan].settingsEpoch = randomUUID();
+    if (prior.workspace && prior.workspace !== workspace) {
+      for (const key of channels)
+        next[key] = {
+          ...next[key],
+          threadId: "",
+          conversationEpoch: randomUUID(),
+          settingsEpoch: randomUUID(),
+        };
+    }
     if (
       ((prior.workspace && prior.workspace !== workspace) ||
         (prior.fileRoot && prior.fileRoot !== fileRoot) ||
         ((prior.filesEnabled === true) !== filesEnabled && prior.workspace)) &&
+      (paired || (await api.paired(chan === "qq" ? "weixin" : "qq", prior))) &&
       !(await yes(
         "工作区和文件发送设置是两个渠道共享的；确认修改？更新后请重新启动所需监听器。",
       ))
@@ -531,7 +550,13 @@ export async function runSetup({
       }
     }
     if (rebind) {
-      next[chan] = { ...next[chan], threadId: "" };
+      next[chan] = {
+        ...next[chan],
+        threadId: "",
+        conversationEpoch: randomUUID(),
+        settingsEpoch: randomUUID(),
+        ...(chan === "qq" ? { groups: [] } : {}),
+      };
     }
     signal?.throwIfAborted();
     await api.persist({ prior, next, channel: chan, auth });
@@ -547,7 +572,7 @@ export async function runSetup({
     say(
       workspace
         ? "今后无需重新绑定，运行 " + command + " 即可接收任务。"
-        : "当前为仅通知模式。微信新绑定后仍需在监听中收到本人私聊才能建立可用回复上下文。",
+        : "当前为仅通知模式。若微信拒绝推送，请在开启监听后先向机器人发一条私聊。",
     );
     result = { channel: chan, startListener };
   } finally {

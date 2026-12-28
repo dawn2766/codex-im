@@ -1,11 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 274" role="img" aria-labelledby="title description">
-  <title id="title">Codex IM</title>
-  <desc id="description">A private messaging bridge between WeChat, QQ and Codex.</desc>
-  <rect x="1" y="1" width="1118" height="272" rx="27" fill="#f6f7fa" stroke="#dfe3ed" stroke-width="2"/>
-  <svg x="64" y="54" width="166" height="166" viewBox="0 0 224 224"><rect x="2" y="2" width="220" height="220" rx="50" fill="#171c2b"/><g fill="none" stroke-width="17.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="#f4f6fc" d="M102 55H78Q53 55 53 80V128Q53 153 78 153H82V174L109 153H114"/><path stroke="#9eaeff" d="M122 169H146Q171 169 171 144V96Q171 71 146 71H142V50L115 71H110"/></g></svg>
-  <g fill="#202536" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">
-    <text x="273" y="127" font-size="67" font-weight="650" letter-spacing="-3">Codex IM</text>
-    <text x="276" y="170" font-size="24" fill="#586276">A private line to Codex.</text>
-    <text x="277" y="211" fill="#6a7489" font-size="14" font-weight="650" letter-spacing="2.7">WECHAT  ·  QQ  ·  CODEX</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="338" viewBox="0 0 1280 338" role="img" aria-label="Codex IM · WeChat and QQ">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2=".28">
+      <stop stop-color="#F0F7FC"/><stop offset=".55" stop-color="#E7F7F8"/><stop offset="1" stop-color="#BFF4E6"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#0E887D" opacity=".24"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1280" height="338" rx="28"/></clipPath>
+    <path id="spark" d="M0-24Q2-2 24 0 2 2 0 24-2 2-24 0-2-2 0-24"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="338" fill="url(#bg)"/>
+    <rect x="704" width="576" height="338" fill="url(#dots)"/>
+    <g fill="none" stroke="#fff" stroke-width="2.5" stroke-opacity=".72">
+      <circle cx="996" cy="174" r="179"/><circle cx="996" cy="174" r="230"/><circle cx="996" cy="174" r="281"/>
+    </g>
+    <g transform="translate(78 87) scale(.64)"><defs>
+    <linearGradient id="ocean" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#123C52"/><stop offset="1" stop-color="#081E31"/>
+    </linearGradient>
+    <linearGradient id="sea" x1=".15" y1="0" x2=".88" y2="1">
+      <stop stop-color="#89FFD9"/><stop offset="1" stop-color="#23D0C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="60" fill="url(#ocean)"/>
+  <path fill="url(#sea)" d="M117 50H182A35 35 0 0 1 217 85V149A35 35 0 0 1 182 184H169L128 214Q119 220 119 209V184L156 147H174A13 13 0 0 0 187 134V95A13 13 0 0 0 174 82H149Z"/>
+  <path d="M60 60 119 118 60 176" stroke="#F6FFFD" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+    <g font-family="Segoe UI,Helvetica Neue,Arial,sans-serif" fill="#0B293F">
+      <text x="284" y="181" font-weight="700" font-size="94" letter-spacing="-4">Codex IM</text>
+      <text x="288" y="235" fill="#306175" font-size="31" font-weight="500" letter-spacing="1">WeChat   +   QQ</text>
+    </g>
+    <g transform="translate(818 74) rotate(-7)">
+      <path d="M31 0H213Q244 0 244 31V94Q244 125 213 125H79L38 151Q31 156 31 146V125Q0 125 0 94V31Q0 0 31 0Z" fill="#087B76" opacity=".14" transform="translate(0 10)"/>
+      <path d="M31 0H213Q244 0 244 31V94Q244 125 213 125H79L38 151Q31 156 31 146V125Q0 125 0 94V31Q0 0 31 0Z" fill="#fff"/>
+      <text x="41" y="82" fill="#123750" font-size="60" font-weight="700" font-family="Consolas,monospace">/new</text>
+    </g>
+    <g transform="translate(1000 136) rotate(7)">
+      <path d="M32 0H150Q182 0 182 32V82Q182 114 150 114V135Q150 145 140 139L102 114H32Q0 114 0 82V32Q0 0 32 0Z" fill="url(#ocean)"/>
+      <g fill="#63FAD6"><circle cx="51" cy="57" r="10"/><circle cx="91" cy="57" r="10"/><circle cx="131" cy="57" r="10"/></g>
+    </g>
+    <use href="#spark" x="779" y="120" fill="#12AEA0"/><use href="#spark" x="1150" y="81" fill="#fff"/>
+    <use href="#spark" transform="translate(935 263) scale(.62)" fill="#0E4B66"/>
   </g>
 </svg>

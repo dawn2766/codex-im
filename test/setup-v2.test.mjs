@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir } from "node:fs/promises";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -250,6 +250,7 @@ test("Windows discovery prefers a working explicit binary; ignores GUI, .cmd shi
 });
 test("integration: real config + fixture credential in private test home; no provider calls, listener, or preexisting secret access", async (t) => {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "ternpost-setup-test-"));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
   const prefix = process.env.TERNPOST_HOME;
   process.env.TERNPOST_HOME = path.join(tmp, "config");
   t.after(() => {
@@ -293,12 +294,16 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
   const tmp = await mkdtemp(path.join(os.tmpdir(), "ternpost-setup-rollback-")),
     oldHome = process.env.TERNPOST_HOME;
   process.env.TERNPOST_HOME = tmp;
-  t.after(() => {
-    if (oldHome === undefined) delete process.env.TERNPOST_HOME;
-    else process.env.TERNPOST_HOME = oldHome;
-  });
   const unlock = await acquire("weixin");
-  t.after(() => unlock());
+  t.after(async () => {
+    try {
+      await unlock();
+    } finally {
+      if (oldHome === undefined) delete process.env.TERNPOST_HOME;
+      else process.env.TERNPOST_HOME = oldHome;
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
   const prior = { ...defaults, workspace: "/fixture/only" };
   await save("config.json", prior);
   await saveCredential("weixin", { owner: "prior", token: "fixture-old" });
@@ -329,6 +334,8 @@ test("default setup is stopped before any provider call while either listener ho
   process.env.TERNPOST_HOME = await mkdtemp(
     path.join(os.tmpdir(), "ternpost-setup-lock-"),
   );
+  const tmp = process.env.TERNPOST_HOME;
+  t.after(() => rm(tmp, { recursive: true, force: true }));
   t.after(() =>
     previous == null
       ? delete process.env.TERNPOST_HOME

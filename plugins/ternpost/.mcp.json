@@ -4,7 +4,8 @@
       "command": "node",
       "cwd": ".",
       "args": ["./src/cli.mjs", "mcp"],
-      "env_vars": ["TERNPOST_HOME", "LOCALAPPDATA", "XDG_CONFIG_HOME"]
+      "env_vars": ["TERNPOST_HOME", "CODEX_HOME", "LOCALAPPDATA", "XDG_CONFIG_HOME", "APPDATA", "SystemRoot", "USERPROFILE", "ProgramFiles", "ProgramFiles(x86)"],
+      "tool_timeout_sec": 150
     }
   }
 }
