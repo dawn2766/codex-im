@@ -276,11 +276,16 @@ try {
   assert.equal(state.channels.qq.state, "stopped");
   assert.equal(state.channels.weixin.state, "stopped");
   if (process.platform === "win32") {
-    const port = Number(new URL(first).port);
+    // This fresh profile has just authenticated with its own daemon. Use the
+    // PID it registered instead of loading the Windows network CIM provider.
+    const { pid } = JSON.parse(
+      await readFile(path.join(home, "desktop-control.json"), "utf8"),
+    );
+    assert.ok(Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid);
     const code =
-      "$ErrorActionPreference='Stop';$c=Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort " +
-      port +
-      ";$p=Get-Process -Id $c.OwningProcess;[PSCustomObject]@{exe=$p.ProcessName;window=$p.MainWindowHandle.ToInt64();rss=$p.WorkingSet64}|ConvertTo-Json -Compress";
+      "$ErrorActionPreference='Stop';" +
+      `$p=[System.Diagnostics.Process]::GetProcessById(${pid});` +
+      "[PSCustomObject]@{exe=$p.ProcessName;window=$p.MainWindowHandle.ToInt64();rss=$p.WorkingSet64}|ConvertTo-Json -Compress";
     const { stdout } = await exec(
       path.join(
         process.env.SystemRoot,
