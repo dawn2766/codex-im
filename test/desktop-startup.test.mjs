@@ -72,7 +72,7 @@ test("failed Windows shortcut install rolls back preferences; other platforms ha
 });
 
 test(
-  "Windows login entry: create, verify ownership and remove a real Unicode shortcut in an isolated folder",
+  "Windows login entry: create, verify ownership and remove a real Unicode Windows Script Host login entry in an isolated folder",
   { skip: process.platform !== "win32" },
   async (t) => {
     const { mkdtemp, writeFile, stat, rm, mkdir } =
@@ -83,12 +83,39 @@ test(
     t.after(() => rm(temp, { recursive: true, force: true }));
     const startup = path.join(temp, "启动 测试"),
       launcher = path.join(temp, "燕邮 Launch.vbs"),
-      shortcut = path.join(startup, "Ternpost Listener.lnk");
+      shortcut = path.join(startup, "Ternpost Listener.vbs");
     await mkdir(startup);
-    await writeFile(launcher, "' inert fixture");
+    const receipt = path.join(temp, "login-receipt.txt");
+    const command =
+      'If WScript.Arguments(0) = "--login" Then CreateObject("Scripting.FileSystemObject").CreateTextFile("' +
+      receipt +
+      '", True).Close';
+    await writeFile(
+      launcher,
+      Buffer.from("\ufeff" + command + "\r\n", "utf16le"),
+    );
     await loginShortcut(true, launcher, startup);
     assert.ok((await stat(shortcut)).size > 100);
     await loginShortcut(true, launcher, startup);
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const { setTimeout: wait } = await import("node:timers/promises");
+    await promisify(execFile)(
+      path.join(process.env.SystemRoot, "System32", "wscript.exe"),
+      ["//B", shortcut],
+      { windowsHide: true, timeout: 15000 },
+    );
+    const end = Date.now() + 8000;
+    let delivered = false;
+    do {
+      try {
+        await stat(receipt);
+        delivered = true;
+        break;
+      } catch {}
+      await wait(75);
+    } while (Date.now() < end);
+    assert.ok(delivered, "Only the inert temporary launcher received --login");
     await loginShortcut(false, launcher, startup);
     await assert.rejects(stat(shortcut), { code: "ENOENT" });
   },

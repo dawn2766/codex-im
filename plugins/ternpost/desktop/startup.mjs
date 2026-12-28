@@ -1,6 +1,6 @@
 // Windows user opt-in only. No services, scheduled tasks, machine-wide settings or implicit channel selection.
 import { execFile } from "node:child_process";
-import { stat, unlink } from "node:fs/promises";
+import { stat, lstat, unlink, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -9,18 +9,10 @@ const pref = "desktop-login.json";
 function message(publicMessage) {
   return Object.assign(Error(publicMessage), { publicMessage });
 }
-export function loginShortcut(
-  enabled,
-  launch = fileURLToPath(new URL("./windows/Launch.vbs", import.meta.url)),
-  testFolder,
-) {
-  // Use a known-folder lookup (supports redirected Startup) and verify the marker AND exact launch target.
-  const code =
-    "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);$p=[Console]::In.ReadToEnd()|ConvertFrom-Json;$w=New-Object -ComObject WScript.Shell;" +
-    "$folder=if($p.testFolder){$p.testFolder}else{$w.SpecialFolders.Item('Startup')};$l=Join-Path $folder 'Ternpost Listener.lnk';$x=$w.CreateShortcut($l);" +
-    "$exe=Join-Path $env:SystemRoot 'System32\\wscript.exe';$argsText=([char]34)+$p.launch+([char]34)+' --login';$marker='Ternpost desktop: opt-in listener';" +
-    "$exists=[IO.File]::Exists($l);if($exists -and ($x.Description -ne $marker -or $x.TargetPath -ne $exe -or $x.Arguments -ne $argsText)){throw 'Name in use'};" +
-    "if($p.enabled){$x.TargetPath=$exe;$x.Arguments=$argsText;$x.Description=$marker;$x.WorkingDirectory=[IO.Path]::GetDirectoryName($p.launch);$x.WindowStyle=7;$x.Save()}elseif($exists){[IO.File]::Delete($l)}";
+// Non-ASCII paths must not pass through Windows PowerShell's legacy console
+// input code page or ANSI shortcut automation. Windows Script Host reads this
+// fixed windowed entry as UTF-16LE. No credentials, user commands or network.
+async function startupFolder() {
   const exe = path.win32.join(
     process.env.SystemRoot || "C:\\Windows",
     "System32",
@@ -28,23 +20,66 @@ export function loginShortcut(
     "v1.0",
     "powershell.exe",
   );
-  return new Promise((ok, fail) => {
-    const child = execFile(
+  return new Promise((ok, fail) =>
+    execFile(
       exe,
-      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", code],
-      { windowsHide: true, timeout: 15000 },
-      (err) =>
-        err
-          ? fail(
-              message(
-                "无法更改当前用户的登录快捷方式。Could not update the user login shortcut.",
-              ),
-            )
-          : ok(),
+      [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);[Console]::Write([Environment]::GetFolderPath('Startup'))",
+      ],
+      { windowsHide: true, encoding: "utf8", timeout: 15000 },
+      (e, value) =>
+        e || !path.win32.isAbsolute(value.trim())
+          ? fail(message("Windows Startup folder unavailable."))
+          : ok(value.trim()),
+    ),
+  );
+}
+export async function loginShortcut(
+  enabled,
+  launch = fileURLToPath(new URL("./windows/Launch.vbs", import.meta.url)),
+  testFolder,
+) {
+  const dir = testFolder ?? (await startupFolder()),
+    target = path.join(dir, "Ternpost Listener.vbs");
+  if (!path.isAbsolute(launch) || /[\x00-\x1f"]/u.test(launch))
+    throw message("Invalid desktop installation path.");
+  const script = Buffer.from(
+    "\ufeff' Ternpost desktop: explicit per-user login opt-in\r\nOption Explicit\r\n" +
+      'CreateObject("Shell.Application").ShellExecute WScript.FullName, Chr(34) & "' +
+      launch +
+      '" & Chr(34) & " --login", "", "open", 0\r\n',
+    "utf16le",
+  );
+  // Never overwrite or remove a same-named entry owned by another installation.
+  if (enabled) {
+    try {
+      await writeFile(target, script, { flag: "wx", mode: 0o600 });
+      return;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+  }
+  let st;
+  try {
+    st = await lstat(target);
+  } catch (e) {
+    if (!enabled && e.code === "ENOENT") return;
+    throw e;
+  }
+  if (
+    !st.isFile() ||
+    st.isSymbolicLink() ||
+    st.size !== script.length ||
+    !script.equals(await readFile(target))
+  )
+    throw message(
+      "同名登录启动项不属于此安装。Another login entry already uses that name.",
     );
-    child.stdin.on("error", () => {});
-    child.stdin.end(JSON.stringify({ enabled, launch, testFolder }));
-  });
+  if (!enabled) await unlink(target);
 }
 async function footprint(channel) {
   const c = await config();
