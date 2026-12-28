@@ -2,24 +2,25 @@ import { createHash } from "node:crypto";
 import { readState, save, stateFile } from "./config.mjs";
 import { truncate } from "./net.mjs";
 import {
-  presetName,
   permissionName,
   modelName,
   effortName,
   promptText,
   EFFORTS,
-  PRESETS,
 } from "./permissions.mjs";
 
+const dotUnavailable =
+  "此私聊尚未授权 Dot。请在本机 Dot 设置中验证邮箱，或用 /engine codex 返回。消息未转发。";
 const help = [
-  "直接发文字交给 Codex。下列指令只影响当前私聊。",
+  "文字发送给当前对话对象。下列指令只影响本人私聊。",
+  "/engine codex | dot | default 切换对话对象",
+  "/dot 消息 单次发给 Dot（邮件）",
   "/new 新对话 · /stop 停止任务",
   "/status 运行状态 · /config 当前配置",
   "/model [模型 ID] · /effort [推理强度]",
   "/permission [read | write | full] 不超过本机上限",
-  "/preset [assistant | reviewer | developer]",
-  "/prompt [身份提示词] · /prompt clear 清除",
-  "/reset 恢复本机模型、强度和身份，保留当前权限",
+  "/prompt 身份提示词 · /prompt clear 清除 · /prompt default 恢复",
+  "/reset 恢复本机模型、强度和身份提示词，保留当前权限",
   "/file 相对路径（需本机开启文件导出）",
   "省略参数可查看选项，/model default 和 /effort default 恢复本机设置。",
 ].join("\n");
@@ -30,12 +31,23 @@ const aliases = {
   full: "danger-full-access",
 };
 const validators = {
-  preset: presetName,
   model: modelName,
   effort: effortName,
   prompt: promptText,
   permission: permissionName,
 };
+function revision(epoch, settings) {
+  return createHash("sha256")
+    .update(JSON.stringify([epoch, settings]))
+    .digest("hex");
+}
+// A v0.5 revision included the retired role field. Recognize its digest
+// during migration so an owner's lower permission is not silently lost.
+function matchesLegacyRevision(saved, epoch, { permission, ...rest }) {
+  return ["assistant", "developer", "reviewer"].some(
+    (preset) => saved === revision(epoch, { permission, preset, ...rest }),
+  );
+}
 export async function makeStore(channel, identity, conversationEpoch) {
   let data = await readState(channel, identity),
     tail = Promise.resolve();
@@ -66,10 +78,12 @@ export class Bridge {
     service,
     store,
     codex,
+    dot,
+    engine = "codex",
+    engineEpoch = "",
     configuredThread = "",
     signal,
     permission = "read-only",
-    preset = "assistant",
     model = "",
     effort = "",
     prompt = "",
@@ -81,45 +95,43 @@ export class Bridge {
       service,
       store,
       codex,
+      dot,
+      engineEpoch,
       configuredThread,
       signal,
       prepareFile,
       verifyConfig,
     });
+    const route = store.data.route;
+    this.defaultEngine = engine;
+    this.engine = route?.epoch === engineEpoch ? route.engine : engine;
+    if (!["dot", "codex"].includes(this.engine))
+      throw Error("Invalid chat destination.");
     this.local = {
       permission: permissionName(permission),
-      preset: presetName(preset),
       model: modelName(model),
       effort: effortName(effort),
       prompt: promptText(prompt),
     };
     // Do not copy the local identity prompt into the channel state. Binding
     // overrides to the local revision also invalidates them on a GUI reset.
-    this.revision = createHash("sha256")
-      .update(JSON.stringify([settingsEpoch, this.local]))
-      .digest("hex");
-    const saved = store.data;
+    this.revision = revision(settingsEpoch, this.local);
+    const saved = store.data.overrides;
     this.options = { ...this.local };
-    if (saved.overrides?.revision === this.revision) {
+    if (
+      saved &&
+      (saved.revision === this.revision ||
+        matchesLegacyRevision(saved.revision, settingsEpoch, this.local))
+    ) {
       for (const [key, validate] of Object.entries(validators)) {
-        const v = saved.overrides.values?.[key];
+        const v = saved.values?.[key];
         if (v !== undefined) this.options[key] = validate(v, permission);
       }
-    } else if (
-      !settingsEpoch &&
-      !saved.overrides &&
-      saved.presetBase === preset &&
-      Object.hasOwn(PRESETS, saved.preset)
-    ) {
-      this.options.preset = saved.preset;
     }
     this.receipts = Promise.resolve();
     this.busy = false;
     this.active = null;
     this.queueSize = 0;
-  }
-  get preset() {
-    return this.options.preset;
   }
   get permission() {
     return this.options.permission;
@@ -133,12 +145,19 @@ export class Bridge {
     this.options = next;
   }
   summary() {
-    const { model, effort, prompt, preset, permission } = this.options;
+    const { model, effort, prompt, permission } = this.options;
+    if (this.engine === "dot")
+      return [
+        "Codex IM · Dot 邮件" + (this.dot ? " · 已配置" : " · 未授权"),
+        "使用 Dot 自身设置。本机模型、权限和身份提示词不转发。",
+        "/new 新邮件主题 · /engine codex 返回 Codex",
+      ].join("\n");
     return [
       "Codex IM: " + (this.busy ? "执行中 (working)" : "就绪"),
+      "对话对象 Codex" + (this.dot ? " · 可用 /dot 临时提问" : ""),
       "模型 " + (model || "Codex 默认") + " · 推理 " + (effort || "默认"),
       "权限 " + permission + "（上限 " + this.local.permission + "）",
-      "角色 " + preset + " · 身份提示词" + (prompt ? "已设置" : "未设置"),
+      "身份提示词" + (prompt ? "已设置" : "未设置"),
       "文件导出" + (this.prepareFile ? "已开启" : "已关闭"),
       "对话" +
         (this.configuredThread
@@ -233,25 +252,33 @@ export class Bridge {
     );
   }
   async command(cmd, arg) {
+    if (cmd === "/engine") {
+      if (!["codex", "dot", "default"].includes(arg))
+        return this.summary() + "\n/engine codex | dot | default";
+      const engine = arg === "default" ? this.defaultEngine : arg;
+      if (engine === "dot" && !this.dot) return dotUnavailable;
+      await this.store.update({
+        route: arg === "default" ? null : { engine, epoch: this.engineEpoch },
+      });
+      this.engine = engine;
+      return this.summary();
+    }
+    if (this.engine === "dot") {
+      if (cmd === "/new" && !arg && this.dot) {
+        await this.dot.reset();
+        return "下一条消息将另开邮件主题。Dot 的记忆不变。";
+      }
+      return "当前使用 Dot 邮件，Codex 指令请先发送 /engine codex。";
+    }
     if (cmd === "/permission") return this.setPermission(arg);
     if (cmd === "/model" || cmd === "/effort")
       return this.selectModel(cmd, arg);
-    if (cmd === "/preset") {
-      if (!Object.hasOwn(PRESETS, arg))
-        return (
-          "当前角色 " +
-          this.preset +
-          "。可选 /preset assistant、reviewer 或 developer。"
-        );
-      await this.change({ preset: arg });
-      return "当前角色 " + arg + "，权限不变。";
-    }
     if (cmd === "/prompt") {
       if (!arg)
         return (
-          "当前身份提示词\n" +
-          (this.options.prompt || "未设置") +
-          "\n发送 /prompt 提示词 设置，/prompt clear 清除，/prompt default 恢复本机设置。"
+          "身份提示词" +
+          (this.options.prompt ? "已设置" : "未设置") +
+          "。发送 /prompt 提示词 设置，/prompt clear 清除，/prompt default 恢复本机设置。"
         );
       let prompt;
       try {
@@ -264,12 +291,15 @@ export class Bridge {
       await this.change({ prompt });
       return (
         (prompt ? "已更新" : "已清除") +
-        "身份提示词。需要清空旧上下文时请发 /new。"
+        "身份提示词。下次任务生效，历史内容仍保留。" +
+        (this.configuredThread ? "" : "如需独立的上下文，请发送 /new。")
       );
     }
     if (cmd === "/reset" && !arg) {
       await this.change({ ...this.local, permission: this.permission });
-      return "已恢复本机模型、推理强度和身份，权限不变。\n" + this.summary();
+      return (
+        "已恢复本机模型、推理强度和身份提示词，权限不变。\n" + this.summary()
+      );
     }
     if (cmd === "/new" && !arg) {
       if (this.configuredThread)
@@ -277,7 +307,7 @@ export class Bridge {
       const id = this.store.data.thread;
       await this.store.update({ thread: null });
       if (id) await this.codex.forget?.(id);
-      return "下一条消息将开启新对话。模型、权限和身份设置保持不变。";
+      return "下一条消息将开启新对话。模型、权限和身份提示词保持不变。";
     }
     return "未识别的指令，请发 /help 查看用法。";
   }
@@ -321,14 +351,48 @@ export class Bridge {
       return this.reply(this.summary(), m.reply);
     if (text === "/help") return this.reply(help, m.reply);
     if (text === "/stop") {
+      if (this.engine === "dot" || this.mailing)
+        return this.reply(
+          "邮件无法撤回，请直接在 Dot 中管理已发出的任务。",
+          m.reply,
+        );
       if (!this.taskController)
         return this.reply("当前没有执行中的 Codex 任务。", m.reply);
       this.taskController.abort();
       return this.reply("已请求中断任务。已执行的操作不会撤销。", m.reply);
     }
     if (this.busy)
-      return this.reply("已有任务在执行，请等待完成或发送 /stop。", m.reply);
-    if (cmd === "/file") {
+      return this.reply(
+        this.mailing
+          ? "邮件正在提交，请稍候。"
+          : "已有任务在执行，请等待完成或发送 /stop。",
+        m.reply,
+      );
+    if (cmd === "/dot" || (this.engine === "dot" && !text.startsWith("/"))) {
+      if (!this.dot) return this.reply(dotUnavailable, m.reply);
+      const body = cmd === "/dot" ? arg : text;
+      if (!body)
+        return this.reply("用法 /dot 消息。仅本条通过邮件发给 Dot。", m.reply);
+      this.mailing = true;
+      this.begin(async () => {
+        try {
+          await this.dot.send(body, m.reply);
+          await this.reply(
+            "已提交到邮箱，收到 Dot 回信后会转到这里。",
+            m.reply,
+          );
+        } catch {
+          await this.reply(
+            "未确认邮件提交，请检查邮箱和本机 Dot 设置，避免重复发送。",
+            m.reply,
+          );
+        } finally {
+          this.mailing = false;
+        }
+      });
+      return;
+    }
+    if (cmd === "/file" && this.engine === "codex") {
       if (!arg || !this.prepareFile)
         return this.reply(
           "请先在本机启用文件导出，然后发送 /file 相对路径。",

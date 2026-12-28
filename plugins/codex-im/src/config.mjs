@@ -101,8 +101,8 @@ export async function acquire(name, { managedId } = {}) {
 }
 const channelDefaults = {
   threadId: "",
+  engine: "codex",
   permission: "read-only",
-  preset: "assistant",
   model: "",
   effort: "",
   prompt: "",
@@ -128,6 +128,7 @@ export async function config() {
   const c = await readJSON("config.json", {});
   if (!c || typeof c !== "object" || Array.isArray(c))
     throw Error("Configuration must be a JSON object.");
+  for (const channel of channels) delete c[channel]?.preset;
   return {
     ...defaults,
     ...c,
@@ -152,7 +153,11 @@ export function threadId(id) {
 export const stateFile = (c) => channelName(c) + ".state.json";
 export async function readState(c, identity) {
   const s = await readJSON(stateFile(c), {});
-  return s.identity === identity ? s : { identity, seen: [] };
+  if (s.identity !== identity) return { identity, seen: [] };
+  delete s.preset;
+  delete s.presetBase;
+  delete s.overrides?.values?.preset;
+  return s;
 }
 // Only the Windows current user can decrypt this blob. No secret on the command line.
 export function protect(s, encrypt) {
@@ -176,8 +181,10 @@ export function protect(s, encrypt) {
   if (r.status !== 0) throw Error("Windows credential protection failed.");
   return r.stdout.trim();
 }
+const credentialFile = (channel) =>
+  (channel === "dot" ? "dot" : channelName(channel)) + ".auth.json";
 export async function saveCredential(channel, auth) {
-  const name = channelName(channel) + ".auth.json";
+  const name = credentialFile(channel);
   await save(name, {
     format: process.platform === "win32" ? "dpapi-user" : "private-json",
     data: protect(JSON.stringify(auth), true),
@@ -185,7 +192,7 @@ export async function saveCredential(channel, auth) {
   if (process.platform !== "win32") await chmod(file(name), 0o600);
 }
 export async function credential(channel) {
-  const x = await readJSON(channelName(channel) + ".auth.json");
+  const x = await readJSON(credentialFile(channel));
   if (
     x.format !== (process.platform === "win32" ? "dpapi-user" : "private-json")
   )

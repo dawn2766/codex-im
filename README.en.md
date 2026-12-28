@@ -5,13 +5,13 @@
   <a href="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-087b76"></a>
 </p>
-<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-by-email">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
-**Codex IM** connects a local Codex installation to WeChat and QQ. Give it a private task, ask for a notification when a desktop task finishes, or invite selected QQ group members to a tool-free conversation. The listener makes outbound connections and needs no public port.
+**Codex IM** connects a local Codex installation to WeChat and QQ. Ask Codex to review a project, contact your Dot by email or invite selected QQ group members to a tool-free conversation. The listener makes outbound connections and needs no public port. Email is optional.
 
 ## Quick start
 
-> **Upgrading from 0.4.0 or earlier?** Version 0.5.0 changes the plugin ID, marketplace and private data directory. [Migrate your account bindings](#migration) before starting the new version.
+> **Updating from 0.5.0?** Keep your plugin ID, bindings and workspace. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
 
 Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
 
@@ -20,9 +20,9 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** You can also use plugin setup where available. First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Switch to English at the bottom of the sidebar.
-2. Pair your own WeChat or QQ by scanning the QR code. You can also bind an existing QQ bot under Manage. Enter credentials and PINs only in the local settings page.
-3. Check the workspace and permissions, start the corresponding listener and DM the bot `/status`. You can close the tab. Keep your computer online and awake.
+1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** at the top.
+2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
+3. Check permissions under **Chats** and confirm the directory under **Workspace**. In **Connections**, start the listener and DM the bot `/status`. You can close the tab. Keep your computer online and awake.
 
 <img src="plugins/codex-im/assets/control-room.png" width="100%" alt="Local channel pairing, workspace and listener controls">
 
@@ -57,23 +57,38 @@ codex plugin add codex-im@codex-im-labs
 
 </details>
 
+## Dot by email
+
+Use [Dotmail](https://help.openai.com/en/articles/20001732-set-up-and-use-your-dots-email) to reach your Dot in ChatGPT. The plugin sends text through your email provider. It has no direct connection to Dot’s main chat.
+
+1. Enable email in Dot’s profile and copy its complete address. Use the email account associated with that ChatGPT account. Supported personal domains are Gmail/Googlemail, QQ/Foxmail, 163, 126 and iCloud/Me/Mac.
+2. Pair your private IM channel, then stop both listeners. Under **Dot**, enter the two addresses and an app-specific mail password or authorization code. That credential can grant broad mailbox access. Keep it local. Never enter an account password.
+3. Choose **Verify and save**. This installs the optional mail dependencies, checks SMTP and IMAP without sending email and authorizes the currently paired DMs. Reverify after pairing a new account. Start listening, then send `/dot Please reply with OK`.
+
+Dot replies go to the originating DM. To receive **proactive updates**, select one bound DM as the destination and keep its listener running. Ask Dot to start a new email to you alone with a subject such as `[Codex IM] Weekly summary`. Use a space after the closing bracket. Proactive delivery requires a trusted sender authentication result from your mail provider. Forwarding is text-only and can be delayed or subject to quotas.
+
+Dot uses its own ChatGPT settings. Codex IM does not attach your local Codex transcript, permissions, model or identity prompt. If Dot already has approved access to this computer’s Codex IM tools for the current task, you can also explicitly request a one-time `notify` call. Choose one delivery method to avoid duplicates. [Setup, privacy and delivery details in Chinese](docs/DOT.md)
+
 ## Commands
 
-Set separate defaults for WeChat and QQ. Load the local model catalog or enter an ID. The signed-in account determines model availability. A local profile edit resets the corresponding DM preferences.
+Set separate defaults for WeChat and QQ. Choose Codex or Dot under **Chats**. For Codex, load the available model list or enter an ID. A local profile edit resets the corresponding DM preferences.
 
-<img src="plugins/codex-im/assets/settings.png" width="100%" alt="Per-channel model, reasoning, permission, role and custom identity settings">
+<img src="plugins/codex-im/assets/settings.png" width="100%" alt="Choose Codex or Dot per channel, then configure local model, reasoning, permissions and identity prompt">
 
 | Command | Effect |
 | --- | --- |
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
-| `/new`, `/stop` | Start fresh on the next task or request cancellation. Completed changes remain |
+| `/dot message` | Send one question to Dot without switching the default destination |
+| `/engine dot`, `/engine codex` | Switch subsequent messages. Use `/engine default` for the local default |
+| `/new`, `/stop` | Start a new Codex thread or Dot email topic. Stop can interrupt a local task. It cannot recall email or undo completed changes |
 | `/model`, `/model ID` | List available models or switch to an ID |
 | `/effort`, `/effort high` | List reasoning levels for the model or select a level |
 | `/permission read`, `/permission write`, `/permission full` | Change access within the local ceiling. Elevating to full requires `/permission full confirm` within 60 seconds |
-| `/preset reviewer` | Choose `assistant`, `reviewer` or `developer` |
-| `/prompt Answer in three lines` | Set a custom role prompt. Use `/prompt` to inspect it and `/prompt clear` to remove it |
-| `/reset` | Restore local model, effort and role defaults while retaining current access. Individual settings also accept `default` |
+| `/prompt Answer in three lines` | Set a Codex identity prompt. Use `/prompt` to check whether one is set, `/prompt clear` to remove it or `/prompt default` to restore the local value |
+| `/reset` | Restore local model, reasoning and identity defaults while retaining current access |
 | `/file weekly.pdf` | Return one approved attachment in the bound DM |
+
+Switch to `/engine codex` before changing the model, reasoning, permissions or identity prompt. The prompt travels as a separate user input block on each local DM turn. Clearing it stops future injection. Earlier messages remain in Codex. A new Dot email topic leaves Dot’s memory intact.
 
 New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
@@ -91,6 +106,6 @@ For proactive posts, enable a specific group alias in settings and ask the group
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.5.0 release notes](docs/release-v0.5.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.6.0 release notes](docs/release-v0.6.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Independent community software, unaffiliated with OpenAI or Tencent. Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) and [SwanLab](https://github.com/SwanHubX/SwanLab) for inspiration. [MIT license](LICENSE). Third-party packages retain their respective licenses.

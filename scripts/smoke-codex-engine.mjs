@@ -92,18 +92,37 @@ try {
     );
     let thread;
     try {
-      for (const question of ["First message", "Another message"]) {
-        const answer = await client.run(thread, question, (id) => {
-          assert.equal(thread, undefined);
-          thread = id;
-        });
+      // Scope checks to the latest user message. Earlier messages stay in
+      // the thread history even after the owner clears the active preference.
+      const cases = group
+        ? [undefined, "OWNER_ONLY_OVERLAY"]
+        : [undefined, "OWNER_ONLY_UPDATE\nline 2", "", undefined];
+      for (const [index, prompt] of cases.entries()) {
+        const question = "Question " + index;
+        const answer = await client.run(
+          thread,
+          question,
+          (id) => {
+            assert.equal(thread, undefined);
+            thread = id;
+          },
+          undefined,
+          { prompt },
+        );
         assert.equal(answer, "OK");
         const request = requests.at(-1);
         assert.equal(request.model, model.id);
         assert.equal(request.reasoning?.effort, "high");
-        const input = JSON.stringify(request.input);
-        assert.ok(input.includes(question));
-        assert.equal(input.includes("OWNER_ONLY"), !group);
+        const latest = request.input.filter((i) => i.role === "user").at(-1);
+        assert.equal(latest.content.at(-1).text, question);
+        const active = group ? "" : prompt ?? "OWNER_ONLY";
+        assert.equal(latest.content.length, active ? 2 : 1);
+        if (active)
+          assert.ok(latest.content[0].text.includes(JSON.stringify(active)));
+        for (const item of request.input) {
+          if (group || item.role !== "user")
+            assert.doesNotMatch(JSON.stringify(item), /OWNER_ONLY/);
+        }
         if (group) assert.deepEqual(request.tools ?? [], []);
       }
       await client.forget(thread);
@@ -111,9 +130,9 @@ try {
       client.close();
     }
   }
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 6);
   console.log(
-    "PASS: local app-server model picker, 2 isolated group turns without tools and 2 private turns with local identity.",
+    "PASS: local app-server model picker, 2 isolated group turns without tools and 4 private turns with user-scoped identity, change, clear and restore.",
   );
 } finally {
   server.close();

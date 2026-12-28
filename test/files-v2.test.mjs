@@ -17,7 +17,7 @@ import {
   fileLimitMiB,
   FileSelectionError,
 } from "../plugins/codex-im/src/files.mjs";
-import { config, save } from "../plugins/codex-im/src/config.mjs";
+import { config, save, readState } from "../plugins/codex-im/src/config.mjs";
 import { notifyFile } from "../plugins/codex-im/src/services.mjs";
 import { handle } from "../plugins/codex-im/src/mcp.mjs";
 const fixture = Buffer.from("%PDF-1.4\noriginal payload\n%%EOF");
@@ -50,13 +50,24 @@ test("v0.1 config upgrades without granting file export or changing owner/thread
   );
   await save("config.json", {
     workspace: root,
-    qq: { appId: "a", owner: "o", threadId: "old" },
+    qq: { appId: "a", owner: "o", threadId: "old", preset: "reviewer" },
     extra: { x: 1 },
   });
   const c = await config();
   assert.equal(c.filesEnabled, false);
   assert.equal(c.qq.permission, "read-only");
-  assert.equal(c.weixin.preset, "assistant");
+  assert.equal(c.weixin.prompt, "");
+  assert.ok(!("preset" in c.qq));
+  await save("qq.state.json", {
+    identity: "owner",
+    presetBase: "assistant",
+    preset: "developer",
+    overrides: { values: { preset: "reviewer", prompt: "custom" } },
+  });
+  assert.deepEqual(await readState("qq", "owner"), {
+    identity: "owner",
+    overrides: { values: { prompt: "custom" } },
+  });
   assert.equal(c.qq.owner, "o");
   assert.equal(c.qq.threadId, "old");
   assert.deepEqual(c.extra, { x: 1 });

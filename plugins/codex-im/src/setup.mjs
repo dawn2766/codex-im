@@ -8,7 +8,7 @@ import { promisify, isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { PRESETS, scopedDirectory } from "./permissions.mjs";
+import { PERMISSIONS, promptText, scopedDirectory } from "./permissions.mjs";
 import {
   config,
   defaults,
@@ -23,10 +23,6 @@ import {
 } from "./config.mjs";
 
 const exec = promisify(execFile);
-const roles = ["assistant", "reviewer", "developer"].filter((name) =>
-  Object.hasOwn(PRESETS, name),
-);
-const perms = ["read-only", "workspace-write", "danger-full-access"];
 const abortError = () => new DOMException("Setup cancelled.", "AbortError");
 
 // Inspect installation paths only. Never open a Codex account file or invoke a discovered executable.
@@ -353,29 +349,29 @@ export async function runSetup({
           );
       }
     }
-    let permission = perms.includes(old.permission)
+    let permission = PERMISSIONS.includes(old.permission)
       ? old.permission
       : "read-only";
-    let preset = roles.includes(old.preset) ? old.preset : "assistant";
+    let prompt = promptText(old.prompt);
     let fileRoot = prior.fileRoot || "";
     let filesEnabled = prior.filesEnabled === true;
     say(
       "权限 " +
         permission +
-        " · 身份 " +
-        preset +
+        " · 身份提示词" +
+        (prompt ? "已设置" : "未设置") +
         " · 文件发送 " +
         (filesEnabled ? "已启用" : "关闭") +
         "。不会自动发送文件。",
     );
-    if (await yes("更改默认权限或身份？")) {
+    if (await yes("更改默认权限或私聊身份提示词？")) {
       permission =
-        perms[
+        PERMISSIONS[
           Number(
             await pick(
               "权限：1 只读 / 2 编辑工作区 / 3 完全访问（仅限本人私聊）",
               ["1", "2", "3"],
-              String(perms.indexOf(permission) + 1),
+              String(PERMISSIONS.indexOf(permission) + 1),
             ),
           ) - 1
         ];
@@ -386,16 +382,12 @@ export async function runSetup({
         ))
       )
         throw abortError();
-      preset =
-        roles[
-          Number(
-            await pick(
-              "身份：1 助手 / 2 审阅 / 3 开发（只改变角色，不提权）",
-              ["1", "2", "3"],
-              String(roles.indexOf(preset) + 1),
-            ),
-          ) - 1
-        ];
+      const entered = (
+        await ask(
+          "私聊身份提示词（最多 2000 字，回车保留，输入 - 清除，不要填写密钥）",
+        )
+      ).trim();
+      if (entered) prompt = entered === "-" ? "" : promptText(entered);
     }
     // Migrated v0.1 installations never gain file egress implicitly.
     const fileChoice = await pick(
@@ -434,9 +426,9 @@ export async function runSetup({
       fileRoot,
       filesEnabled,
       fileMaxMiB: prior.fileMaxMiB ?? 20,
-      [chan]: { ...old, permission, preset },
+      [chan]: { ...old, permission, prompt },
     };
-    if (old.permission !== permission || old.preset !== preset)
+    if (old.permission !== permission || old.prompt !== prompt)
       next[chan].settingsEpoch = randomUUID();
     if (prior.workspace && prior.workspace !== workspace) {
       for (const key of channels)

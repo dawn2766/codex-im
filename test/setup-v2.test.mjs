@@ -97,7 +97,7 @@ test("quick WeChat setup: scan once, local PIN hidden, no default file sending o
   const { next, auth } = h.writes[0];
   assert.equal(next.workspace, "/project/sample");
   assert.equal(next.weixin.permission, "read-only");
-  assert.equal(next.weixin.preset, "assistant");
+  assert.equal(next.weixin.prompt, "");
   assert.equal(next.filesEnabled, false);
   assert.equal(auth.owner, "fixture");
   assert.ok(!h.logs.join("").includes("private-fixture"));
@@ -110,7 +110,7 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
       "",
       "y",
       "2",
-      "3",
+      [/身份提示词/, "  Help with code  "],
       "2",
       "/out/reports",
       "1",
@@ -135,11 +135,11 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
     [
       next.qq.owner,
       next.qq.permission,
-      next.qq.preset,
+      next.qq.prompt,
       next.fileRoot,
       next.filesEnabled,
     ],
-    ["verified", "workspace-write", "developer", "/out/reports", true],
+    ["verified", "workspace-write", "Help with code", "/out/reports", true],
   );
   assert.equal(auth.secret, "demo-not-real");
   assert.ok(!h.logs.join("").includes("demo-not-real"));
@@ -188,7 +188,7 @@ test("previous binding and unknown settings survive; permission changes do not r
   const h = harness({
     prev,
     bound: true,
-    answers: ["2", "", "y", "1", "2", "1", "", ""],
+    answers: ["2", "", "y", "1", "Review carefully", "1", "", ""],
     overrides: { qqQR: () => assert.fail(), qqOwner: () => assert.fail() },
   });
   await h.run();
@@ -198,8 +198,26 @@ test("previous binding and unknown settings survive; permission changes do not r
   assert.equal(next.qq.custom, "keep");
   assert.equal(next.qq.threadId, "thread");
   assert.equal(next.qq.owner, "old-owner");
-  assert.equal(next.qq.preset, "reviewer");
-  assert.equal(prev.qq.preset, undefined);
+  assert.equal(next.qq.prompt, "Review carefully");
+  assert.equal(prev.qq.prompt, undefined);
+  assert.doesNotMatch(h.logs.join("\n"), /Review carefully/);
+});
+test("wizard keeps or removes the private prompt on request, without printing it", async () => {
+  for (const answer of ["", "-"]) {
+    const prev = fakeConfig();
+    prev.weixin.prompt = "private local instructions";
+    const h = harness({
+      prev,
+      bound: true,
+      answers: ["1", "", "y", "1", answer, "1", "", ""],
+    });
+    await h.run();
+    assert.equal(
+      h.writes[0].next.weixin.prompt,
+      answer === "-" ? "" : prev.weixin.prompt,
+    );
+    assert.doesNotMatch(h.logs.join("\n"), /private local instructions/);
+  }
 });
 test("aborted replacement does not persist an identity, secret or permission change", async () => {
   const h = harness({
@@ -285,7 +303,7 @@ test("integration: real config + fixture credential in private test home; no pro
     saved.workspace,
     await (await import("node:fs/promises")).realpath(folder),
   );
-  assert.equal(saved.weixin.preset, "assistant");
+  assert.equal(saved.weixin.prompt, "");
   assert.equal(saved.filesEnabled, false);
   assert.equal((await credential("weixin")).token, "fake-setup");
 });

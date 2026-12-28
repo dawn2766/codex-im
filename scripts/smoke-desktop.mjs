@@ -68,6 +68,7 @@ async function browser(binary, profile) {
     [
       "--headless=new",
       "--disable-gpu",
+      "--disable-lcd-text",
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-background-networking",
@@ -188,6 +189,14 @@ async function browser(binary, profile) {
     };
     return {
       js,
+      color: (value) =>
+        call(
+          "Emulation.setEmulatedMedia",
+          {
+            features: [{ name: "prefers-color-scheme", value }],
+          },
+          sessionId,
+        ),
       resize: (width, height) =>
         call(
           "Emulation.setDeviceMetricsOverride",
@@ -294,6 +303,7 @@ try {
   if (browserBin) {
     const profile = path.join(root, "browser");
     b = await browser(browserBin, profile);
+    await b.color("light");
     await b.navigate(second);
     await until(() =>
       b.js("document.querySelector('#connection')?.dataset.online==='true'"),
@@ -316,6 +326,7 @@ try {
       for (const view of [
         "overview",
         "settings",
+        "dot",
         "groups",
         "runtime",
         "diagnostics",
@@ -328,10 +339,54 @@ try {
           true,
           view + " overflow",
         );
-        if (captures && ["overview", "settings", "groups"].includes(view))
+        if (
+          captures &&
+          ["overview", "settings", "groups", "dot"].includes(view)
+        )
           await b.capture(view + (width < 400 ? "-compact" : ""));
       }
     }
+    // Dot uses a separate credential flow. Unpaired channels are never eligible.
+    await b.js(`document.querySelector('[data-view=dot]').click();true`);
+    assert.equal(
+      await b.js("document.querySelector('#saveDot').disabled"),
+      true,
+    );
+    await b.js(`document.querySelector('[data-view=settings]').click();
+      document.querySelector('[data-switch=qq]').click();true`);
+    assert.equal(
+      await b.js("document.querySelector('[data-chat=qq]').hidden"),
+      false,
+    );
+    assert.equal(
+      await b.js(
+        "document.querySelector('[name=qq-engine][value=dot]').disabled",
+      ),
+      true,
+    );
+    await b.js(`document.querySelector('[data-switch=weixin]').click();
+      document.querySelector('#lang').click();true`);
+    await b.resize(340, 760);
+    await b.color("dark");
+    for (const view of [
+      "overview",
+      "settings",
+      "dot",
+      "groups",
+      "runtime",
+      "diagnostics",
+    ]) {
+      await b.js(
+        `document.querySelector('[data-view="${view}"]').click();true`,
+      );
+      assert.equal(
+        await b.js("document.documentElement.scrollWidth<=innerWidth"),
+        true,
+        view + " overflow in English",
+      );
+    }
+    await b.js("document.querySelector('#lang').click();true");
+    await b.color("light");
     await b.resize(1300, 820);
     assert.equal(
       await b.js("document.querySelector('[name=workspace]').value"),
@@ -417,6 +472,32 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
         "document.querySelector('[data-channel=weixin] [data-main]')?.dataset.action==='start'",
       ),
     );
+    // Validate the separate Dot consent screen. Use a reserved domain and
+    // cancel locally, before the service can install anything or connect.
+    await b.js(`document.querySelector('[data-view=dot]').click();
+      const dotFields = document.querySelector("#dotForm").elements;
+      dotFields.owner.value="fixture@example.invalid";
+      dotFields.address.value="sample@dotmail.com";
+      dotFields.password.value="fixture-only-password";
+      dotFields.push.value="weixin";
+      dotFields.push.dispatchEvent(new Event("input",{bubbles:true}));
+      document.querySelector("#saveDot").click();true`);
+    await until(() => b.js("document.querySelector('#askDialog').open"));
+    const consent = await b.js(
+      "document.querySelector('#askBody').textContent",
+    );
+    assert.match(consent, /sample@dotmail\.com/);
+    assert.match(consent, /微信|WeChat/);
+    assert.doesNotMatch(consent, /fixture-only-password/);
+    await b.js("document.querySelector('#askNo').click();true");
+    await until(() => b.js("!document.querySelector('#resetDot').disabled"));
+    await b.js("document.querySelector('#resetDot').click();true");
+    assert.equal(await b.js("dotFields.password.value"), "");
+    assert.equal(
+      (await api(origin, "state", {}, cookie)).data.dot.configured,
+      false,
+    );
+    await b.js("document.querySelector('[data-view=overview]').click();true");
     await b.js(
       "document.querySelector('[data-channel=weixin] [data-main]').click();true",
     );

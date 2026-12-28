@@ -67,6 +67,118 @@ const pending = (signal) =>
   });
 const absent = (p) => assert.rejects(access(p), { code: "ENOENT" });
 
+test("Dot setup authenticates without sending, binds current channels and hides the email password", async (t) => {
+  const calls = [];
+  const { api, dir } = await fixture(t, {
+    ensureMail: async () => calls.push("install"),
+    openMail: async () => ({
+      verify: async () => {
+        calls.push("smtp");
+      },
+      cursor: async () => {
+        calls.push("imap");
+        return { validity: "1", uid: 60 };
+      },
+      close: () => calls.push("close"),
+    }),
+  });
+  const c = await config();
+  c.workspace = dir;
+  c.qq.owner = "OWNER_FIXTURE";
+  c.qq.appId = "appid";
+  await save("config.json", c);
+  await save("qq.auth.json", { fixture: 1 });
+  const base = await api.snapshot();
+  const input = {
+    revision: base.revision,
+    provider: "gmail",
+    owner: "test@gmail.com",
+    address: "assistant@dotmail.com",
+    password: "DUMMY_APP_SECRET",
+    push: "qq",
+  };
+  assert.equal(base.dot.configured, false);
+  await assert.rejects(api.dot({ ...input, push: "weixin" }));
+  await assert.rejects(api.dot({ ...input, address: "a@other.example" }));
+  await assert.rejects(api.dot({ ...input, password: "" }));
+  const release = await acquire("qq");
+  try {
+    await assert.rejects(api.dot(input), { statusCode: 409 });
+  } finally {
+    await release();
+  }
+  assert.deepEqual(calls, []);
+  await api.dot(input);
+  assert.deepEqual(calls, ["install", "smtp", "imap", "close"]);
+  const snap = await api.snapshot();
+  assert.deepEqual(snap.dot.channels, ["qq"]);
+  assert.equal(snap.dot.status, "ready");
+  assert.doesNotMatch(
+    JSON.stringify([snap, await config()]),
+    /DUMMY_APP_SECRET/,
+  );
+  assert.doesNotMatch(JSON.stringify(snap), /OWNER_FIXTURE/);
+  assert.equal((await credential("dot")).password, input.password);
+  await assert.rejects(api.dot(input), { statusCode: 409 });
+  const priorId = (await config()).dot.id;
+  await assert.rejects(
+    api.dot({
+      ...input,
+      password: "",
+      owner: "other@gmail.com",
+      revision: snap.revision,
+    }),
+  );
+  await api.dot({ ...input, password: "", revision: snap.revision });
+  assert.equal((await config()).dot.id, priorId);
+  snap.config.qq.engine = "dot";
+  await api.configure({ config: snap.config, revision: snap.revision });
+  const changed = await api.snapshot();
+  await assert.rejects(
+    api.dot({ disconnect: true, revision: changed.revision }),
+  );
+  await save("qq.auth.json", { fixture: 2 });
+  assert.deepEqual((await api.snapshot()).dot.channels, []);
+  await assert.rejects(
+    api.configure({ config: changed.config, revision: changed.revision }),
+  );
+  changed.config.qq.engine = "codex";
+  await api.configure({ config: changed.config, revision: changed.revision });
+  await api.dot({
+    disconnect: true,
+    revision: (await api.snapshot()).revision,
+  });
+  assert.equal((await api.snapshot()).dot.configured, false);
+  await absent(file("dot.auth.json"));
+});
+
+test("Dot verification errors are sanitized and previous data survives", async (t) => {
+  const { api } = await fixture(t, {
+    ensureMail: async () => {},
+    openMail: async () => ({
+      verify: async () => {
+        throw Error("private upstream diagnostic");
+      },
+      close() {},
+    }),
+  });
+  await save("weixin.auth.json", { fixture: 1 });
+  const prior = await config();
+  await assert.rejects(
+    api.dot({
+      revision: (await api.snapshot()).revision,
+      provider: "qq",
+      owner: "test@qq.com",
+      address: "dot@dotmail.com",
+      password: "UNUSED",
+      push: "off",
+    }),
+    (err) => err.statusCode === 503 && !err.message.includes("private"),
+  );
+  assert.deepEqual(await config(), prior);
+  await absent(file("dot.auth.json"));
+});
+
 test("new install uses its own IM directory and loads the catalog only on request", async (t) => {
   let calls = 0;
   const models = [{ id: "example-1", efforts: ["low", "high"] }];
@@ -215,7 +327,7 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
   const edits = {
     ...blank.config,
     workspace: dir,
-    qq: { permission: "read-only", preset: "reviewer", model: "test-model.2" },
+    qq: { permission: "read-only", engine: "codex", model: "test-model.2" },
   };
   await api.configure({ revision: blank.revision, config: edits });
   let c = await config();

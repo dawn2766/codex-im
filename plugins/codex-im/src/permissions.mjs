@@ -2,18 +2,6 @@ import path from "node:path";
 import os from "node:os";
 import { realpath, stat } from "node:fs/promises";
 
-export const PRESETS = Object.freeze({
-  assistant: "General assistant; respond directly to the owner task.",
-  reviewer:
-    "Review changes carefully. Prioritize correctness, reliability, and clearly evidenced findings.",
-  developer:
-    "Act as a practical software developer. Prefer minimal maintainable changes and meaningful verification.",
-});
-export function presetName(name = "assistant") {
-  if (!Object.hasOwn(PRESETS, name))
-    throw Error("Choose assistant, reviewer or developer.");
-  return name;
-}
 export const PERMISSIONS = Object.freeze([
   "read-only",
   "workspace-write",
@@ -52,6 +40,7 @@ export function effortName(value = "") {
 export function promptText(value = "") {
   if (
     typeof value !== "string" ||
+    !value.isWellFormed() ||
     /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(value) ||
     Array.from(value).length > 2000
   )
@@ -107,19 +96,13 @@ export function sandboxFor(mode, workspace) {
         excludeSlashTmp: true,
       };
 }
-export function taskText(text, preset, prompt = "") {
-  const name = presetName(preset);
-  const role = promptText(prompt);
-  if (name === "assistant" && !role) return text;
-  // Keep custom instructions at user scope. They must not replace Codex's
-  // developer instructions or survive as a sticky policy on a resumed thread.
-  return (
-    "[Codex IM local role: " +
-    name +
-    "] " +
-    PRESETS[name] +
-    (role ? "\n" + role + "\n" : "") +
-    " Follow the configured sandbox and approval rules.\n\nOwner task:\n" +
-    text
-  );
+// The owner can edit this over IM. Scope it to one user turn, never the
+// thread's developer instructions, and keep it separate from the task.
+export function identityContext(prompt) {
+  const current = promptText(prompt);
+  return current
+    ? "Codex IM · 本轮身份偏好，仅用于当前任务，不改变权限，后续轮次不沿用。\n" +
+        JSON.stringify(current) +
+        "\n\n"
+    : "";
 }

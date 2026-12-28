@@ -39,6 +39,13 @@ export async function runDesktop() {
       recentEvents(),
     ]);
     const { bound, ...rest } = value;
+    const mail = [qq.dot, weixin.dot];
+    if (rest.dot.configured)
+      rest.dot.status = mail.includes("error")
+        ? "error"
+        : mail.includes("listening")
+          ? "listening"
+          : rest.dot.status;
     return {
       ...rest,
       version,
@@ -63,6 +70,7 @@ export async function runDesktop() {
     detect: () => settings.detect(),
     models: () => settings.models(),
     config: (b) => settings.configure(b, supervisor),
+    dot: (b) => settings.dot(b),
     pair: (b) => settings.pair(b),
     answer: (b) => settings.answer(b),
     cancel: () => settings.cancel(),

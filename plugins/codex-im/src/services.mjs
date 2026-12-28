@@ -100,12 +100,17 @@ export async function status() {
       validId(c.qq?.owner) &&
       (!!process.env.CODEX_IM_QQ_SECRET || (await exists("qq.auth.json"))),
     weixinPaired: await exists("weixin.auth.json"),
+    dotMailConfigured: Boolean(c.dot?.id && (await exists("dot.auth.json"))),
+    defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
     qqNotificationGroups: groupList(c.qq.groups)
       .filter((g) => g.notify)
       .map((g) => g.alias),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
     turnTimeoutMinutes: c.turnTimeoutMinutes,
-    initialPresets: { qq: c.qq?.preset, weixin: c.weixin?.preset },
+    identityPromptConfigured: {
+      qq: Boolean(c.qq?.prompt),
+      weixin: Boolean(c.weixin?.prompt),
+    },
     nativeFilesEnabled:
       c.filesEnabled === true && !!(c.fileRoot || c.workspace),
     fileLimitMiB:

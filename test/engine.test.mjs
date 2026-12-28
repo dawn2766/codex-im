@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { createHash } from "node:crypto";
 import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 import { Codex, GroupCodex } from "../plugins/codex-im/src/codex.mjs";
 import {
@@ -75,7 +76,8 @@ test("DM commands are scoped to the owner and local revision, retaining preferen
   await send(b, "/effort medium");
   await send(b, "/prompt 第一行\n第二行");
   await send(b, "/permission read");
-  await send(b, "/preset reviewer");
+  assert.doesNotMatch(await send(b, "/prompt"), /第一行|第二行/);
+  assert.doesNotMatch(await send(b, "/help"), /preset|预设角色/);
   const status = await send(b, "/config");
   assert.match(status, /second.*medium/);
   assert.doesNotMatch(status, /secret|第一行/);
@@ -94,7 +96,6 @@ test("DM commands are scoped to the owner and local revision, retaining preferen
     effort: "medium",
     permission: "read-only",
     prompt: "第一行\n第二行",
-    preset: "reviewer",
   });
   assert.equal(
     bridge({ ...opts, settingsEpoch: "2" }).options.prompt,
@@ -104,6 +105,40 @@ test("DM commands are scoped to the owner and local revision, retaining preferen
   assert.equal(restarted.permission, "read-only");
   assert.equal(restarted.options.model, "");
   assert.equal(restarted.options.prompt, "local secret");
+  assert.doesNotMatch(await send(restarted, "/prompt"), /local secret/);
+  await send(restarted, "/prompt clear");
+  assert.equal(bridge(opts).options.prompt, "");
+  await send(restarted, "/prompt default");
+  assert.equal(bridge(opts).options.prompt, "local secret");
+});
+
+test("migration drops obsolete roles but retains a lower mobile permission and a custom identity", async () => {
+  const { bridge, store, send } = fixture();
+  const opts = { permission: full, prompt: "desktop", settingsEpoch: "1" };
+  const previous = {
+    permission: full,
+    preset: "reviewer",
+    model: "",
+    effort: "",
+    prompt: opts.prompt,
+  };
+  store.data.overrides = {
+    revision: createHash("sha256")
+      .update(JSON.stringify(["1", previous]))
+      .digest("hex"),
+    values: { permission: "read-only", preset: "developer", prompt: "custom" },
+  };
+  const b = bridge(opts);
+  assert.equal(b.permission, "read-only");
+  assert.equal(b.options.prompt, "custom");
+  assert.ok(!Object.hasOwn(b.options, "preset"));
+  await send(b, "/prompt updated");
+  assert.equal(bridge(opts).permission, "read-only");
+  assert.doesNotMatch(JSON.stringify(store.data), /preset|desktop/);
+  assert.equal(
+    bridge({ ...opts, settingsEpoch: "2" }).options.prompt,
+    "desktop",
+  );
 });
 
 test("permission changes cannot exceed local scope or re-enable full access implicitly", async () => {
@@ -140,6 +175,7 @@ test("identity bounds, catalog outage, busy edits and /stop do not produce phant
   const { bridge, send, sent, codex } = fixture();
   assert.throws(() => effortName("low\n"));
   assert.throws(() => promptText("name\x00"));
+  assert.throws(() => promptText("\ud800"));
   assert.throws(() => promptText("🧩".repeat(2001)));
   assert.equal(promptText("🧩".repeat(2000)).length, 4000);
   codex.models = async () => {
@@ -217,6 +253,7 @@ test("model pagination is cached and sanitized, full access maps to native polic
               nextCursor: "next",
             };
       case "thread/start":
+        assert.equal(p.developerInstructions, undefined);
         assert.equal(p.sandbox, full);
         assert.equal(p.approvalPolicy, "never");
         return { thread: { id } };
@@ -231,6 +268,7 @@ test("model pagination is cached and sanitized, full access maps to native polic
           },
         };
       case "thread/resume":
+        assert.equal(p.developerInstructions, undefined);
         assert.equal(p.sandbox, "read-only");
         assert.equal(p.approvalPolicy, "on-request");
         break;
@@ -263,8 +301,12 @@ test("model pagination is cached and sanitized, full access maps to native polic
   assert.equal(turns[0].approvalPolicy, "never");
   assert.deepEqual(turns[0].sandboxPolicy, { type: "dangerFullAccess" });
   assert.match(turns[0].input[0].text, /Role XYZ/);
+  assert.equal(turns[0].input.length, 2);
+  assert.equal(turns[0].input[1].text, "hello");
+  assert.equal(turns[0].additionalContext, undefined);
   await c.run(id, "again", () => {}, undefined, { permission: "read-only" });
   assert.equal(turns[1].input[0].text, "again");
+  assert.equal(turns[1].input.length, 1);
   assert.equal(turns[1].model, "first");
   assert.equal(turns[1].effort, "medium");
   assert.equal(turns[1].sandboxPolicy.type, "readOnly");
@@ -292,6 +334,7 @@ test("group message text stays out of unconfirmed sessions, resume is memory-onl
     assert.equal(p.sandboxPolicy.type, "readOnly");
     assert.deepEqual(p.environments, []);
     assert.equal(p.input[0].text, "question");
+    assert.equal(p.input.length, 1);
   });
   const c = new GroupCodex(
     { workspace, permission: full, prompt: "secret identity" },
@@ -305,7 +348,9 @@ test("group message text stays out of unconfirmed sessions, resume is memory-onl
   assert.equal(rpc.experimental, true);
   attested = true;
   await c.run(id, "question", () => {});
-  await c.run(id, "question", () => assert.fail());
+  await c.run(id, "question", () => assert.fail(), undefined, {
+    prompt: "secret identity",
+  });
   await c.forget(id);
   await c.run(id, "question", () => {});
   assert.deepEqual(events.slice(2), [

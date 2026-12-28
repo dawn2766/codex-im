@@ -158,6 +158,7 @@ export function createSupervisor({
     }
     return {
       state: r.state,
+      ...(r.state === "running" && r.dot ? { dot: r.dot } : {}),
       ...(r.state === "error" && r.repair
         ? {
             detail:
@@ -179,6 +180,7 @@ export function createSupervisor({
       throw publicError(descriptions.error);
     }
     r.repair = false;
+    r.dot = undefined;
     r.child = cp;
     mark(r, name, "starting");
     let readyAt = 0,
@@ -232,6 +234,8 @@ export function createSupervisor({
         }
         if (m?.type === "external") external = true;
         if (m?.type === "repair") r.repair = true;
+        if (["dot-ready", "dot-listening", "dot-error"].includes(m?.type))
+          r.dot = m.type.slice(4);
       });
     });
   }

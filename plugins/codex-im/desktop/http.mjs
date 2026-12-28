@@ -38,6 +38,24 @@ function valid(name, b) {
         typeof b.value === "string" &&
         b.value.length <= 512
       );
+    case "dot":
+      return (
+        single(b) &&
+        typeof b.revision === "string" &&
+        b.revision.length <= 160 &&
+        ((fields(b, ["revision", "disconnect"]) && b.disconnect === true) ||
+          (fields(b, [
+            "revision",
+            "provider",
+            "owner",
+            "address",
+            "password",
+            "push",
+          ]) &&
+            Object.values(b).every(
+              (v) => typeof v === "string" && v.length <= 320,
+            )))
+      );
     case "config":
       return (
         (fields(b, ["revision", "config"]) ||
@@ -201,7 +219,7 @@ export async function openHttp({
         if (req.headers["x-codex-im-csrf"] !== entry.csrf)
           throw bad(401, "Reopen settings from Codex.");
         const name =
-          /^\/api\/(state|start|stop|pair|answer|cancel|unbind|detect|models|config|quit|browse|startup)$/.exec(
+          /^\/api\/(state|start|stop|pair|answer|cancel|unbind|detect|models|config|dot|quit|browse|startup)$/.exec(
             path,
           )?.[1];
         if (!name) throw bad(404, "Not found.");

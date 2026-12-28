@@ -1,9 +1,20 @@
-// See what an installed stdio MCP client sees; only call read-only status.
+// Exercise installed stdio MCP with a disposable profile and no network calls.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 const cli = process.argv[2] || "plugins/codex-im/src/cli.mjs";
+const home = await mkdtemp(path.join(tmpdir(), "codex-im-mcp-"));
+const env = { ...process.env, CODEX_IM_HOME: home };
+delete env.CODEX_IM_QQ_SECRET;
+await writeFile(
+  path.join(home, "config.json"),
+  JSON.stringify({ qq: { prompt: "PRIVATE_FIXTURE" } }),
+);
 const proc = spawn(process.execPath, [cli, "mcp"], {
+  env,
   stdio: ["pipe", "pipe", "pipe"],
   windowsHide: true,
 });
@@ -42,11 +53,12 @@ try {
     ["status", "notify", "notify_file", "notify_group", "open_settings"],
   );
   assert.ok(!data[2].result.isError);
-  console.log(
-    "MCP initialized, all five tools discovered, read-only status:",
-    data[2].result.content[0].text,
-  );
+  const status = JSON.parse(data[2].result.content[0].text);
+  assert.deepEqual(status.identityPromptConfigured, { qq: true, weixin: false });
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_FIXTURE/);
+  console.log("MCP initialized, five tools discovered, private status redacted.");
 } finally {
   clearTimeout(timer);
   proc.kill();
+  await rm(home, { recursive: true, force: true });
 }

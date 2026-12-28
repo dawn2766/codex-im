@@ -98,6 +98,7 @@ async function footprint(channel) {
         c.fileMaxMiB,
         c.turnTimeoutMinutes,
         c[channel],
+        ...(c.dot?.id ? [c.dot.id] : []),
       ]),
     )
     .digest("hex");

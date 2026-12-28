@@ -10,7 +10,7 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.5.0`。
+如需固定版本，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.6.0`。
 
 Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
 
@@ -47,11 +47,13 @@ Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公
 
 ## 后续更新
 
-已经使用 `codex-im-labs` 的用户先退出后台。若跟踪默认分支，执行 `codex plugin marketplace upgrade codex-im-labs` 后重新运行 `codex plugin add codex-im@codex-im-labs`。若市场固定在某个标签，普通刷新会保留原标签。可移除该市场后按目标标签重新添加。
+**0.5.0 升至 0.6.0** 沿用插件 ID、私有目录和账号绑定，无需迁移或重新扫码。旧版的身份预设不再使用，已有身份提示词会保留。Dot 默认关闭，按需[单独连接](DOT.md)。
+
+先等待任务完成，在「后台」退出后台服务。若跟踪默认分支，执行 `codex plugin marketplace upgrade codex-im-labs` 后重新运行 `codex plugin add codex-im@codex-im-labs`。若市场固定在某个标签，普通刷新会保留原标签。可移除该市场后按目标标签重新添加。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.5.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.6.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -61,10 +63,12 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.5.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.5.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.6.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.6.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
+
+两个 ZIP 都包含独立的 `mail-lock.json`。首次在「Dot」验证邮箱时才按该文件安装可选邮件组件。普通 Codex 私聊、QQ 群聊及本机通知不依赖这些组件。
 
 ## 能否上架官方公共目录
 

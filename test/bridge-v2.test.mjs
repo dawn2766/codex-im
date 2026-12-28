@@ -7,7 +7,6 @@ import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 import {
   permissionName,
   sandboxFor,
-  presetName,
 } from "../plugins/codex-im/src/permissions.mjs";
 const initialStore = () => ({
   data: { seen: [], thread: "old" },
@@ -17,7 +16,6 @@ const initialStore = () => ({
 });
 test("native workspace-write policy only has selected root and cannot be enabled by role or arbitrary configuration", async (t) => {
   assert.throws(() => permissionName("danger-full-access", "workspace-write"));
-  assert.throws(() => presetName("administrator"));
   assert.deepEqual(sandboxFor("read-only", "ignored"), {
     type: "readOnly",
     networkAccess: false,
@@ -48,12 +46,12 @@ test("native workspace-write policy only has selected root and cannot be enabled
       id = x;
     },
     undefined,
-    { preset: "reviewer" },
+    { prompt: "Review carefully" },
   );
   assert.ok(id);
-  assert.match(out, /Codex IM local role: reviewer/);
+  assert.match(out, /Review carefully/);
 });
-test("untrusted messages cannot change preset, select new thread or export files; owner can pick fixed roles but never permission", async () => {
+test("only the owner can change the private identity prompt, which grants no permissions", async () => {
   const s = initialStore(),
     runs = [],
     out = [];
@@ -78,13 +76,14 @@ test("untrusted messages cannot change preset, select new thread or export files
     },
   });
   const accept = (id, text, sender = "o") => b.accept({ id, text, sender });
-  await accept("ext", "/preset developer", "other");
-  assert.equal(s.data.preset, undefined);
+  await accept("ext", "/prompt untrusted", "other");
+  assert.equal(s.data.overrides, undefined);
   assert.equal(s.data.seen.length, 0);
-  await accept("bad", "/preset admin");
-  assert.equal(b.preset, "assistant");
-  await accept("1", "/preset reviewer");
-  assert.equal(b.preset, "reviewer");
+  await accept("bad", "/preset reviewer");
+  assert.match(out.at(-1), /未识别/);
+  assert.equal(b.options.prompt, "");
+  await accept("1", "/prompt Review carefully");
+  assert.equal(b.options.prompt, "Review carefully");
   assert.equal(b.permission, "read-only");
   await accept("2", "/new");
   assert.equal(s.data.thread, null);
@@ -93,16 +92,16 @@ test("untrusted messages cannot change preset, select new thread or export files
   await accept("4", "review this");
   await b.active;
   assert.equal(runs[0].id, null);
-  assert.equal(runs[0].options.preset, "reviewer");
+  assert.equal(runs[0].options.prompt, "Review carefully");
   const restored = new Bridge({ store: s, service, codex: {} });
-  assert.equal(restored.preset, "reviewer");
+  assert.equal(restored.options.prompt, "Review carefully");
   const locallyChanged = new Bridge({
     store: s,
     service,
     codex: {},
-    preset: "developer",
+    prompt: "New local identity",
   });
-  assert.equal(locallyChanged.preset, "developer");
+  assert.equal(locallyChanged.options.prompt, "New local identity");
   const pinned = new Bridge({
     store: s,
     service,

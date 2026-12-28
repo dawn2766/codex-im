@@ -65,9 +65,9 @@ export function qqChannel(
     if (!j?.id)
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
   }
-  async function send(text, replyId, signal) {
+  async function send(text, replyId, signal, { sequence = 1 } = {}) {
     const body = { msg_type: 0, content: boundedText(text) };
-    if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: 1 });
+    if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: sequence });
     await deliver(body, signal);
   }
   // Replies and notifications have disjoint authorization and payloads. An

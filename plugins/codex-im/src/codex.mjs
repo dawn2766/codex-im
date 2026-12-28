@@ -11,7 +11,7 @@ import {
   EFFORTS,
   sandboxFor,
   scopedDirectory,
-  taskText,
+  identityContext,
 } from "./permissions.mjs";
 export const permission = {
   sandbox: "read-only",
@@ -315,11 +315,12 @@ export class Codex {
       model: modelName(options.model ?? this.cfg.model),
       effort: effortName(options.effort ?? this.cfg.effort),
     };
-    const message = taskText(
-      text,
-      options.preset,
-      options.prompt ?? this.cfg.prompt,
-    );
+    const identity = this instanceof GroupCodex
+      ? ""
+      : identityContext(options.prompt ?? this.cfg.prompt);
+    const input = [{ type: "text", text, text_elements: [] }];
+    if (identity)
+      input.unshift({ type: "text", text: identity, text_elements: [] });
     signal?.throwIfAborted();
     const rpc = await this.connect();
     signal?.throwIfAborted();
@@ -383,7 +384,7 @@ export class Codex {
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
         ...(this instanceof GroupCodex ? { environments: [] } : {}),
-        input: [{ type: "text", text: message, text_elements: [] }],
+        input,
         approvalPolicy,
         sandboxPolicy: sandboxFor(mode, work),
       });

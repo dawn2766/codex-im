@@ -44,6 +44,8 @@ test("QQ auth refresh is singleflight; proactive and passive use different offic
     msg_seq: 1,
   });
   assert.equal(JSON.parse(requests[1][1].body).msg_id, undefined);
+  await svc.send("Dot response", "mid1", undefined, { sequence: 2 });
+  assert.equal(JSON.parse(requests[2][1].body).msg_seq, 2);
 });
 test("QQ send failure does not retry or expose upstream body", async () => {
   let n = 0;

@@ -68,13 +68,23 @@ try {
   const { qrImage } = await moduleFromCache("desktop/settings.mjs");
   assert.match(qrImage("https://q.qq.com/fixture", "qq"), /^data:image\/svg/);
   await runtime.ensureRuntime(() => assert.fail("SDK cache was not reused"));
+  await assert.rejects(runtime.loadMail(), /Verify Dot mail/);
+  await runtime.ensureMail();
+  await runtime.ensureMail(() =>
+    assert.fail("Optional mail cache was not reused"),
+  );
+  const { ImapFlow, nodemailer, PostalMime } = await runtime.loadMail();
+  assert.equal(typeof ImapFlow, "function");
+  assert.equal(typeof nodemailer.createTransport, "function");
+  const fixture = await PostalMime.parse("Subject: Demo\r\n\r\nHello");
+  assert.equal(fixture.subject, "Demo");
   assert.ok(
     !(await readdir(home)).some(
       (n) => n.endsWith(".lock") || n.includes(".auth."),
     ),
   );
   console.log(
-    "PASS: installed marketplace ZIP, local setup, protected browser handoff, cached SDKs and QR rendering.",
+    "PASS: installed marketplace ZIP, local setup, protected browser handoff, cached SDKs, optional mail runtime and QR rendering.",
   );
 } finally {
   await stop?.();

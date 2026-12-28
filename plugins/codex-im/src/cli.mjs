@@ -25,7 +25,7 @@ import { serve } from "./mcp.mjs";
 import { Codex } from "./codex.mjs";
 import { Bridge, makeStore } from "./bridge.mjs";
 import { readExport } from "./files.mjs";
-import { permissionName, presetName, scopedDirectory } from "./permissions.mjs";
+import { permissionName, scopedDirectory } from "./permissions.mjs";
 const [cmd, name, ...args] = process.argv.slice(2);
 let release, client, stop;
 const ac = new AbortController();
@@ -66,8 +66,7 @@ async function listen(name) {
   if (c.qq?.threadId && c.qq.threadId === c.weixin?.threadId)
     throw Error("Choose a different pinned thread for each channel.");
   const workspace = await scopedDirectory(await ensureWorkspace(c.workspace));
-  const permission = permissionName(c[name]?.permission),
-    preset = presetName(c[name]?.preset);
+  const permission = permissionName(c[name]?.permission);
   const s = await channel(name, c),
     store = await makeStore(name, s.identity, c[name]?.conversationEpoch);
   const codexPath = await detectCodex(c.codexPath);
@@ -83,17 +82,33 @@ async function listen(name) {
     fileMaxMiB: cfg.fileMaxMiB,
     turnTimeoutMinutes: cfg.turnTimeoutMinutes,
     channel: cfg[name],
+    dot: cfg.dot,
   });
   const verifyConfig = async () =>
     isDeepStrictEqual(relevant(c), relevant(await config()));
+  const dot =
+    c.dot?.id &&
+    (await (
+      await import("./dot.mjs")
+    ).connectDot({
+      cfg: c,
+      name,
+      store,
+      service: s,
+      signal: ac.signal,
+      verifyConfig,
+      report: (status) => tell("dot-" + status),
+    }));
   const bridge = new Bridge({
     service: s,
     store,
     codex: client,
+    dot,
+    engine: c[name].engine,
+    engineEpoch: c[name].engineEpoch,
     configuredThread: c[name]?.threadId,
     signal: ac.signal,
     permission,
-    preset,
     model: c[name].model,
     effort: c[name].effort,
     prompt: c[name].prompt,
@@ -123,8 +138,6 @@ async function listen(name) {
       name +
       " owner; " +
       permission +
-      " / " +
-      preset +
       ". Ctrl+C stops.",
   );
   ac.signal.throwIfAborted();
@@ -138,6 +151,7 @@ async function listen(name) {
   } finally {
     ac.abort();
     client.close();
+    await dot?.close();
     await groups?.close();
     await bridge.receipts.catch(() => {});
     await bridge.active?.catch(() => {});

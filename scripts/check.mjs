@@ -61,15 +61,28 @@ if (
 )
   throw Error("Inconsistent manifests");
 const { logo, logoDark, composerIcon } = manifest.interface;
+const mail = JSON.parse(await read(pluginRoot + "/mail-lock.json"));
+for (const [module, info] of Object.entries(mail.packages)) {
+  if (!module) continue;
+  if (
+    !info.resolved?.startsWith("https://registry.npmjs.org/") ||
+    !info.integrity?.startsWith("sha512-") ||
+    info.hasInstallScript
+  )
+    throw Error("Invalid optional mail dependency: " + module);
+}
 const fingerprint = createHash("sha256")
   .update(await readFile(path.join(root, pluginRoot, logo)))
-  .digest("hex").slice(0, 8);
+  .digest("hex")
+  .slice(0, 8);
 const icon = `codex-im-${fingerprint}.png`;
 if (
   logo !== "./assets/" + icon ||
   logoDark !== logo ||
   composerIcon !== logo ||
-  !(await read(pluginRoot + "/desktop/ui/index.html")).includes(`href="/${icon}"`)
+  !(await read(pluginRoot + "/desktop/ui/index.html")).includes(
+    `href="/${icon}"`,
+  )
 )
   throw Error("Update all icon references to " + icon);
 for (const p of [

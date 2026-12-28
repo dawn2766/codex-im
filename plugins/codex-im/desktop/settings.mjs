@@ -2,10 +2,13 @@
 import { access, realpath, rename, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { qrRequire as require } from "../src/runtime.mjs";
+import { ensureMail, qrRequire as require } from "../src/runtime.mjs";
+import { dotBindings, dotChannels } from "../src/dot.mjs";
+import { openMail, validateMail } from "../src/dot-mail.mjs";
 import path from "node:path";
 import {
   config as read,
+  credential,
   defaultWorkspace,
   ensureWorkspace,
   file,
@@ -14,7 +17,6 @@ import {
   channels,
 } from "../src/config.mjs";
 import {
-  presetName,
   permissionName,
   modelName,
   effortName,
@@ -79,7 +81,7 @@ const fields = [
 function publicConfig(c) {
   const channel = (n) => ({
     permission: c[n].permission,
-    preset: c[n].preset,
+    engine: c[n].engine || "codex",
     model: c[n].model || "",
     effort: c[n].effort || "",
     prompt: c[n].prompt || "",
@@ -123,8 +125,8 @@ async function validate(input, prior, detect) {
   for (const n of channels)
     record(
       input[n],
-      ["permission", "preset", "model"],
-      ["prompt", "effort", ...(n === "qq" ? ["groups"] : [])],
+      ["permission", "model"],
+      ["prompt", "effort", "engine", ...(n === "qq" ? ["groups"] : [])],
     );
   if (typeof input.filesEnabled !== "boolean")
     bad("Choose whether file export is enabled.");
@@ -200,11 +202,14 @@ async function validate(input, prior, detect) {
     fileLimitMiB(next, "weixin");
     turnBudget(next);
     for (const n of channels) {
-      for (const k of ["permission", "preset", "model"])
+      for (const k of ["permission", "model"])
         if (typeof input[n][k] !== "string") throw Error();
       const profile = {
         permission: permissionName(input[n].permission),
-        preset: presetName(input[n].preset),
+        engine:
+          input[n].engine === undefined
+            ? prior[n].engine || "codex"
+            : input[n].engine,
         model: modelName(input[n].model),
         effort: effortName(
           input[n].effort === undefined ? prior[n].effort : input[n].effort,
@@ -213,13 +218,17 @@ async function validate(input, prior, detect) {
           input[n].prompt === undefined ? prior[n].prompt : input[n].prompt,
         ),
       };
+      if (!["codex", "dot"].includes(profile.engine)) throw Error();
       const changed = Object.keys(profile).some(
-        (k) => profile[k] !== (prior[n][k] ?? ""),
+        (k) => k !== "engine" && profile[k] !== (prior[n][k] ?? ""),
       );
       next[n] = {
         ...prior[n],
         ...(moved ? { threadId: "", conversationEpoch: epoch } : {}),
         ...(changed || moved ? { settingsEpoch: randomUUID() } : {}),
+        ...(profile.engine !== (prior[n].engine || "codex")
+          ? { engineEpoch: randomUUID() }
+          : {}),
         ...profile,
       };
     }
@@ -345,6 +354,8 @@ export function createSettings(overrides = {}) {
     detect: detectCodex,
     listModels,
     persist: persistSetup,
+    ensureMail,
+    openMail,
     lock,
     qq: provisionQQ,
     qqOwner: pairQQ,
@@ -496,7 +507,23 @@ export function createSettings(overrides = {}) {
         exists("qq.auth.json"),
         exists("weixin.auth.json"),
       ]);
+      const dot = c.dot;
+      const grants = await dotChannels(c);
       return {
+        dot: {
+          configured: Boolean(dot?.id),
+          owner: dot?.owner || "",
+          address: dot?.address || "",
+          provider: dot?.provider || "gmail",
+          push: dot?.push || "off",
+          channels: grants,
+          status: !dot?.id
+            ? "off"
+            : !grants.length ||
+                (dot.push !== "off" && !grants.includes(dot.push))
+              ? "error"
+              : "ready",
+        },
         config: publicConfig(c),
         defaultWorkspace: defaultWorkspace(),
         groupCandidates: await groupCandidates(c.qq).catch(() => []),
@@ -534,6 +561,97 @@ export function createSettings(overrides = {}) {
         querying = null;
       }));
     },
+    async dot(body) {
+      record(
+        body,
+        body.disconnect === true
+          ? ["revision", "disconnect"]
+          : ["revision", "provider", "owner", "address", "password", "push"],
+      );
+      return edit(async () => {
+        const prior = await ops.read();
+        if (body.revision !== revision(prior))
+          bad("配置已更新，请重新载入。Reload the updated settings.", 409);
+        const next = { ...prior };
+        if (body.disconnect) {
+          if (channels.some((n) => prior[n].engine === "dot"))
+            bad(
+              "请先将默认对话对象切回 Codex。Switch default chats to Codex first.",
+            );
+          delete next.dot;
+          await changeBinding(
+            { prior, next, channel: "dot" },
+            true,
+            ops.persist,
+          );
+          return { ok: true };
+        }
+        const bindings = await dotBindings(prior);
+        if (
+          !Object.keys(bindings).length ||
+          (body.push !== "off" &&
+            !(channels.includes(body.push) && bindings[body.push]))
+        )
+          bad("请先绑定接收私聊的账号。Pair the private channel first.");
+        let password = body.password;
+        if (
+          password === "" &&
+          prior.dot?.id &&
+          ["owner", "provider", "address"].every(
+            (k) => body[k] === prior.dot[k],
+          )
+        ) {
+          const saved = await credential("dot");
+          if (saved.id === prior.dot.id) password = saved.password;
+        }
+        let auth;
+        try {
+          auth = validateMail({ ...body, password });
+        } catch {
+          bad(
+            "请核对邮箱服务商、本人邮箱、Dot 地址和应用专用密码。Check email settings and app password.",
+          );
+        }
+        try {
+          await ops.ensureMail();
+        } catch {
+          bad(
+            "可选邮件组件安装失败，请检查 npm 和网络。Check npm and network access.",
+            503,
+          );
+        }
+        let client, start;
+        try {
+          client = await ops.openMail(auth);
+          await client.verify();
+          start = await client.cursor();
+        } catch {
+          bad(
+            "邮箱验证失败，请核对 IMAP、SMTP 与授权码。Check IMAP, SMTP and app password.",
+            503,
+          );
+        } finally {
+          client?.close();
+        }
+        if (closed) bad("The manager is closing.", 409);
+        const { owner, address, provider } = auth;
+        const route = { owner, address, provider, push: body.push, bindings };
+        const same =
+          prior.dot?.id &&
+          Object.entries(route).every(([key, value]) =>
+            isDeepStrictEqual(prior.dot[key], value),
+          );
+        const id = same ? prior.dot.id : randomUUID();
+        next.dot = { id, ...route, start: same ? prior.dot.start : start };
+        await ops.persist({
+          prior,
+          next,
+          channel: "dot",
+          auth: { id, password: auth.password },
+        });
+        return { ok: true };
+      });
+    },
     async configure(body, supervisor) {
       record(body, ["config", "revision"], ["restart", "allowFull"]);
       const restart = body.restart ?? [];
@@ -557,6 +675,13 @@ export function createSettings(overrides = {}) {
             409,
           );
         next = await validate(body.config, prior, ops.detect);
+        const grants = await dotChannels(prior);
+        if (
+          channels.some((n) => next[n].engine === "dot" && !grants.includes(n))
+        )
+          bad(
+            "请先在 Dot 设置中验证此私聊的邮箱授权。Authorize this channel in Dot first.",
+          );
         const old = publicConfig(prior),
           updated = publicConfig(next);
         const shared = fields.some(
