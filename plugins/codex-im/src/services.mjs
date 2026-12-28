@@ -58,7 +58,7 @@ async function destination(name, { cfg, serviceFactory = channel }, request) {
   return { service, context, attachment };
 }
 const accepted =
-  "Accepted by the service; delivery to the phone is not independently confirmed.";
+  "Accepted by the service. Receipt on the device is unconfirmed.";
 export async function notify(name, text, options = {}) {
   const { service, context } = await destination(name, options);
   await service.send(text, context, undefined, { proactive: true });
@@ -93,6 +93,14 @@ export async function status() {
       () => true,
       () => false,
     );
+  const dotConfigured = Boolean(
+    c.dot?.tunnelId && (await exists("dot.auth.json")),
+  );
+  let dot = { channels: [], notifications: "off" };
+  if (dotConfigured) {
+    const { dotAccess } = await import("./dot.mjs");
+    dot = await dotAccess(c);
+  }
   return {
     workspaceConfigured: !!c.workspace,
     qqConfigured:
@@ -100,7 +108,9 @@ export async function status() {
       validId(c.qq?.owner) &&
       (!!process.env.CODEX_IM_QQ_SECRET || (await exists("qq.auth.json"))),
     weixinPaired: await exists("weixin.auth.json"),
-    dotConfigured: Boolean(c.dot?.tunnelId && (await exists("dot.auth.json"))),
+    dotConfigured,
+    dotAuthorizedChannels: dot.channels,
+    dotNotificationChannel: dot.notifications,
     defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
     qqNotificationGroups: groupList(c.qq.groups)
       .filter((g) => g.notify)
@@ -121,6 +131,6 @@ export async function status() {
       qq: await exists("qq.lock"),
       weixin: await exists("weixin.lock"),
     },
-    note: "Local configuration only; a lock is not proof of a live listener. No network requests.",
+    note: "Local settings only. Listener locks do not verify connectivity, Dot subscription or delivery.",
   };
 }

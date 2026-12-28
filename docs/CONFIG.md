@@ -41,14 +41,14 @@ Windows 使用当前用户的 DPAPI 保护凭据。其他平台使用本地私�
     "permission": "read-only",
     "model": "",
     "effort": "",
-    "prompt": ""
+    "prompt": "先给结论，说明验证过什么。"
   },
   "weixin": {
     "engine": "codex",
     "permission": "read-only",
     "model": "",
     "effort": "",
-    "prompt": "先给结论，说明验证过什么。"
+    "prompt": ""
   }
 }
 ```
@@ -72,12 +72,20 @@ Windows 使用当前用户的 DPAPI 保护凭据。其他平台使用本地私�
 
 手机发送 `/prompt 内容` 只改对应通道的私聊偏好。`/prompt`、`/config` 和 MCP 状态不会回显提示词正文。`/prompt clear` 从下一轮起停止附加，`/prompt default` 恢复本机值。旧轮次仍在历史里。需要新上下文时再发 `/new`。切换到 Dot 后，先用 `/engine codex` 回到本机再更改提示词。
 
+## 选择主动通知渠道
+
+长任务、定时提醒建议用 QQ 私聊。QQ 普通主动消息无需引用近期入站消息，用户须在机器人资料卡允许主动发消息。频控、每日配额和时段限制仍可能影响送达。若收到 `40034111`，表示该次请求受 00:00–05:59 禁发限制。[QQ 消息收发概述](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) · [错误码](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html)
+
+微信 ClawBot 按**本人上一次向机器人发消息后的 24 小时**安排回复。机器人回复、后台在线、保存过回复凭据都不能替代新互动。长时间未联系时，先在「连接」启动微信接收，再私聊机器人 `/status`。若使用仅通知模式且不能持续互动，优先选择 QQ。[腾讯官方仓库协作者答复](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836)
+
+这条微信规则与 Dot 的事件订阅续期分别生效。两种私聊都可[联系 Dot](DOT.md)，对话回复回到原私聊。单独通知只发往你选定的一个本人私聊。本机 Codex 的通知按每次请求指定的渠道发送。
+
 ## 常见问题
 
 | 现象 | 处理方法 |
 | --- | --- |
 | 找不到设置工具 | 确认插件已启用并新建本地对话。检查 Node.js、npm 与 registry.npmjs.org。旧控制台仍在运行时，先退出后台再重开 |
-| 微信无法通知 | 绑定本人微信、启动接收后私聊机器人 `/status`。登录过期需重新绑定。避免重复发送结果不明的文件 |
+| 微信无法通知 | 检查[24 小时回复窗口](#选择主动通知渠道)。先发 `/status`，只有登录失效才需重新绑定。结果不明时先检查收件 |
 | QQ 无法扫码或收信 | 可手工输入已有机器人 AppID 与 AppSecret。检查测试成员、IP 白名单、网关及消息权限。群内需通过 QQ 菜单 @ 机器人 |
 | 提示无法隔离群聊 | 更新本机 Codex。缺少工具隔离能力时群任务会被拒绝 |
 | 接收中却无法执行任务 | 检查电脑是否在线、Codex 是否已登录、模型是否可用、工作区是否存在。查看本机对话确认状态后再决定是否重试 |

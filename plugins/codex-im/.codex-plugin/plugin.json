@@ -1,14 +1,14 @@
 {
   "name": "codex-im",
-  "version": "0.7.0",
-  "description": "在微信和 QQ 私聊使用本机 Codex，接收通知和文件。可选连接 Dot，订阅私聊消息并接收主动通知。QQ 群聊按成员隔离。",
+  "version": "0.7.1",
+  "description": "在 QQ 或微信私聊使用本机 Codex，接收任务通知和文件。可选连接 Dot 主会话或启用 QQ 群聊。",
   "author": {
     "name": "dawn2766"
   },
   "homepage": "https://github.com/dawn2766/codex-im",
   "repository": "https://github.com/dawn2766/codex-im",
   "license": "MIT",
-  "keywords": ["messaging", "wechat", "qq", "codex", "dot"],
+  "keywords": ["messaging", "qq", "wechat", "codex", "dot"],
   "skills": "./skills/",
   "onboardingSkill": "./skills/setup/SKILL.md",
   "extensions": {
@@ -17,17 +17,17 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Codex IM",
-    "shortDescription": "用微信和 QQ 与 Codex 或 Dot 对话",
-    "longDescription": "扫码连接微信或 QQ。为本机 Codex 私聊选择模型、推理强度、权限和身份提示词，接收文件与任务通知。支持自定义插件和事件订阅的账号还可通过 OpenAI 安全隧道连接 Dot，授权本人私聊和主动通知。QQ 群对话按成员隔离，群通知须逐群开启。",
+    "shortDescription": "用 QQ 或微信与 Codex、Dot 对话",
+    "longDescription": "扫码绑定本人 QQ 或微信，通过私聊给本机 Codex 派任务，接收结果和文件。可单独设置模型、推理强度、权限与身份提示词。支持自定义 MCP 和事件订阅的账号可接入 Dot 主会话，回复原私聊并向指定私聊发送通知。QQ 群聊按成员隔离。",
     "developerName": "dawn2766",
     "category": "Communication",
     "brandColor": "#087B76",
     "websiteURL": "https://github.com/dawn2766/codex-im",
     "supportURL": "https://github.com/dawn2766/codex-im/issues",
     "defaultPrompt": [
-      "打开 Codex IM 设置，连接微信或 QQ",
-      "检查 Codex IM 的连接、权限和文件发送状态",
-      "帮我配置 QQ 群聊和通知"
+      "打开 Codex IM 设置，连接 QQ 或微信",
+      "检查我的 QQ 私聊、文件导出和 Dot 通知设置",
+      "帮我设置 QQ 和微信都能联系 Dot，只向我的 QQ 推送"
     ],
     "composerIcon": "./assets/codex-im-69ceac2d.png",
     "screenshots": ["./assets/control-room.png", "./assets/settings.png"],

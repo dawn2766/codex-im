@@ -16,8 +16,37 @@ export class ApiError extends Error {
             ")"
           : ""),
     );
+    this.service = service;
     this.status = status;
     this.code = code;
+  }
+}
+// Only these fixed, provider-specific hints may cross the Dot tunnel.
+export function deliveryHint(error) {
+  if (!(error instanceof ApiError)) return;
+  const code = Number(error.code);
+  if (error.service === "iLink")
+    return code === -14
+      ? "微信登录已过期。请在 Codex IM 设置中重新绑定。"
+      : "请检查最近 24 小时内是否向微信机器人发过私聊。可启动接收后发 /status。";
+  if (error.service !== "QQ") return;
+  switch (code) {
+    case 40034105:
+      return "QQ 拒绝群通知。请群主在机器人资料卡开启「机器人主动在群聊内发言」。";
+    case 40034035:
+      return "请在 QQ 机器人资料卡开启「允许主动发消息」。";
+    case 40034102:
+    case 40054013:
+      return "QQ 用户已拒收主动消息。";
+    case 40034100:
+    case 40034145:
+    case 40034146:
+      return "QQ 主动消息已达频率或每日上限。";
+    case 40034111:
+      return "QQ 当前时段禁止主动推送（00:00–05:59）。";
+    case 40034036:
+    case 40034128:
+      return "QQ 原消息已超过回复时限或次数限制。";
   }
 }
 export async function jsonRequest(

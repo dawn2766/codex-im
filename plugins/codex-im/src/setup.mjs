@@ -564,7 +564,9 @@ export async function runSetup({
     say(
       workspace
         ? "今后无需重新绑定，运行 " + command + " 即可接收任务。"
-        : "当前为仅通知模式。若微信拒绝推送，请在开启监听后先向机器人发一条私聊。",
+        : chan === "qq"
+          ? "仅通知模式。请在 QQ 机器人资料卡开启「允许主动发消息」。"
+          : "仅通知模式。微信请在本人最近一次私聊后的 24 小时内接收通知。长任务建议选 QQ。",
     );
     result = { channel: chan, startListener };
   } finally {

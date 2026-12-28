@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.7.0
+# Verification · Codex IM 0.7.1
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -15,7 +15,7 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 
 On one personal Plus workspace, an owner-created [OpenAI tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) connected an isolated test service to a Dot main conversation. Two random synthetic `message.created` events led to matching `reply` calls after **17.853 s** and **25.187 s**. The interval ends at the incoming tool call. These two observations establish feasibility on that account. They cannot predict response times, approval prompts, plan eligibility or phone delivery on other accounts.
 
-Using the production plugin, a real `/dot` message in an owner-bound QQ chat received the requested response from the same Dot conversation. Local state writes for the incoming QQ message and the completed Dot reply were **24.7 s** apart. The QQ desktop client displayed the matching response and a separate proactive `notify` message. Phone delivery time was not measured. The initial subscription lease was 24 hours. Automatic renewal across a full day was not verified. WeChat was unpaired for these live checks. The offline suite uses mocked IM providers and does not send real messages. The live results above are separate from CI.
+Using the 0.7.0 production plugin, a real `/dot` message in an owner-bound QQ chat received the requested response from the same Dot conversation. Local state writes for the incoming QQ message and the completed Dot reply were **24.7 s** apart. The QQ desktop client displayed the matching response and a separate proactive `notify` message. After a listener restart a follow-up correctly referenced the earlier exchange, with local writes **24.3 s** apart. Phone delivery time was not measured. The initial subscription lease was 24 hours. Automatic renewal across a full day was not verified. WeChat was unpaired for these live checks. The 0.7.1 offline suite uses a simulated iLink endpoint to verify that a WeChat reply uses its original context, even after a restart and a newer message. It rejects a WeChat notification when QQ is the only authorized target. These checks cannot verify live WeChat delivery or platform time limits.
 
 ## Performance sample
 
@@ -31,7 +31,7 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.7.0
+node scripts/smoke-codex-plugin.mjs codex 0.7.1
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -40,7 +40,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.7.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.7.1-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

@@ -18,7 +18,6 @@ import {
   config,
 } from "./config.mjs";
 import { channel } from "./services.mjs";
-import { truncate } from "./net.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 
 // Pin local approval to the exact IM binding. Rebinding the same channel
@@ -46,6 +45,11 @@ export async function dotChannels(cfg) {
   return channels.filter(
     (n) => current[n] && current[n] === cfg.dot.bindings?.[n],
   );
+}
+export async function dotAccess(cfg) {
+  const channels = await dotChannels(cfg);
+  const push = cfg.dot?.push;
+  return { channels, notifications: channels.includes(push) ? push : "off" };
 }
 
 // A single private HTTP MCP endpoint serves both listener processes.
@@ -154,8 +158,7 @@ export async function connectDot(
           if (action === "status")
             return {
               ...hub.status(),
-              channels: await dotChannels(await config()),
-              notifications: account.push,
+              ...(await dotAccess(await config())),
             };
           const abort = AbortSignal.any([closed, task]);
           if (!services.has(target))
@@ -170,7 +173,11 @@ export async function connectDot(
           if (action === "reply" && !reply) throw Error("No original message.");
           if (!(await stillBound(target))) throw Error("Binding changed.");
           abort.throwIfAborted();
-          await dest.send(truncate("Dot · " + args.text, 1800), reply, abort, {
+          // The tool accepts 1,800 code points of user text. Only add the
+          // attribution if the complete message fits the same transport limit.
+          const labeled = "Dot · " + args.text;
+          const body = Array.from(labeled).length <= 1800 ? labeled : args.text;
+          await dest.send(body, reply, abort, {
             proactive: action === "notify",
           });
           return "Accepted by the messaging platform. Do not send again.";

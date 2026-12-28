@@ -24,7 +24,7 @@
 | 问 Dot 一个问题 | [连接 Dot](docs/DOT.md) 后在私聊中发送 | `/dot 帮我把下周的出差准备列成清单` |
 | 让 Dot 主动通知 | Dot 主会话，已开启 QQ 通知 | 「行程整理完后，用 Codex IM 把出发时间发到我的 QQ。」 |
 | 开新对话、切换推理强度 | 微信或 QQ 私聊 | 依次发送 `/new`、`/effort high`、`/config` |
-| 任务完成后通知自己 | 电脑上的 Codex | 「全部检查结束后，把结论和失败项发到我的微信。」 |
+| 任务完成后通知自己 | 电脑上的 Codex | 「全部检查结束后，把结论和失败项发到我的 QQ 私聊。」 |
 | 收到原生附件 | 电脑上的 Codex | 「把导出目录中的 report.pdf 作为文件发到我的 QQ。」 |
 | 邀请群友提问 | 已授权的 QQ 群 | 「@机器人 用一句话解释什么是回归测试。」 |
 
@@ -51,7 +51,7 @@ codex plugin add codex-im@codex-im-labs
 - **更新 0.5.0 及后续版本**　已从 `codex-im-labs` 跟踪默认分支的用户，先在「后台」退出后台，再运行下方命令，重新打开设置并启动所需通道。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
 - **本地市场 ZIP**　下载 [最新 Release](https://github.com/dawn2766/codex-im/releases/latest) 中的 `Codex-IM-Marketplace-*.zip`，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
 - **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
-- **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen weixin` 或 `npm run im -- listen qq`。
+- **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen qq`。微信将 `qq` 换成 `weixin`。
 
 ```sh
 codex plugin marketplace upgrade codex-im-labs
@@ -74,7 +74,7 @@ codex plugin add codex-im@codex-im-labs
 
 ### Dot 主会话
 
-先在电脑上[连接 Dot](docs/DOT.md)，再用手机发 `/dot 明天开会前我该准备些什么？`。Dot 在发起订阅的主会话中处理消息，用插件的 `reply` 回复原私聊。发送 `/engine dot` 后，普通私聊文字会持续交给 Dot。用 `/engine codex` 返回本机任务。
+**QQ 和微信私聊都能接入同一个 Dot。** 可以让两个私聊都能对话，只向 QQ 主动推送。先在电脑上[连接 Dot](docs/DOT.md)，再从 QQ 私聊发 `/dot 明天开会前我该准备些什么？`。Dot 在发起订阅的主会话中处理消息，用插件的 `reply` 回复原私聊。发送 `/engine dot` 后，普通私聊文字会持续交给 Dot。用 `/engine codex` 返回本机任务。
 
 1. **本机授权**　绑定本人微信或 QQ，停止两个通道的接收。在「Dot」填写 [OpenAI 隧道 ID](https://platform.openai.com/settings/organization/tunnels) 和同一组织的[受限密钥](https://platform.openai.com/settings/organization/api-keys)，只授予 Tunnels Read / Use。勾选允许的本人私聊，可另选一个主动通知目标。保存后在「连接」启动相应通道。
 2. **安装个人插件**　看到「隧道在线 · 待订阅」后，在 [ChatGPT 插件](https://chatgpt.com/plugins) 中添加自定义 MCP 插件，命名为 Codex IM，选择同一隧道和「无需身份验证」。**只限自己的个人工作区，请勿共享**。密钥只填在本机设置页。
@@ -105,11 +105,15 @@ codex plugin add codex-im@codex-im-labs
 
 在桌面 Codex 会话里明确说出发送条件、渠道和内容。
 
-> 跑完测试后，用 Codex IM 微信通知我通过和失败的数量。若失败，只附第一个失败用例名。
+> 跑完测试后，用 Codex IM 把通过和失败的数量发到我的 QQ 私聊。如有失败，只附第一个失败用例名。
 
 > 把生成的周报放到授权导出目录。确认 PDF 能打开后，把 weekly.pdf 原文件发到我的 QQ 私聊。
 
-通知由当前 Codex 任务调用插件工具发出。任务提前中断、账号失效、客户端未批准调用或平台限流都可能影响发送。微信优先沿用最近一次本人私聊上下文，若推送被拒，请启动接收并先发送 `/status`。QQ 需允许机器人主动发消息。
+**长任务建议用 QQ 私聊接收通知。** 在 QQ 机器人资料卡中开启「允许主动发消息」。普通单聊主动消息无需近期互动，仍受权限、频控和配额限制。[腾讯 QQ 消息规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)
+
+**微信有 24 小时回复窗口。** 按腾讯 ClawBot 仓库协作者的说明，从你最后一次私聊机器人算起。超过 24 小时，Codex 和 Dot 的通知都可能收不到。先启动微信接收，再给机器人发 `/status` 即可重新互动。保持电脑在线不会延长窗口。[腾讯仓库答复](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836)
+
+通知由当前任务调用插件发出。任务中断或工具未获批准时可能无法发送。发送失败不会自动换到其他渠道。
 
 **文件发送默认关闭。** 在「工作区」启用后，建议指定专用导出目录。默认单文件上限 20 MiB，QQ 最高 20 MiB，微信本地可设至 100 MiB，平台还可能收紧。插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。文件只支持从本机发往本人私聊。Dot 和 QQ 群聊仅支持文字。
 
@@ -123,6 +127,6 @@ codex plugin add codex-im@codex-im-labs
 
 [配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
 
-[0.7.0 更新说明](docs/release-v0.7.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
+[0.7.1 更新说明](docs/release-v0.7.1.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
 感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 展示的多渠道配置体验，以及 [SwanLab](https://github.com/SwanHubX/SwanLab) 的开源文档设计。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

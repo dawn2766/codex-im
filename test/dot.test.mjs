@@ -13,6 +13,8 @@ import {
   saveCredential,
 } from "../plugins/codex-im/src/config.mjs";
 import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
+import { status } from "../plugins/codex-im/src/services.mjs";
+import { weixinChannel } from "../plugins/codex-im/src/weixin.mjs";
 
 async function wait(until) {
   const end = Date.now() + 8000;
@@ -54,14 +56,14 @@ test("a single encrypted transport serves both listeners, survives restart and b
   const events = [],
     sent = [],
     tunnels = [];
-  const start = async (name) => {
+  const start = async (name, service) => {
     const channel = await connectDot(
       {
         cfg,
         name,
         signal: new AbortController().signal,
         verifyConfig: async () => true,
-        service: {
+        service: service ?? {
           send: async (text, context, _, o) =>
             sent.push({ text, context, proactive: o.proactive }),
         },
@@ -89,6 +91,10 @@ test("a single encrypted transport serves both listeners, survives restart and b
   };
   const primary = await start("qq");
   await wait(() => primary.status() === "listening");
+  const local = await status();
+  assert.deepEqual(local.dotAuthorizedChannels, ["qq", "weixin"]);
+  assert.equal(local.dotNotificationChannel, "qq");
+  assert.doesNotMatch(JSON.stringify(local), /tunnel_|fixture|owner|vault/);
   const url = () => tunnels.at(-1);
   const raw = (u, method, params, headers = {}) =>
     fetch(u, {
@@ -161,16 +167,55 @@ test("a single encrypted transport serves both listeners, survives restart and b
     { text: "Dot · Done", context: "qq-private-id", proactive: false },
     { text: "Dot · notice", context: undefined, proactive: true },
   ]);
+  // Let WeChat take over the same subscription. An event reply must use its
+  // original context even if a newer DM has arrived. Notifications stay on QQ.
+  await again.close();
+  const wxSent = [];
+  const wx = weixinChannel(
+    { owner: "owner", bot: "bot", token: "fixture" },
+    {
+      fetcher: async (url, { body }) => {
+        assert.ok(url.endsWith("/sendmessage"));
+        wxSent.push(JSON.parse(body).msg);
+        return Response.json({ ret: 0 });
+      },
+    },
+  );
+  await save("weixin.state.json", { identity: wx.identity, reply: "newer" });
+  const weixin = await start("weixin", wx);
+  await wait(() => weixin.status() === "subscribed");
+  const restored = JSON.parse((await tool("status", {})).content[0].text);
+  assert.deepEqual(restored.channels, ["qq", "weixin"]);
+  assert.equal(restored.notifications, "qq");
+  const answer = {
+    message_id: events[0].message_id,
+    text: "好".repeat(1799) + "🚀",
+  };
+  assert.equal((await tool("reply", answer)).isError, false);
+  await tool("reply", answer);
+  assert.equal(
+    (await tool("notify", { channel: "weixin", text: "blocked" })).isError,
+    true,
+  );
+  assert.equal(wxSent.length, 1);
+  assert.equal(wxSent[0].to_user_id, "owner");
+  assert.equal(wxSent[0].context_token, "weixin-secret-context");
+  assert.equal(wxSent[0].item_list[0].text_item.text, answer.text);
   await save("qq.auth.json", { fixture: "new-binding" });
+  assert.equal((await status()).dotNotificationChannel, "off");
   assert.equal(
     (await tool("notify", { channel: "qq", text: "blocked" })).isError,
     true,
   );
-  await assert.rejects(again.send("ignore", "context"));
+  const replaced = await start("qq");
+  assert.equal(replaced, undefined);
+  await save("weixin.auth.json", { fixture: "replaced" });
+  await assert.rejects(weixin.send("ignore", "context"));
+  await save("weixin.auth.json", { fixture: "two" });
   assert.equal(sent.length, 2);
   assert.ok((await rpc("events/unsubscribe", p)).result);
-  assert.equal(again.status(), "listening");
-  await again.close();
+  assert.equal(weixin.status(), "listening");
+  await weixin.close();
   await save("qq.auth.json", { fixture: "one" });
   const saved = JSON.parse(await readFile(file("dot.state.json"), "utf8"));
   await save("dot.state.json", { data: "unreadable" });
@@ -180,7 +225,7 @@ test("a single encrypted transport serves both listeners, survives restart and b
   await save("dot.state.json", saved);
   const successor = await start("weixin");
   await wait(() => successor.status() === "listening");
-  assert.equal(tunnels.length, 3);
+  assert.equal(tunnels.length, 4);
 });
 function memoryStore() {
   return {

@@ -106,7 +106,7 @@ test("a junction cannot become the implicit workspace", async (t) => {
   );
   await assert.rejects(ensureWorkspace(defaultWorkspace()));
 });
-test("explicit WeChat push works before the first inbound message and uses latest matching context when present", async (t) => {
+test("WeChat sends only the latest matching context when available and may omit it on the wire", async (t) => {
   await local(t);
   const cfg = await config();
   await ensureWorkspace(cfg.workspace);
@@ -211,4 +211,31 @@ test("MCP opens settings only on explicit invocation, validates group arguments 
     },
   });
   assert.match(blocked.result.content[0].text, /群主/);
+});
+test("MCP distinguishes QQ send restrictions and the WeChat reply window without redirecting or retrying", async () => {
+  for (const [channel, code, hint] of [
+    ["qq", 40034035, /允许主动发消息/],
+    ["qq", 40034111, /时段/],
+    ["qq", 40034145, /每日/],
+    ["weixin", -14, /重新绑定/],
+    ["weixin", -1, /24 小时.*\/status/],
+  ]) {
+    const targets = [];
+    const response = await handle(
+      {
+        id: 1,
+        method: "tools/call",
+        params: { name: "notify", arguments: { channel, text: "done" } },
+      },
+      {
+        async notify(target) {
+          targets.push(target);
+          throw new ApiError(target === "qq" ? "QQ" : "iLink", 400, code);
+        },
+      },
+    );
+    assert.deepEqual(targets, [channel]);
+    assert.ok(response.result.isError);
+    assert.match(response.result.content[0].text, hint);
+  }
 });

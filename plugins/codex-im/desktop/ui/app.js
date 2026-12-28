@@ -36,7 +36,7 @@ const E = {
     "Local runtime and file settings apply to both channels. Dot does not use your local workspace.",
   dotTitle: "Dot main conversation",
   dotIntro:
-    "Send /dot followed by a message in WeChat or QQ. The OpenAI tunnel connects you to Dot, and the reply returns to the same private chat.",
+    "Send /dot followed by a message in QQ or WeChat. The OpenAI tunnel connects you to Dot, and the reply returns to the same private chat.",
   dotSetupTitle: "Tunnel and private chats",
   dotTunnel: "Connect an OpenAI tunnel",
   tunnelId: "Tunnel ID",
@@ -52,11 +52,12 @@ const E = {
   dnsHelp:
     "Only for proxies that return a virtual address in 198.18.0.0/15. Cloudflare resolves the public callback hostname over HTTPS. Messages, paths and keys stay private.",
   dotGrant: "Choose which of your private chats can reach Dot",
-  grantHelp: "Only paired private chats are eligible. Authorize again after pairing a new account.",
+  grantHelp:
+    "Only your paired chats are eligible. Authorize again if you switch accounts. QQ and WeChat chats with Dot still work with notifications off.",
   dotPush: "Allow Dot to send notifications",
   pushOff: "Off",
   pushHelp:
-    "Choose one authorized chat. Replies still work when notifications are off.",
+    "For QQ (recommended), allow the bot to send proactive messages. Schedule WeChat notifications within 24 hours of your last DM to the bot. After that, send /status first.",
   disconnect: "Disconnect",
   saveDot: "Save connection",
   dotAdd: "Add the plugin to ChatGPT",
@@ -117,7 +118,7 @@ const E = {
   memberPh: "One ID per line, up to 32 members",
   notify: "Allow notifications from Codex",
   notifyHint:
-    "Notifications are addressed by alias and visible to the entire group. Mentioning listed members requires Markdown support.",
+    "Group posts use the alias and are visible to everyone. Ask the owner to allow proactive bot messages. Mentioning one approved member also requires Markdown access.",
   remove: "Remove group",
   export: "File delivery",
   allowFiles: "Allow files from a designated directory",
@@ -262,6 +263,14 @@ const dynamic = {
     "Only when I explicitly request a notification in the main conversation, call notify(channel, text) with channel set to",
   ],
   dotNoNotify: ["不要调用 notify。", "Do not call notify."],
+  dotCopyPending: [
+    "请先保存或放弃更改，再复制订阅指令。",
+    "Save or discard changes before copying the subscription instruction.",
+  ],
+  dotCopyWaiting: [
+    "授权私聊并启动接收后，隧道上线即可复制指令。",
+    "Authorize a private chat and start listening. Copy the instruction once the tunnel is online.",
+  ],
   dotCopied: ["已复制，请粘贴到 Dot 主会话。", "Copied. Paste into the main Dot conversation."],
   dotCopyManual: ["请手动复制选中的指令。", "Copy the selected instruction manually."],
   qqStart: ["打开 QQ 连接", "Go to QQ"],
@@ -799,12 +808,22 @@ function paintDotStatus(s, bound) {
           " · " + tr("dotPushNotice") + " " + tr(push === "off" ? "pushOff" : push)
       : "",
   );
-  const target = state.dotDirty ? dotField("push").value : push;
-  const instruction = target === "off"
+  const pending = state.dotDirty || state.dirty;
+  const ready =
+    state.online === true &&
+    !state.ended &&
+    dot?.configured &&
+    grants.length > 0 &&
+    push === dot.push &&
+    ["listening", "subscribed"].includes(dot.status);
+  $("#copyDot").disabled = state.busy || pending || !ready;
+  const instruction = $("#dotInstruction");
+  if (pending || !ready)
+    return text(instruction, tr(pending ? "dotCopyPending" : "dotCopyWaiting"));
+  const notification = push === "off"
     ? tr("dotNoNotify")
-    : tr("dotNotify") + ' "' + target + '"' + (lang === "zh" ? "。" : ".");
-  text($("#dotInstruction"), tr("dotInstruction") + " " + instruction);
-  $("#copyDot").disabled = state.busy;
+    : tr("dotNotify") + ' "' + push + '"' + (lang === "zh" ? "。" : ".");
+  text(instruction, tr("dotInstruction") + " " + notification);
 }
 function paintDot(locked) {
   const s = state.snap, dot = s?.dot;

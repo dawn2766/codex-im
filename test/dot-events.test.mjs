@@ -4,6 +4,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createDotEvents } from "../plugins/codex-im/src/dot-events.mjs";
+import { ApiError } from "../plugins/codex-im/src/net.mjs";
 import {
   officialUrl,
   resolveCallback,
@@ -88,6 +89,25 @@ async function setup(t, mock = accept, options = {}) {
     snapshot: () => snapshot,
   };
 }
+
+test("Dot exposes a fixed platform hint without provider data or automatic retries", async (t) => {
+  let attempts = 0;
+  const { app } = await setup(t, accept, {
+    execute: async () => {
+      attempts++;
+      const error = new ApiError("QQ", 400, 40034035);
+      error.message = "PRIVATE_PROVIDER_DATA";
+      throw error;
+    },
+  });
+  const args = { channel: "qq", text: "ready" };
+  const response = await call(app, "notify", args);
+  assert.equal(response.result.isError, true);
+  assert.match(response.result.content[0].text, /允许主动发消息/);
+  assert.doesNotMatch(JSON.stringify(response), /PRIVATE_PROVIDER_DATA/);
+  assert.ok((await call(app, "notify", args)).result.isError);
+  assert.equal(attempts, 1);
+});
 
 test(
   "a slow IM send leaves the other listener free to publish and suppresses duplicate replies",

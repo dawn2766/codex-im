@@ -4,8 +4,15 @@ import { boundedText, channelName } from "./config.mjs";
 import { FileSelectionError } from "./files.mjs";
 import { notify, notifyFile, notifyGroup, status } from "./services.mjs";
 import { openSettings } from "./runtime.mjs";
-import { ApiError } from "./net.mjs";
-const channel = { enum: ["qq", "weixin"], type: "string" };
+import { ApiError, deliveryHint } from "./net.mjs";
+const channel = {
+  type: "string",
+  enum: ["qq", "weixin"],
+  description:
+    "Owner's requested DM. qq requires proactive messaging permission. weixin has a 24-hour reply window after the owner's last message. Never switch channels on failure.",
+};
+const text = { type: "string", minLength: 1, maxLength: 1800 };
+const noArgs = { type: "object", properties: {}, additionalProperties: false };
 const outbound = {
   readOnlyHint: false,
   idempotentHint: false,
@@ -15,24 +22,17 @@ const specs = [
   {
     name: "status",
     description:
-      "Read local messaging readiness, permissions and file export availability, without sending or exposing credentials.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+      "Read local pairing, Dot grants, QQ group aliases, permissions and export limits. Offline check only. Does not verify live subscriptions or delivery.",
+    inputSchema: noArgs,
     annotations: { readOnlyHint: true },
   },
   {
     name: "notify",
     description:
-      "Send one explicitly requested message to the bound owner's DM. For 完成任务后微信通知我, call this once after verification with channel weixin and a short outcome. No arbitrary recipients.",
+      "Send one authorized task update to the owner's DM. For “完成后用 QQ 通知我”, verify the outcome first, then send a short summary via qq. Never retry an uncertain send.",
     inputSchema: {
       type: "object",
-      properties: {
-        channel,
-        text: { type: "string", minLength: 1, maxLength: 1800 },
-      },
+      properties: { channel, text },
       required: ["channel", "text"],
       additionalProperties: false,
     },
@@ -41,7 +41,7 @@ const specs = [
   {
     name: "notify_file",
     description:
-      "Send exactly one native file attachment to the locally bound owner DM, only when the user explicitly authorizes that file and channel. The local export directory must be enabled; no URLs, arbitrary recipients, or folders.",
+      "Send one explicitly requested local file as an attachment to the owner's DM. Requires enabled export and an authorized file and channel. No URLs or folders.",
     inputSchema: {
       type: "object",
       properties: {
@@ -62,13 +62,24 @@ const specs = [
   {
     name: "notify_group",
     description:
-      "Send one explicitly requested text to a locally enabled QQ group alias from status. Only mention a single explicitly requested, authorized member OpenID. Never post private data or files.",
+      "Post one explicitly authorized text to a QQ group. All group members can read it. Do not share private data or files.",
     inputSchema: {
       type: "object",
       properties: {
-        alias: { type: "string", minLength: 1, maxLength: 32 },
-        text: { type: "string", minLength: 1, maxLength: 1800 },
-        member: { type: "string", minLength: 1, maxLength: 64 },
+        alias: {
+          type: "string",
+          minLength: 1,
+          maxLength: 32,
+          description: "Enabled alias from status.qqNotificationGroups.",
+        },
+        text,
+        member: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Only for an explicit @mention. One approved member OpenID in this group.",
+        },
       },
       required: ["alias", "text"],
       additionalProperties: false,
@@ -78,12 +89,8 @@ const specs = [
   {
     name: "open_settings",
     description:
-      "打开 Codex IM 设置。Open local graphical settings for WeChat/QQ pairing, model, reasoning effort, permissions, identity, groups and listeners. First launch may install locked npm dependencies. Never return a secret or sign-in URL.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
+      "打开 Codex IM 设置。Open local settings for QQ, WeChat, Dot, listeners, models, permissions, prompts, groups and file export. First launch may install pinned npm packages.",
+    inputSchema: noArgs,
     annotations: { ...outbound, destructiveHint: false },
   },
 ];
@@ -92,16 +99,8 @@ function errorMessage(e, name) {
     return "无法打开本机配置。请检查 Node.js 22.16+、npm 与浏览器，或安装 GitHub Release 中的 Windows 控制台。";
   if (e instanceof FileSelectionError) return e.message;
   if (e instanceof ApiError) {
-    switch (Number(e.code)) {
-      case 40034105:
-        return "QQ 拒绝群通知。请群主或管理员在机器人资料卡开启「机器人主动在群聊内发言」。";
-      case 40034035:
-      case 40034102:
-      case 40054013:
-        return "用户尚未开启 QQ 主动消息或已拒收，请勿重复发送。";
-      case -14:
-        return "微信登录已过期。请在 Codex IM 设置中重新绑定。";
-    }
+    const hint = deliveryHint(e);
+    if (hint) return e.message + "。" + hint + "请勿自动重发或改发其他渠道。";
     return (
       e.message +
       ". Check platform permissions and quotas. Do not retry automatically."

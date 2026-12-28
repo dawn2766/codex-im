@@ -533,7 +533,7 @@
                 </button>
               </div>
               <p class="hint" data-i="notifyHint">
-                按群别名推送，全群可见。@ 授权成员需要机器人具备 Markdown 权限。
+                按群别名推送，全群可见。请群主先允许机器人主动发言。@ 一位已授权成员还需 Markdown 权限。
               </p>
             </fieldset></template
           >
@@ -675,7 +675,7 @@
           <span class="chip" id="dotChip" role="status"><i></i><span>…</span></span>
         </div>
         <p class="intro" data-i="dotIntro">
-          在微信或 QQ 私聊发送「/dot 消息」，通过 OpenAI 隧道联系 Dot。回复会回到原私聊。
+          在 QQ 或微信私聊发送「/dot 消息」，通过 OpenAI 隧道联系 Dot。回复会回到原私聊。
         </p>
         <div id="dotNext" class="notice">
           <svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg>
@@ -743,16 +743,16 @@
                     <small id="grant-qq"></small>
                   </label>
                 </div>
-                <p class="hint" data-i="grantHelp">仅支持已绑定的本人私聊。换绑后请重新授权。</p>
+                <p class="hint" data-i="grantHelp">仅支持已绑定的本人私聊。换绑后请重新授权。关闭主动通知后，QQ 和微信仍能与 Dot 对话。</p>
               </div>
               <div>
                 <label for="push" data-i="dotPush">允许 Dot 主动通知我</label>
                 <select id="push" name="push" aria-describedby="pushHelp">
                   <option value="off" data-i="pushOff">关闭</option>
-                  <option value="weixin" data-i="weixin">微信</option>
                   <option value="qq" data-i="qq">QQ</option>
+                  <option value="weixin" data-i="weixin">微信</option>
                 </select>
-                <p id="pushHelp" class="hint" data-i="pushHelp">只能选择已授权的私聊。关闭后仍可正常接收对话回复。</p>
+                <p id="pushHelp" class="hint" data-i="pushHelp">推荐用 QQ，请先允许机器人主动发消息。微信通知请安排在你最后一次私聊机器人后的 24 小时内，超时先发 /status。</p>
               </div>
             </div>
             <div class="formfoot">
@@ -773,7 +773,7 @@
           </p>
           <div class="line">
             <h3 class="dot-step"><b>4</b><span data-i="dotSubscribe">将订阅指令发给 Dot 主会话</span></h3>
-            <button type="button" id="copyDot" class="quiet" data-i="copyDot">复制指令</button>
+            <button type="button" id="copyDot" class="quiet" data-i="copyDot" disabled>复制指令</button>
           </div>
           <p id="dotInstruction" tabindex="0"></p>
           <p class="hint" id="dotTest" data-i="dotTest">显示「已订阅」后，在已授权的私聊发送「/dot 你好」。发送 /engine dot 可持续对话，/engine codex 可返回本机。</p>

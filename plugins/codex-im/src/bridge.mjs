@@ -15,13 +15,13 @@ const help = [
   "文字发送给当前对话对象。下列指令只影响本人私聊。",
   "/engine codex | dot | default 切换对话对象",
   "/dot 消息 单次发给 Dot 主会话",
-  "/new 新对话 · /stop 停止任务",
+  "/new 新建未固定的 Codex 对话 · /stop 停止本机任务",
   "/status 运行状态 · /config 当前配置",
   "/model [模型 ID] · /effort [推理强度]",
   "/permission [read | write | full] 不超过本机上限",
   "/prompt 身份提示词 · /prompt clear 清除 · /prompt default 恢复",
   "/reset 恢复本机模型、强度和身份提示词，保留当前权限",
-  "/file 相对路径（需本机开启文件导出）",
+  "/file 相对路径（Codex 模式，需开启本机文件导出）",
   "省略参数可查看选项，/model default 和 /effort default 恢复本机设置。",
 ].join("\n");
 

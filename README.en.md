@@ -53,13 +53,13 @@ codex plugin add codex-im@codex-im-labs
 
 - [Release ZIPs](https://github.com/dawn2766/codex-im/releases/latest) include a standalone local marketplace. Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
 - The [Windows companion](docs/windows-install.md) provides optional shortcuts. Upgrade it too if previously installed.
-- For development, run `npm ci --ignore-scripts` followed by `npm run im -- settings`. Terminal-only setup uses `npm run im -- setup`, then `npm run im -- listen weixin` or `npm run im -- listen qq`.
+- For development, run `npm ci --ignore-scripts` followed by `npm run im -- settings`. Terminal-only setup uses `npm run im -- setup`, then `npm run im -- listen qq` (use `weixin` for WeChat).
 
 </details>
 
 ## Dot main conversation
 
-Send `/dot What should I prepare for tomorrow’s meeting?` in a paired DM. Dot processes the event in the conversation where you subscribed and calls `reply` to answer in that DM. Switch to `/engine dot` for ongoing conversation and `/engine codex` to return to local work.
+QQ and WeChat can both reach the same Dot conversation while proactive alerts go only to QQ. For example, send `/dot What should I prepare for tomorrow’s meeting?` in your authorized QQ DM. Dot processes the event in the conversation where you subscribed and calls `reply` to answer in that DM. Switch to `/engine dot` for ongoing conversation and `/engine codex` to return to local work.
 
 ### Connect once
 
@@ -105,9 +105,15 @@ New installations start read-only. **Full access disables Codex sandboxing and c
 
 ## Notifications and attachments
 
-Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my WeChat.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
+Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my QQ DM.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
 
-The current task calls the notification tool. Interrupted tasks may never reach that step. Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. File transfer is outbound only from the computer to a bound DM. Dot and QQ groups only accept text. A provider response confirms acceptance only. Check your phone before retrying. If WeChat rejects a push, enable the listener and send `/status` to establish fresh context.
+**Prefer QQ for long-running tasks.** Enable proactive messaging on the bot’s profile. [QQ’s standard DM rules](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) do not require recent interaction. Permissions, rate limits and quotas still apply.
+
+**WeChat has a 24-hour reply window** after your last DM to the bot, according to a [Tencent repository collaborator](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836). Codex and Dot alerts may go undelivered after that. Start the WeChat listener and DM the bot `/status` to renew contact. Leaving the computer online does not extend the window.
+
+The current task calls the notification tool. Interrupted tasks may never reach that step. The plugin never switches channels automatically.
+
+Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. File transfer is outbound only from the computer to a bound DM. Dot and QQ groups only accept text. A provider response confirms acceptance only. Check your phone before retrying.
 
 ## QQ groups
 
@@ -117,6 +123,6 @@ For proactive posts, enable a specific group alias in settings and ask the group
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.7.0 release notes](docs/release-v0.7.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.7.1 release notes](docs/release-v0.7.1.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Independent community software, unaffiliated with OpenAI or Tencent. Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) and [SwanLab](https://github.com/SwanHubX/SwanLab) for inspiration. [MIT license](LICENSE). Third-party packages retain their respective licenses.

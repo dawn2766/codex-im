@@ -353,6 +353,52 @@ try {
       await b.js("document.querySelector('#saveDot').disabled"),
       true,
     );
+    assert.deepEqual(
+      await b.js(
+        `Array.from(document.querySelector("#push").options, o => o.value)`,
+      ),
+      ["off", "qq", "weixin"],
+    );
+    assert.equal(await b.js("document.querySelector('#push').value"), "off");
+    assert.equal(
+      await b.js("document.querySelector('#copyDot').disabled"),
+      true,
+    );
+    assert.match(
+      await b.js("document.querySelector('#pushHelp').textContent"),
+      /QQ.*24 小时.*\/status/,
+    );
+    // Exercise live tunnel states in memory. No key, subscription or clipboard access.
+    const preview = (status, push = "qq", grants = ["qq", "weixin"]) =>
+      b.js(`(() => {
+        try {
+          const dot = ${JSON.stringify({ configured: true, status, push, grants })};
+          paintDotStatus({ dot }, ["qq", "weixin"]);
+          return {
+            disabled: document.querySelector("#copyDot").disabled,
+            text: document.querySelector("#dotInstruction").textContent,
+          };
+        } finally { render(); }
+      })()`);
+    for (const { disabled, text } of [
+      await preview("ready"),
+      await preview("starting"),
+      await preview("error"),
+      await preview("subscribed", "qq", ["weixin"]),
+    ]) {
+      assert.equal(disabled, true);
+      assert.doesNotMatch(text, /message\.created|notify\(/);
+    }
+    const qq = await preview("listening");
+    const weixin = await preview("subscribed", "weixin");
+    const off = await preview("subscribed", "off");
+    for (const { disabled, text } of [qq, weixin, off]) {
+      assert.equal(disabled, false);
+      assert.match(text, /message\.created/);
+    }
+    assert.match(qq.text, /notify\(channel, text\).*"qq"/);
+    assert.match(weixin.text, /notify\(channel, text\).*"weixin"/);
+    assert.doesNotMatch(off.text, /notify\(/);
     await b.js(`document.querySelector('[data-view=settings]').click();
       document.querySelector('[data-switch=qq]').click();true`);
     assert.equal(
@@ -386,6 +432,10 @@ try {
         view + " overflow in English",
       );
     }
+    assert.match(
+      await b.js("document.querySelector('#pushHelp').textContent"),
+      /QQ.*24 hours.*\/status/,
+    );
     await b.js("document.querySelector('#lang').click();true");
     await b.color("light");
     await b.resize(1300, 820);
@@ -494,6 +544,10 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     assert.doesNotMatch(consent, /fixture-only-no-network/);
     await b.js("document.querySelector('#askNo').click();true");
     await until(() => b.js("!document.querySelector('#resetDot').disabled"));
+    // A draft must not replace the saved QQ destination in a copyable instruction.
+    const draft = await preview("subscribed");
+    assert.equal(draft.disabled, true);
+    assert.doesNotMatch(draft.text, /message\.created|notify\(/);
     await b.js("document.querySelector('#resetDot').click();true");
     assert.equal(await b.js("dotFields.key.value"), "");
     assert.equal(
