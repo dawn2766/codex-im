@@ -1,12 +1,16 @@
 ---
 name: codex-im-setup
-description: 打开 Codex IM 设置，配置微信、QQ、Dot 邮箱、群聊、模型、推理强度、权限和身份提示词。Set up or reconnect Codex IM on the local desktop.
+description: 打开 Codex IM 设置，配置微信、QQ、Dot 主会话与主动通知、群聊、模型、推理强度、权限和身份提示词。Set up or reconnect private chats, Dot and QQ groups on this computer.
 ---
 
-Call `open_settings` when the user requests setup. It opens a private local browser window and on first use may download the pinned SDKs from npm. Keep setup credentials, login links, QR codes, phone verification and group identifiers in that window. Never ask for a password, secret or PIN in chat. If the user only wants to inspect readiness, call `status` instead.
+Call `open_settings` for setup. The local browser opens and first launch may install pinned SDKs from npm. For a readiness check alone, call `status`. Keep login links, QR codes, phone verification, group identifiers and API keys in the private settings flow. Never ask for credentials in chat. If tools are missing, use a fresh local Codex conversation with the plugin enabled.
 
-Guide the user in their own language. Choose a channel, pair it, review the working directory and start listening. On WeChat, send `/status` to establish reply context. For QQ groups invite the bot, mention it with `/id 4826` (choose a fresh 4–8 digit number), match the code in settings, approve only intended members and save. Group notifications are separately enabled by alias. Do not send tests without explicit authorization.
+Guide the owner in their own language. Pair the intended private channel, review the workspace and permission ceiling, and start listening. On WeChat, a private `/status` establishes reply context. For QQ groups, invite the bot, mention it with `/id 4826` using a fresh 4–8 digit number, compare the request locally, approve the intended members and save. Group notifications require a separately enabled alias. Only send test messages with explicit authorization.
 
-If the client hasn't loaded the plugin tools, recommend a fresh Codex conversation. The Windows companion from the project's GitHub Releases is an optional fallback.
+## Optional Dot main conversation
 
-Dot is an optional private email bridge. For Dot setup, first pair at least one private IM channel. Stop reception on both channels, then open Dot in the local settings. The owner enters their ChatGPT account email, dedicated Dot address and mail provider app password there. Never request credentials in chat. Verification checks SMTP and IMAP without sending mail. Start the chosen channel and use `/dot message` or `/engine dot`. An optional proactive message must be a separate email from Dot to the owner with a subject beginning with [Codex IM]. The plugin only forwards authenticated notices to the selected private channel.
+1. Use the owner’s personal ChatGPT workspace only. They need access to Dot, custom MCP plugins, event subscriptions and an OpenAI tunnel linked to that workspace. Never share the connection.
+2. After pairing, stop both listeners. Under Dot, enter the tunnel ID and a restricted key from the same organization with only Tunnels Read and Use. Select the authorized DMs, optionally enable a single notification destination and save. Windows x64 can download the verified official tunnel client on first use. macOS and Linux require a trusted compatible installation.
+3. Start the selected listeners. Once the tunnel is online, add a private ChatGPT MCP plugin named Codex IM using that tunnel and No authentication. Confirm the plugin lists `message.created`, `status`, `reply` and `notify`.
+4. Copy the instruction from settings into the owner’s intended Dot main conversation. Wait for Subscribed. Use `/dot message` in a paired DM for one question, `/engine dot` to continue and `/engine codex` to return to local work. Replies and notifications are asynchronous text only. Local identity and permission settings stay separate.
+5. To disconnect, stop monitoring in Dot, restore local Codex defaults, stop both listeners and disconnect the local setup. Remove the private ChatGPT plugin and revoke the runtime key separately if no longer used.

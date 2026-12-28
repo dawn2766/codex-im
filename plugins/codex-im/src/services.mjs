@@ -100,7 +100,7 @@ export async function status() {
       validId(c.qq?.owner) &&
       (!!process.env.CODEX_IM_QQ_SECRET || (await exists("qq.auth.json"))),
     weixinPaired: await exists("weixin.auth.json"),
-    dotMailConfigured: Boolean(c.dot?.id && (await exists("dot.auth.json"))),
+    dotConfigured: Boolean(c.dot?.tunnelId && (await exists("dot.auth.json"))),
     defaultEngines: { qq: c.qq.engine, weixin: c.weixin.engine },
     qqNotificationGroups: groupList(c.qq.groups)
       .filter((g) => g.notify)

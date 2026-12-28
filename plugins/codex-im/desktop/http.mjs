@@ -46,15 +46,22 @@ function valid(name, b) {
         ((fields(b, ["revision", "disconnect"]) && b.disconnect === true) ||
           (fields(b, [
             "revision",
-            "provider",
-            "owner",
-            "address",
-            "password",
+            "tunnelId",
+            "key",
             "push",
+            "channels",
+            "allowCloudflareDns",
           ]) &&
-            Object.values(b).every(
-              (v) => typeof v === "string" && v.length <= 320,
-            )))
+            typeof b.tunnelId === "string" &&
+            b.tunnelId.length <= 120 &&
+            typeof b.key === "string" &&
+            b.key.length <= 515 &&
+            ["off", ...channels].includes(b.push) &&
+            Array.isArray(b.channels) &&
+            b.channels.length > 0 &&
+            b.channels.length <= 2 &&
+            b.channels.every((n) => channels.includes(n)) &&
+            typeof b.allowCloudflareDns === "boolean"))
       );
     case "config":
       return (

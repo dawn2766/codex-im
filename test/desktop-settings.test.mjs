@@ -67,21 +67,8 @@ const pending = (signal) =>
   });
 const absent = (p) => assert.rejects(access(p), { code: "ENOENT" });
 
-test("Dot setup authenticates without sending, binds current channels and hides the email password", async (t) => {
-  const calls = [];
-  const { api, dir } = await fixture(t, {
-    ensureMail: async () => calls.push("install"),
-    openMail: async () => ({
-      verify: async () => {
-        calls.push("smtp");
-      },
-      cursor: async () => {
-        calls.push("imap");
-        return { validity: "1", uid: 60 };
-      },
-      close: () => calls.push("close"),
-    }),
-  });
+test("Dot setup isolates credentials and requires explicit binding grants", async (t) => {
+  const { api, dir } = await fixture(t);
   const c = await config();
   c.workspace = dir;
   c.qq.owner = "OWNER_FIXTURE";
@@ -91,45 +78,40 @@ test("Dot setup authenticates without sending, binds current channels and hides 
   const base = await api.snapshot();
   const input = {
     revision: base.revision,
-    provider: "gmail",
-    owner: "test@gmail.com",
-    address: "assistant@dotmail.com",
-    password: "DUMMY_APP_SECRET",
+    tunnelId: "tunnel_" + "x".repeat(32),
+    key: "sk-" + "x".repeat(36),
+    channels: ["qq"],
+    allowCloudflareDns: false,
     push: "qq",
   };
   assert.equal(base.dot.configured, false);
   await assert.rejects(api.dot({ ...input, push: "weixin" }));
-  await assert.rejects(api.dot({ ...input, address: "a@other.example" }));
-  await assert.rejects(api.dot({ ...input, password: "" }));
+  await assert.rejects(api.dot({ ...input, tunnelId: "invalid" }));
+  await assert.rejects(api.dot({ ...input, key: "" }));
   const release = await acquire("qq");
   try {
     await assert.rejects(api.dot(input), { statusCode: 409 });
   } finally {
     await release();
   }
-  assert.deepEqual(calls, []);
   await api.dot(input);
-  assert.deepEqual(calls, ["install", "smtp", "imap", "close"]);
   const snap = await api.snapshot();
-  assert.deepEqual(snap.dot.channels, ["qq"]);
+  assert.deepEqual(snap.dot.grants, ["qq"]);
   assert.equal(snap.dot.status, "ready");
-  assert.doesNotMatch(
-    JSON.stringify([snap, await config()]),
-    /DUMMY_APP_SECRET/,
-  );
+  assert.doesNotMatch(JSON.stringify([snap, await config()]), /sk-xxxxx/);
   assert.doesNotMatch(JSON.stringify(snap), /OWNER_FIXTURE/);
-  assert.equal((await credential("dot")).password, input.password);
+  assert.equal((await credential("dot")).key, input.key);
   await assert.rejects(api.dot(input), { statusCode: 409 });
   const priorId = (await config()).dot.id;
   await assert.rejects(
     api.dot({
       ...input,
-      password: "",
-      owner: "other@gmail.com",
+      key: "",
+      tunnelId: "tunnel_" + "other".repeat(6),
       revision: snap.revision,
     }),
   );
-  await api.dot({ ...input, password: "", revision: snap.revision });
+  await api.dot({ ...input, key: "", revision: snap.revision });
   assert.equal((await config()).dot.id, priorId);
   snap.config.qq.engine = "dot";
   await api.configure({ config: snap.config, revision: snap.revision });
@@ -138,7 +120,7 @@ test("Dot setup authenticates without sending, binds current channels and hides 
     api.dot({ disconnect: true, revision: changed.revision }),
   );
   await save("qq.auth.json", { fixture: 2 });
-  assert.deepEqual((await api.snapshot()).dot.channels, []);
+  assert.deepEqual((await api.snapshot()).dot.grants, []);
   await assert.rejects(
     api.configure({ config: changed.config, revision: changed.revision }),
   );
@@ -152,29 +134,28 @@ test("Dot setup authenticates without sending, binds current channels and hides 
   await absent(file("dot.auth.json"));
 });
 
-test("Dot verification errors are sanitized and previous data survives", async (t) => {
-  const { api } = await fixture(t, {
-    ensureMail: async () => {},
-    openMail: async () => ({
-      verify: async () => {
-        throw Error("private upstream diagnostic");
-      },
-      close() {},
-    }),
-  });
+test("Dot refuses unbound, undeclared or admin access before persisting", async (t) => {
+  const { api } = await fixture(t);
   await save("weixin.auth.json", { fixture: 1 });
   const prior = await config();
-  await assert.rejects(
-    api.dot({
-      revision: (await api.snapshot()).revision,
-      provider: "qq",
-      owner: "test@qq.com",
-      address: "dot@dotmail.com",
-      password: "UNUSED",
-      push: "off",
-    }),
-    (err) => err.statusCode === 503 && !err.message.includes("private"),
-  );
+  const body = {
+    revision: (await api.snapshot()).revision,
+    channels: ["weixin"],
+    push: "off",
+    allowCloudflareDns: false,
+    tunnelId: "tunnel_" + "a".repeat(32),
+    key: "sk-" + "a".repeat(38),
+  };
+  for (const invalid of [
+    { channels: ["qq"] },
+    { channels: [] },
+    { channels: ["weixin", "weixin"] },
+    { push: "qq" },
+    { channels: ["all"] },
+    { key: "sk-admin-" + "a".repeat(38) },
+    { allowCloudflareDns: 1 },
+  ])
+    await assert.rejects(api.dot({ ...body, ...invalid }));
   assert.deepEqual(await config(), prior);
   await absent(file("dot.auth.json"));
 });

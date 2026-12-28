@@ -1,14 +1,14 @@
 {
   "name": "codex-im",
-  "version": "0.6.0",
-  "description": "从微信与 QQ 私聊使用本机 Codex 或通过专属邮箱联系 Dot，接收通知和文件。QQ 群聊按成员隔离。",
+  "version": "0.7.0",
+  "description": "在微信和 QQ 私聊使用本机 Codex，接收通知和文件。可选连接 Dot，订阅私聊消息并接收主动通知。QQ 群聊按成员隔离。",
   "author": {
     "name": "dawn2766"
   },
   "homepage": "https://github.com/dawn2766/codex-im",
   "repository": "https://github.com/dawn2766/codex-im",
   "license": "MIT",
-  "keywords": ["messaging", "wechat", "qq", "codex"],
+  "keywords": ["messaging", "wechat", "qq", "codex", "dot"],
   "skills": "./skills/",
   "onboardingSkill": "./skills/setup/SKILL.md",
   "extensions": {
@@ -17,8 +17,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Codex IM",
-    "shortDescription": "用微信和 QQ 与本机 Codex 对话",
-    "longDescription": "扫码连接微信或 QQ。为每个私聊选择模型、推理强度、权限和身份提示词，接收文件与任务通知。可选用 Dot 专属邮箱收发消息。QQ 群对话按成员隔离，群通知须逐群开启。",
+    "shortDescription": "用微信和 QQ 与 Codex 或 Dot 对话",
+    "longDescription": "扫码连接微信或 QQ。为本机 Codex 私聊选择模型、推理强度、权限和身份提示词，接收文件与任务通知。支持自定义插件和事件订阅的账号还可通过 OpenAI 安全隧道连接 Dot，授权本人私聊和主动通知。QQ 群对话按成员隔离，群通知须逐群开启。",
     "developerName": "dawn2766",
     "category": "Communication",
     "brandColor": "#087B76",

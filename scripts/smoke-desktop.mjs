@@ -24,6 +24,7 @@ import {
 const exec = promisify(execFile);
 const browserBin = process.argv[2];
 const captures = process.argv[3];
+if (captures) await mkdir(captures, { recursive: true });
 const root = await mkdtemp(path.join(os.tmpdir(), "codex-im-gui-e2e-"));
 const home = path.join(root, "data");
 await mkdir(home);
@@ -472,13 +473,14 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
         "document.querySelector('[data-channel=weixin] [data-main]')?.dataset.action==='start'",
       ),
     );
-    // Validate the separate Dot consent screen. Use a reserved domain and
-    // cancel locally, before the service can install anything or connect.
+    // Validate consent for one bound chat. Cancel before installation or login.
     await b.js(`document.querySelector('[data-view=dot]').click();
       const dotFields = document.querySelector("#dotForm").elements;
-      dotFields.owner.value="fixture@example.invalid";
-      dotFields.address.value="sample@dotmail.com";
-      dotFields.password.value="fixture-only-password";
+      document.querySelector("#dotSetup").open=true;
+      dotFields.tunnelId.value="tunnel_0123456789abcdef0123456789abcdef";
+      dotFields.key.value="sk-proj-fixture-only-no-network-0123456789abcdef";
+      dotFields.key.dispatchEvent(new Event("input",{bubbles:true}));
+      if (!dotFields.weixin.checked) dotFields.weixin.click();
       dotFields.push.value="weixin";
       dotFields.push.dispatchEvent(new Event("input",{bubbles:true}));
       document.querySelector("#saveDot").click();true`);
@@ -486,13 +488,14 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     const consent = await b.js(
       "document.querySelector('#askBody').textContent",
     );
-    assert.match(consent, /sample@dotmail\.com/);
+    assert.equal(await b.js("dotFields.qq.disabled"), true);
+    assert.equal(await b.js("dotFields.key.type"), "password");
     assert.match(consent, /微信|WeChat/);
-    assert.doesNotMatch(consent, /fixture-only-password/);
+    assert.doesNotMatch(consent, /fixture-only-no-network/);
     await b.js("document.querySelector('#askNo').click();true");
     await until(() => b.js("!document.querySelector('#resetDot').disabled"));
     await b.js("document.querySelector('#resetDot').click();true");
-    assert.equal(await b.js("dotFields.password.value"), "");
+    assert.equal(await b.js("dotFields.key.value"), "");
     assert.equal(
       (await api(origin, "state", {}, cookie)).data.dot.configured,
       false,

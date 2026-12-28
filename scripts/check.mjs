@@ -26,7 +26,8 @@ let refs = 0,
 for (const f of entries) {
   if (/\.(?:mjs|js)$/.test(f)) {
     const r = spawnSync(process.execPath, ["--check", f], { stdio: "inherit" });
-    if (r.status) throw Error("Invalid JS: " + f);
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw Error("Invalid JS: " + f);
     js++;
   }
   if (f.endsWith(".md"))
@@ -39,6 +40,7 @@ for (const f of entries) {
     }
 }
 const pkg = JSON.parse(await read("package.json")),
+  lock = JSON.parse(await read("package-lock.json")),
   manifest = JSON.parse(
     await read("plugins/codex-im/.codex-plugin/plugin.json"),
   ),
@@ -46,11 +48,14 @@ const pkg = JSON.parse(await read("package.json")),
   pluginRoot = "plugins/" + pkg.name,
   mcp = JSON.parse(await read(path.join(pluginRoot, manifest.mcpServers)));
 if (
-  JSON.stringify(JSON.parse(await read("package-lock.json"))) !==
+  JSON.stringify(lock) !==
     JSON.stringify(
       JSON.parse(await read("plugins/codex-im/runtime-lock.json")),
     ) ||
   pkg.version !== manifest.version ||
+  pkg.version !== lock.version ||
+  pkg.version !== lock.packages[""].version ||
+  JSON.stringify(pkg.dependencies) !== JSON.stringify(lock.packages[""].dependencies) ||
   pkg.name !== "codex-im" ||
   manifest.name !== pkg.name ||
   market.name !== pkg.name + "-labs" ||
@@ -61,15 +66,14 @@ if (
 )
   throw Error("Inconsistent manifests");
 const { logo, logoDark, composerIcon } = manifest.interface;
-const mail = JSON.parse(await read(pluginRoot + "/mail-lock.json"));
-for (const [module, info] of Object.entries(mail.packages)) {
+for (const [module, info] of Object.entries(lock.packages)) {
   if (!module) continue;
   if (
     !info.resolved?.startsWith("https://registry.npmjs.org/") ||
     !info.integrity?.startsWith("sha512-") ||
     info.hasInstallScript
   )
-    throw Error("Invalid optional mail dependency: " + module);
+    throw Error("Invalid runtime dependency: " + module);
 }
 const fingerprint = createHash("sha256")
   .update(await readFile(path.join(root, pluginRoot, logo)))

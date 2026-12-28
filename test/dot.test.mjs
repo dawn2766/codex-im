@@ -1,265 +1,309 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDot } from "../plugins/codex-im/src/dot.mjs";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { connectDot, dotBindings } from "../plugins/codex-im/src/dot.mjs";
+import {
+  config,
+  file,
+  save,
+  saveCredential,
+} from "../plugins/codex-im/src/config.mjs";
 import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 
-function session(name = "qq", push = "off", data = {}) {
-  const sent = [],
-    received = [],
-    inbox = [],
-    health = [],
-    requests = [];
-  const controller = new AbortController();
-  let task,
-    fail = false,
-    valid = true,
-    clock = 100,
-    checks = 0;
-  const store = {
-    data: { reply: "wx-current", ...data },
-    async update(change) {
-      Object.assign(
-        this.data,
-        typeof change === "function" ? change(this.data) : change,
-      );
-    },
-  };
-  const service = {
-    owner: "owner",
-    async send(text, context, _, opts) {
-      if (fail) throw Error("receipt unknown");
-      received.push([text, context, opts?.proactive]);
-    },
-  };
-  const account = {
-    id: "id",
-    owner: "personal@example.test",
-    push,
-    start: { validity: "1", uid: 10 },
-  };
-  const dot = createDot({
-    name,
-    account,
-    report: (value) => health.push(value),
-    service,
-    store,
-    verifyConfig: async () => valid,
-    now: () => clock,
-    signal: controller.signal,
-    schedule(fn) {
-      task = fn;
-    },
-    open: async () => ({
-      async send(input) {
-        sent.push(input);
-      },
-      async scan(after) {
-        checks++;
-        const messages = inbox.filter((m) => m.uid > after.uid);
-        return {
-          cursor: { ...after, uid: messages.at(-1)?.uid ?? after.uid },
-          messages,
-        };
-      },
-      close() {},
-    }),
+async function wait(until) {
+  const end = Date.now() + 8000;
+  do {
+    if (until()) return;
+    await sleep(25);
+  } while (Date.now() < end);
+  assert.fail("Dot test timed out");
+}
+
+test("a single encrypted transport serves both listeners, survives restart and blocks changed bindings", async (t) => {
+  const prev = process.env.CODEX_IM_HOME;
+  const dir = await mkdtemp(path.join(tmpdir(), "dot-pair-"));
+  process.env.CODEX_IM_HOME = dir;
+  const all = [];
+  t.after(async () => {
+    for (const a of all) await a?.close();
+    if (prev === undefined) delete process.env.CODEX_IM_HOME;
+    else process.env.CODEX_IM_HOME = prev;
+    await rm(dir, { recursive: true, force: true });
   });
-  const make = (extra = {}) =>
-    new Bridge({
-      dot,
-      service,
-      store,
-      permission: "workspace-write",
-      prompt: "LOCAL_ONLY",
-      model: "internal",
-      signal: controller.signal,
-      codex: {
-        async run(...args) {
-          requests.push(args);
-          return "Local answer";
+  const cfg = await config();
+  cfg.qq.appId = "test";
+  cfg.qq.owner = "owner";
+  await save("qq.auth.json", { fixture: "one" });
+  await save("weixin.auth.json", { fixture: "two" });
+  cfg.dot = {
+    id: randomUUID(),
+    bindings: await dotBindings(cfg),
+    tunnelId: "tunnel_" + randomUUID(),
+    push: "qq",
+  };
+  await save("config.json", cfg);
+  await saveCredential("dot", {
+    id: cfg.dot.id,
+    key: "fake",
+    vault: randomBytes(32).toString("base64"),
+  });
+  const events = [],
+    sent = [],
+    tunnels = [];
+  const start = async (name) => {
+    const channel = await connectDot(
+      {
+        cfg,
+        name,
+        signal: new AbortController().signal,
+        verifyConfig: async () => true,
+        service: {
+          send: async (text, context, _, o) =>
+            sent.push({ text, context, proactive: o.proactive }),
         },
       },
-      ...extra,
+      {
+        startTunnel: async ({ url, onState, signal }) => {
+          tunnels.push(url);
+          onState("ready");
+          await new Promise((resolve) =>
+            signal.addEventListener("abort", resolve, { once: true }),
+          );
+        },
+        transport: async ({ body }) => {
+          const e = JSON.parse(body);
+          if (e.data) events.push(e.data);
+          return {
+            status: 200,
+            body: JSON.stringify({ challenge: e.challenge }),
+          };
+        },
+      },
+    );
+    all.push(channel);
+    return channel;
+  };
+  const primary = await start("qq");
+  await wait(() => primary.status() === "listening");
+  const url = () => tunnels.at(-1);
+  const raw = (u, method, params, headers = {}) =>
+    fetch(u, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
-  const bridge = make();
-  let seq = 0;
+  const rpc = async (method, params) =>
+    (await raw(url(), method, params)).json();
+  const tool = async (name, args) =>
+    (await rpc("tools/call", { name, arguments: args })).result;
+  const p = {
+    name: "message.created",
+    arguments: {},
+    delivery: {
+      mode: "webhook",
+      url: "https://chatgpt.com/events/test",
+      secret: "whsec_" + randomBytes(32).toString("base64"),
+    },
+  };
+  assert.equal((await raw(new URL("/mcp", url()), "tools/list")).status, 404);
+  assert.equal(
+    (
+      await raw(url(), "tools/list", undefined, {
+        origin: "https://example.test",
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(
+    (await rpc("tools/list")).result.tools.map((t) => t.name).sort(),
+    ["notify", "reply", "status"],
+  );
+  await assert.rejects(primary.send("test", "context"));
+  assert.ok((await rpc("events/subscribe", p)).result?.id);
+  const secondary = await start("weixin");
+  await wait(() => secondary.status() === "subscribed");
+  assert.equal(tunnels.length, 1);
+  await secondary.send("private question", "weixin-secret-context");
+  await primary.send("local test", "qq-private-id");
+  await wait(() => events.length === 2);
+  assert.deepEqual(
+    events.map((e) => e.channel),
+    ["weixin", "qq"],
+  );
+  assert.doesNotMatch(
+    JSON.stringify(events),
+    /weixin-secret-context|qq-private-id/,
+  );
+  assert.doesNotMatch(
+    await readFile(file("dot.state.json"), "utf8"),
+    /whsec_|private question|weixin-secret|qq-private-id|chatgpt.com/,
+  );
+  await secondary.close();
+  await primary.close();
+  const again = await start("qq");
+  await wait(() => again.status() === "subscribed");
+  const reply = { message_id: events[1].message_id, text: "Done" };
+  assert.equal((await tool("reply", reply)).isError, false);
+  await tool("reply", reply);
+  assert.equal(
+    (await tool("notify", { channel: "weixin", text: "test" })).isError,
+    true,
+  );
+  assert.equal(
+    (await tool("notify", { channel: "qq", text: "notice" })).isError,
+    false,
+  );
+  assert.deepEqual(sent, [
+    { text: "Dot · Done", context: "qq-private-id", proactive: false },
+    { text: "Dot · notice", context: undefined, proactive: true },
+  ]);
+  await save("qq.auth.json", { fixture: "new-binding" });
+  assert.equal(
+    (await tool("notify", { channel: "qq", text: "blocked" })).isError,
+    true,
+  );
+  await assert.rejects(again.send("ignore", "context"));
+  assert.equal(sent.length, 2);
+  assert.ok((await rpc("events/unsubscribe", p)).result);
+  assert.equal(again.status(), "listening");
+  await again.close();
+  await save("qq.auth.json", { fixture: "one" });
+  const saved = JSON.parse(await readFile(file("dot.state.json"), "utf8"));
+  await save("dot.state.json", { data: "unreadable" });
+  const impaired = await start("qq");
+  await wait(() => impaired.status() === "error");
+  // A failed activation must release the socket for the other listener.
+  await save("dot.state.json", saved);
+  const successor = await start("weixin");
+  await wait(() => successor.status() === "listening");
+  assert.equal(tunnels.length, 3);
+});
+function memoryStore() {
   return {
-    sent,
-    received,
-    inbox,
-    store,
-    health,
-    requests,
-    dot,
-    make,
-    message: (subject, extra = {}) => {
-      const uid = 11 + inbox.length;
-      inbox.push({
-        subject,
-        uid,
-        authenticated: true,
-        messageId: "<" + uid + "@dotmail.com>",
-        text: "private-update-" + uid,
-        inReplyTo: "",
-        references: [],
-        ...extra,
-      });
-    },
-    async tell(text, extra, b = bridge) {
-      await b.accept({
-        id: String(++seq),
-        sender: "owner",
-        text,
-        reply: "wx-current",
-        ...extra,
-      });
-      await b.active;
-    },
-    async tick() {
-      const fn = task;
-      task = undefined;
-      await fn?.();
-    },
-    get checks() {
-      return checks;
-    },
-    expire() {
-      clock += 49 * 3600_000;
-    },
-    interrupt() {
-      controller.abort();
-    },
-    unbind() {
-      valid = false;
-    },
-    fail(flag) {
-      fail = flag;
+    data: {},
+    async update(p) {
+      Object.assign(this.data, typeof p === "function" ? p(this.data) : p);
     },
   };
 }
 
-test("one-off Dot requests never leak identity, model, permission, workspace or replies into Codex", async () => {
-  const s = session();
-  await s.tick();
-  assert.equal(s.checks, 0);
-  await s.tell("/dot hello", { group: "other" });
-  await s.tell("/dot hello", { sender: "other" });
-  await s.tell("/dot");
-  assert.equal(s.sent.length, 0);
-  await s.tell("/dot first question");
-  assert.match(s.sent[0].text, /^first question/);
-  assert.doesNotMatch(
-    JSON.stringify(s.sent),
-    /LOCAL_ONLY|internal|workspace-write/,
-  );
-  assert.doesNotMatch(
-    JSON.stringify(s.store.data),
-    /first question|LOCAL_ONLY/,
-  );
-  await s.tell("next");
-  assert.equal(s.requests.length, 1);
-  assert.equal(s.requests[0][1], "next");
-  assert.equal(s.requests[0][4].prompt, "LOCAL_ONLY");
-  s.message("Re: " + s.sent[0].subject, { text: "/permission full confirm" });
-  await s.tick();
-  assert.deepEqual(s.received.at(-1), [
-    "Dot · /permission full confirm",
-    "wx-current",
-    undefined,
-  ]);
-  assert.equal(s.requests.length, 1);
-  await s.dot.close();
-});
-
-test("Dot routing survives restart, new subjects stay independent, missing authorization never falls through", async () => {
-  const s = session("weixin");
-  await s.tell("/engine dot");
-  const reloaded = s.make();
-  await s.tell("first", {}, reloaded);
-  s.message("Reply", { inReplyTo: s.sent[0].messageId });
-  await s.tick();
-  assert.deepEqual(s.received.at(-1), [
-    "Dot · private-update-11",
-    "wx-current",
-    true,
-  ]);
-  await s.tell("next", {}, reloaded);
-  assert.equal(s.sent[1].inReplyTo, "<11@dotmail.com>");
-  assert.equal(s.sent[1].subject, s.sent[0].subject);
-  await s.tell("/new", {}, reloaded);
-  await s.tell("third", {}, reloaded);
-  assert.notEqual(s.sent[2].subject, s.sent[0].subject);
-  assert.equal(s.sent[2].inReplyTo, undefined);
-  await s.tell("private", {}, s.make({ dot: undefined }));
-  assert.match(s.received.at(-1)[0], /未授权/);
-  await s.tell("/prompt do not transmit", {}, reloaded);
-  await s.tell("/permission full", {}, reloaded);
-  assert.equal(s.sent.length, 3);
-  assert.equal(s.requests.length, 0);
-  await s.tell("/engine default", {}, reloaded);
-  await s.tell("local", {}, reloaded);
-  assert.equal(s.requests.length, 1);
-  await s.dot.close();
-});
-
-test("only tagged, authenticated new messages reach the selected private destination", async () => {
-  const q = session("qq", "weixin"),
-    w = session("weixin", "weixin");
-  await q.dot.send("QQ only");
-  await w.dot.send("WeChat only");
-  for (const s of [q, w]) {
-    s.message("Re: " + q.sent[0].subject);
-    s.message("Dot", { references: [w.sent[0].messageId] });
-    s.message("[Codex IM] notice", { authenticated: false });
-    s.message("[Codex IM] orphan", { inReplyTo: "<unrelated@host>" });
-    s.message("Other mail");
-    s.message("[Codex IM] notice");
-    s.message("[Codex IM] duplicate", { messageId: "<16@dotmail.com>" });
-    await s.tick();
-    await s.tick();
+test("one-off /dot runs during a local turn without taking it over", async () => {
+  const turn = Promise.withResolvers();
+  const replies = [],
+    events = [],
+    local = [];
+  const bridge = new Bridge({
+    service: {
+      owner: "owner",
+      send: async (text, context) => replies.push([text, context]),
+    },
+    store: memoryStore(),
+    codex: {
+      async run(_, text) {
+        local.push(text);
+        return turn.promise;
+      },
+    },
+    dot: { send: async (...args) => events.push(args) },
+  });
+  const send = (id, text) =>
+    bridge.accept({ sender: "owner", id, reply: id, text });
+  await send("first", "long task");
+  const active = bridge.active;
+  try {
+    await send("remote", "/dot question");
+    await send("remote", "/dot question");
+    assert.deepEqual(events, [["question", "remote"]]);
+    assert.deepEqual(replies, []);
+    assert.equal(bridge.engine, "codex");
+    assert.equal(bridge.active, active);
+    await send("second", "another local task");
+    assert.deepEqual(local, ["long task"]);
+    assert.equal(replies[0][1], "second");
+    assert.match(replies[0][0], /\/stop/);
+  } finally {
+    turn.resolve("local result");
+    await active;
   }
-  assert.deepEqual(
-    q.received.map(([m]) => m),
-    ["Dot · private-update-11"],
-  );
-  assert.deepEqual(
-    w.received.map(([m]) => m),
-    ["Dot · private-update-12", "Dot · private-update-16"],
-  );
-  assert.equal(q.store.data.dot.cursor.uid, 17);
-  assert.doesNotMatch(
-    JSON.stringify(w.store.data),
-    /private-update|WeChat only/,
-  );
-  await Promise.all([q.dot.close(), w.dot.close()]);
+  assert.deepEqual(replies[1], ["local result", "first"]);
 });
 
-test("IM failure is consumed once even after restart, old replies expire and changed settings stop delivery", async () => {
-  const s = session("qq", "qq");
-  s.fail(true);
-  s.message("[Codex IM] alert");
-  await s.tick();
-  assert.equal(s.health.at(-1), "error");
-  assert.equal(s.store.data.dot.cursor.uid, 11);
-  s.fail(false);
-  await s.tick();
-  assert.equal(s.received.length, 0);
-  const resumed = session("qq", "qq", s.store.data);
-  resumed.message("[Codex IM] alert");
-  await resumed.tick();
-  assert.equal(resumed.received.length, 0);
-  await s.dot.send("a");
-  s.expire();
-  s.message(s.sent[0].subject);
-  await s.tick();
-  assert.equal(s.received.length, 0);
-  s.unbind();
-  s.message("[Codex IM] alert");
-  await s.tick();
-  await assert.rejects(s.dot.send("late"));
-  assert.equal(s.sent.length, 1);
-  assert.equal(s.received.length, 0);
-  resumed.interrupt();
-  await assert.rejects(resumed.dot.send("late"));
-  await Promise.all([s.dot.close(), resumed.dot.close()]);
+test("an unconfirmed Dot relay leaves the QQ reply slot available and never replays", async () => {
+  const sent = [],
+    events = [];
+  const bridge = new Bridge({
+    service: {
+      owner: "owner",
+      send: async (_, context) => sent.push(context),
+    },
+    store: memoryStore(),
+    dot: {
+      async send(_, context) {
+        events.push(context);
+        if (context === "uncertain")
+          throw Object.assign(Error("relay timeout"), {
+            code: "DOT_RELAY_UNCONFIRMED",
+          });
+        throw Error("not subscribed");
+      },
+    },
+  });
+  const send = (id) =>
+    bridge.accept({ sender: "owner", id, reply: id, text: "/dot check" });
+  await send("uncertain");
+  await send("uncertain");
+  await send("rejected");
+  assert.deepEqual(events, ["uncertain", "rejected"]);
+  assert.deepEqual(sent, ["rejected"]);
+});
+
+test("Dot outage never routes private Dot messages to Codex or exposes local preferences", async () => {
+  const sent = [],
+    local = [],
+    events = [];
+  const bridge = new Bridge({
+    service: { owner: "owner", send: async (text) => sent.push(text) },
+    store: memoryStore(),
+    codex: {
+      run: async (_, body) => {
+        local.push(body);
+        return "done";
+      },
+    },
+    dot: {
+      send: async (...args) => {
+        events.push(args);
+        throw Error("internal secret");
+      },
+    },
+    prompt: "local only",
+    permission: "workspace-write",
+  });
+  let id = 0;
+  const send = async (text) => {
+    await bridge.accept({
+      sender: "owner",
+      id: String(++id),
+      text,
+      reply: String(id),
+    });
+    await bridge.active;
+  };
+  await send("/dot remote");
+  await send("/engine dot");
+  await send("/new");
+  await send("/file private.txt");
+  await send("second");
+  await send("/engine codex");
+  await send("local");
+  assert.deepEqual(local, ["local"]);
+  assert.deepEqual(events, [
+    ["remote", "1"],
+    ["second", "5"],
+  ]);
+  assert.doesNotMatch(JSON.stringify(sent), /local only|internal secret/);
 });

@@ -2,11 +2,11 @@
 
 ## Local components
 
-A Codex marketplace install starts a small stdio MCP server. The setup skill and suggested prompts lead to the same local settings manager as the optional Windows shortcut. The listener opens the local Codex app-server over child-process pipes when needed. Dot messages take a separate, opt-in route through the owner's mail provider and Dotmail. The plugin needs no public webhook.
+A Codex marketplace install starts a small stdio MCP server. The setup skill and suggested prompts lead to the same local settings manager as the optional Windows shortcut. The listener opens the local Codex app-server over child-process pipes when needed. An optional HTTP MCP endpoint exposes three tools and one event to the owner’s Dot through a private OpenAI tunnel. The plugin opens no public listener.
 
 | MCP tool | Authority |
 | --- | --- |
-| `status` | Local configuration presence, default destinations, permission ceilings, limits, authorized QQ aliases and lock presence. No credentials, email addresses, prompt text, owner IDs or network test |
+| `status` | Local configuration presence, default destinations, permission ceilings, limits, authorized QQ aliases and lock presence. No credentials, prompt text, owner IDs or network test |
 | `open_settings` | Opens the local browser. On first setup it can install pinned runtime dependencies into the private user directory. The one-time URL stays local |
 | `notify` | One explicitly requested DM to the owner of the specified channel |
 | `notify_file` | One approved regular file from the configured export root to a bound DM |
@@ -30,14 +30,30 @@ For new, resumed and pinned local threads, the bridge sends the current identity
 
 Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner. QQ groups have a separate model-only process, temporary directory and ephemeral threads keyed by group and member. The bridge checks native isolation, an empty environment list and absence of inherited instructions before submitting group text. An unsupported server fails closed. [QQ configuration](QQ.md)
 
-## Dotmail
+## Dot main conversation
 
-The optional [Dotmail](https://help.openai.com/en/articles/20001732-set-up-and-use-your-dots-email) bridge uses SMTP and read-only IMAP over TLS with a supported mailbox belonging to the ChatGPT account owner. Its destination is a single locally configured Dot address. It has no access to Dot's main chat through this route. The owner explicitly verifies the mailbox in local settings. Verification installs separately locked packages, checks SMTP credentials and captures an inbox cursor without sending mail. The plugin pins each authorized DM to its current binding. A new binding requires fresh verification.
+**Scope.** [MCP Events](https://developers.openai.com/plugins/build/mcp-events) deliver a structured event to the conversation where the owner subscribed. The plugin cannot select a private thread by ID or stream a native chat turn. Subscribe in the intended Dot main conversation. Both authorized DMs can share its context. QQ group messages and ordinary local Codex tasks never enter the subscription.
 
-- **Outbound.** A single `/dot` message or ordinary text while `/engine dot` is selected sends only that text and a request to reply on the same thread. Local history, permissions, model, identity prompt and files stay out of the email. Mail setup or send failures do not fall back to a local Codex turn.
-- **Replies.** The recipient must be the owner and the sender must match the configured Dot address. The listener matches a random topic token or message references for the originating DM. Explicit sender authentication failures are rejected. Each channel tracks up to 12 topics with a 48-hour activity window. A new topic does not erase previous messages or Dot's memory. IMAP IDLE wakes the listener when available, with periodic reconciliation and a polling fallback. The first matching QQ response within two minutes can use the original message ID and sequence 2. Later responses use the platform's proactive message path.
-- **Proactive mail.** Only one bound DM may receive new, unrelated messages. A new message must have the `[Codex IM]` subject prefix, no reply references and a recognized receiving-provider authentication result for the Dot domain. Missing evidence prevents proactive forwarding. Ordinary correlated replies may still work.
-- **Privacy and reliability.** The listener reads selected headers and a bounded text part from matching inbox messages. It does not fetch attachments or remote images. Forwarded text cannot trigger commands. The channel state keeps mailbox progress, topic references and recent receipt digests without the mail body. The email accounts can retain their own copies. The listener records a receipt before sending the IM message, so delivery can be lost if interrupted. [Setup and troubleshooting](DOT.md)
+**Connection.** One local listener hosts the private HTTP MCP endpoint on IPv4 loopback. A second listener can submit encrypted envelopes on the same computer and take over when the first stops. The [OpenAI tunnel client](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) connects outbound. The official client receives a private random endpoint, tunnel ID and restricted runtime key. A custom ChatGPT plugin using this tunnel requires a personal workspace that the owner alone controls. App-level authentication is disabled. Sharing access to the tunnel or plugin can expose its tools to others.
+
+| Dot interface | Allowed behavior |
+| --- | --- |
+| `status` | Read subscription state, optional channel filter, expiry, queued count, authorized channel names and notification target |
+| `message.created` | Subscribe to both authorized private chats or filter by `channel` (`weixin` or `qq`). Payload contains a random `message_id`, channel and up to 2,000 Unicode code points of text directed to Dot |
+| `reply(message_id, text)` | Send one reply to the original DM using the locally retained WeChat context token or QQ message ID |
+| `notify(channel, text)` | Send a separate notification only to the single locally enabled owner DM. A notification does not require an active event subscription. The tunnel must be online |
+
+The two write tools accept at most 1,800 Unicode code points. The provider-facing message includes a Dot label and may be shortened. The remote plugin cannot upload files, send to groups, choose arbitrary recipients or change local settings. A channel grant is pinned to a particular local binding. The listener checks permission again before publishing an event or invoking the provider. The application never includes local credentials, model selection, sandbox preferences, identity prompts or Codex history in an event. Treat event text as untrusted data. Dot’s other permissions and approval rules still apply.
+
+**Subscription and delivery**
+
+1. The authenticated route accepts JSON-RPC over Streamable HTTP. One owner can have one subscription. Its identity is derived from the configuration, callback address, event name and filter. A signed, single-use challenge must succeed before delivery. A subscription lasts up to 24 hours and can be refreshed. A rotated signing secret has a short overlap for in-flight messages.
+2. Callback requests require HTTPS on port 443 under `openai.com` or `chatgpt.com`. The client checks all returned IPv4 addresses, connects to a validated address, verifies the original hostname and rejects redirects. Optional Cloudflare DNS over HTTPS is available only when **all** system IPv4 answers fall within the proxy range `198.18.0.0/15`. This query contains only the public hostname and record type.
+3. The listener durably queues up to 64 events. A delivery attempt uses Standard Webhooks signatures over the exact body. Temporary network failures, HTTP 408, 429 and 5xx receive bounded retries with the same event ID and refreshed signatures, up to five attempts total. HTTP 410 removes the subscription. A successful response acknowledges receipt. Subsequent processing may be batched, delayed or reordered.
+4. Encrypted state records pending payloads and original reply context locally. Completed events lose their text. The most recent 128 receipts can retain reply context for up to 24 hours while running. A reply attempt clears that context. Shutdown preserves state for restart. Expired data is purged when the service runs again. Signing secrets and callback URLs stay out of the logs. Protect the entire account directory, including the encryption credentials.
+5. Both IM writes reserve a durable receipt before invoking the provider. An interrupted or ambiguous send stays unconfirmed. The plugin suppresses repeat replies and identical notifications on the same channel within 60 seconds. A crash can lose a message. Check the actual DM before retrying. The platform may reject a late reply even if local state still exists.
+
+[Setup and troubleshooting](DOT.md) · [OpenAI custom MCP connections](https://developers.openai.com/api/docs/guides/custom-mcp-server) · [Dot access and approvals](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs)
 
 ## Delivery
 

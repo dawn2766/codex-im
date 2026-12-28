@@ -128,6 +128,15 @@ export async function config() {
   const c = await readJSON("config.json", {});
   if (!c || typeof c !== "object" || Array.isArray(c))
     throw Error("Configuration must be a JSON object.");
+  // Retired connections cannot transfer their permissions to the new transport.
+  if (c.dot && !c.dot.tunnelId) {
+    delete c.dot;
+    for (const n of channels)
+      if (c[n]) {
+        c[n].engine = "codex";
+        c[n].engineEpoch = "disconnected";
+      }
+  }
   for (const channel of channels) delete c[channel]?.preset;
   return {
     ...defaults,
@@ -154,6 +163,7 @@ export const stateFile = (c) => channelName(c) + ".state.json";
 export async function readState(c, identity) {
   const s = await readJSON(stateFile(c), {});
   if (s.identity !== identity) return { identity, seen: [] };
+  delete s.dot;
   delete s.preset;
   delete s.presetBase;
   delete s.overrides?.values?.preset;

@@ -17,10 +17,10 @@ WANTED = [
     "LICENSE", "package.json", "package-lock.json",
     "plugins/codex-im/.codex-plugin/plugin.json",
     "plugins/codex-im/runtime-lock.json",
-    "plugins/codex-im/mail-lock.json",
     "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
 ] + [f"plugins/codex-im/src/{module}.mjs" for module in
-     "bridge cli codex config dot dot-mail files mcp net permissions qq-qr qq qq-groups runtime services setup version weixin-files weixin".split()] + [
+     ("bridge cli codex config dot dot-callback dot-mcp dot-events files mcp net permissions "
+      "qq-qr qq qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
      "startup.mjs", "signin.js", "windows/Launch.vbs", "ui/index.html", "ui/app.js", "ui/app.css")]

@@ -16,12 +16,13 @@
   <a href="#快速开始">快速开始</a> · <a href="#私聊指令">私聊指令</a> · <a href="docs/DOT.md">连接 Dot</a> · <a href="#任务通知与文件">通知与文件</a> · <a href="docs/QQ.md">QQ 群聊</a> · <a href="docs/CONFIG.md">配置与排障</a>
 </p>
 
-**Codex IM** 把你电脑上已登录的 Codex 接到微信和 QQ。私聊默认交给本机 Codex，也可以通过邮件联系 ChatGPT 中的 Dot。插件在本机运行，无需公网端口。只用 Codex 时，无需配置邮箱。
+**Codex IM** 让你从微信或 QQ 私聊使用电脑上已登录的 Codex。发 `/dot 消息` 也可以联系同一个 Dot 主会话，让 Dot 把回复送回原私聊。电脑发起出站连接，无需开放公网端口。只用本机 Codex 可以跳过 Dot 设置。
 
 | 想做什么 | 在哪里操作 | 示例 |
 | --- | --- | --- |
 | 让 Codex 看一个项目 | 微信或 QQ 私聊 | 「检查最近的改动，列出最值得补的三个测试。」 |
 | 问 Dot 一个问题 | [连接 Dot](docs/DOT.md) 后在私聊中发送 | `/dot 帮我把下周的出差准备列成清单` |
+| 让 Dot 主动通知 | Dot 主会话，已开启 QQ 通知 | 「行程整理完后，用 Codex IM 把出发时间发到我的 QQ。」 |
 | 开新对话、切换推理强度 | 微信或 QQ 私聊 | 依次发送 `/new`、`/effort high`、`/config` |
 | 任务完成后通知自己 | 电脑上的 Codex | 「全部检查结束后，把结论和失败项发到我的微信。」 |
 | 收到原生附件 | 电脑上的 Codex | 「把导出目录中的 report.pdf 作为文件发到我的 QQ。」 |
@@ -29,7 +30,7 @@
 
 ## 快速开始
 
-> **从 0.5.0 升级**　[更新插件](docs/DISTRIBUTION.md#后续更新)即可，沿用原插件 ID、绑定和工作区。0.4.0 或更早版本请先[迁移旧版](docs/DISTRIBUTION.md#迁移旧版)。
+> **从 0.5 或 0.6 升级**　[更新插件](docs/DISTRIBUTION.md#后续更新)后，微信和 QQ 的原绑定可以继续使用。使用过 Dot 的用户请先确认默认对话对象，再[重新连接 Dot](docs/DOT.md)。0.4.0 或更早版本请先[迁移旧版](docs/DISTRIBUTION.md#迁移旧版)。
 
 准备好已登录的本机 Codex、[Node.js 22.16 或更高版本](https://nodejs.org/)（含 npm）和 Git。确认 `codex plugin --help` 支持插件市场。
 
@@ -71,30 +72,34 @@ codex plugin add codex-im@codex-im-labs
 - **权限**　初始只读。允许「工作区写入」后可以修改工作区。**完全权限会解除 Codex 沙箱和逐次命令审批，允许联网及修改工作区外的文件。** 只向可信的本人私聊开放。其他已配置工具可能拥有独立权限。
 - **模型和身份**　选择本机可用的模型与推理强度，也可以手填模型 ID。身份只需写一段提示词，例如「先用中文给结论，最多列三条」。每轮以用户级文本单独传入，不能改变权限。清除后不再附加，旧记录仍在。提示词会进入对话历史，请勿填写密钥。
 
-### Dot
+### Dot 主会话
 
-在 ChatGPT 中启用 [Dot 专属邮箱](https://help.openai.com/en/articles/20001732-set-up-and-use-your-dots-email)。先绑定微信或 QQ，暂停两个通道的接收，在「Dot」使用本人 ChatGPT 登录邮箱的应用专用密码或授权码验证并保存，再启动所需通道。邮件组件仅在验证时按需安装。
+先在电脑上[连接 Dot](docs/DOT.md)，再用手机发 `/dot 明天开会前我该准备些什么？`。Dot 在发起订阅的主会话中处理消息，用插件的 `reply` 回复原私聊。发送 `/engine dot` 后，普通私聊文字会持续交给 Dot。用 `/engine codex` 返回本机任务。
 
-私聊发送 `/dot 明天开会前我该准备些什么？`，回信会转回原私聊。要持续联系 Dot，发送 `/engine dot`。消息经过个人邮箱服务商和 Dotmail，可能有延迟。插件不会附上本机 Codex 的历史、身份提示词、模型或权限设置。
+1. **本机授权**　绑定本人微信或 QQ，停止两个通道的接收。在「Dot」填写 [OpenAI 隧道 ID](https://platform.openai.com/settings/organization/tunnels) 和同一组织的[受限密钥](https://platform.openai.com/settings/organization/api-keys)，只授予 Tunnels Read / Use。勾选允许的本人私聊，可另选一个主动通知目标。保存后在「连接」启动相应通道。
+2. **安装个人插件**　看到「隧道在线 · 待订阅」后，在 [ChatGPT 插件](https://chatgpt.com/plugins) 中添加自定义 MCP 插件，命名为 Codex IM，选择同一隧道和「无需身份验证」。**只限自己的个人工作区，请勿共享**。密钥只填在本机设置页。
+3. **让 Dot 订阅**　点击「复制指令」，粘贴到你要延续的 **Dot 主会话**。状态变为「已订阅」后再从手机发送第一条消息。想要主动通知时，在主会话中明确说明条件、内容和已选频道，让 Dot 调用 `notify`。
 
-要接收 **Dot 主动通知**，在「Dot」选择一个已绑定的目标私聊，保持对应通道接收。明确请 Dot 单独给本人发一封新邮件，主题用 `[Codex IM] 任务完成`。主动转发要求邮箱提供可信的发件认证结果。若 Dot 的当前任务已获准使用本机 Codex IM 工具，也可直接请求调用 `notify`。[邮箱支持范围、隐私和验证步骤](docs/DOT.md)
+<img src="docs/dot.png" alt="Dot 主会话设置，包含隧道、本人私聊授权、主动通知目标及订阅指令" width="100%">
+
+这是异步文字对话。一次真实 QQ 私聊测试从本机记录消息到记录回复用时约 **24.7 秒**。QQ 桌面客户端收到了原路回复和单独的主动通知。耗时会随任务、审批和平台变化。[实测范围](docs/QUALITY.md#live-checks) · [账号要求、隐私与排障](docs/DOT.md)
 
 ## 私聊指令
 
 | 指令 | 用法 |
 | --- | --- |
 | `/help` · `/status` · `/config` | 查看帮助、任务状态及当前生效的私聊设置 |
-| `/dot 消息` | 单次通过邮件联系 Dot，保留原对话对象 |
+| `/dot 消息` | 单次联系 Dot 主会话，保留原对话对象 |
 | `/engine dot` · `/engine codex` | 切换后续私聊的对话对象。`/engine default` 恢复本机选择 |
-| `/new` · `/stop` | 为 Codex 开新对话，或为 Dot 开新邮件主题。停止请求无法撤回邮件或撤销已执行的操作 |
+| `/new` · `/stop` | 在本机 Codex 新建对话或尝试中断当前任务。Dot 的上下文和任务请在主会话内管理 |
 | `/model` · `/model 模型ID` | 查看模型列表或切换模型。`/model default` 恢复本机设置 |
 | `/effort` · `/effort high` | 查看当前模型支持的推理强度或切换档位。`/effort default` 恢复本机设置 |
 | `/permission read` · `write` · `full` | 在本机上限内切换权限。从较低权限切回完全权限需要在 60 秒内再发 `/permission full confirm` |
 | `/prompt 先说结论，再给步骤` | 设置 Codex 私聊身份提示词。`/prompt` 只显示设置状态，`/prompt clear` 清除，`/prompt default` 恢复本机值 |
 | `/reset` | 恢复本机模型、推理强度和身份提示词，保留当前权限 |
-| `/file 报告/周报.pdf` | 从本机允许的导出目录取回一个文件 |
+| `/file 报告/周报.pdf` | 在 Codex 模式下，将本机导出目录中的一个文件发送到当前私聊 |
 
-模型、推理强度、权限和身份提示词只影响本机 Codex。每个私聊同时运行一个本机任务。私聊偏好可跨重启保留，更新本机配置时对应覆盖值会重置。Codex 新对话不删除旧记录，Dot 新主题也不会清除 ChatGPT 中的记忆。
+模型、推理强度、权限和身份提示词只影响本机 Codex。每个私聊同时运行一个本机任务。私聊偏好可跨重启保留，更新本机配置时对应覆盖值会重置。`/new` 不会删除 Codex 的旧记录。使用 Dot 时，先发送 `/engine codex` 再修改本机偏好。
 
 ## 任务通知与文件
 
@@ -106,7 +111,7 @@ codex plugin add codex-im@codex-im-labs
 
 通知由当前 Codex 任务调用插件工具发出。任务提前中断、账号失效、客户端未批准调用或平台限流都可能影响发送。微信优先沿用最近一次本人私聊上下文，若推送被拒，请启动接收并先发送 `/status`。QQ 需允许机器人主动发消息。
 
-**文件发送默认关闭。** 在「工作区」启用后，建议指定专用导出目录。默认单文件上限 20 MiB，QQ 最高 20 MiB，微信本地可设至 100 MiB，平台还可能收紧。插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。Dot 邮件桥只转发文字。
+**文件发送默认关闭。** 在「工作区」启用后，建议指定专用导出目录。默认单文件上限 20 MiB，QQ 最高 20 MiB，微信本地可设至 100 MiB，平台还可能收紧。插件检查路径、链接与常见敏感文件名，无法判断文件正文是否保密。平台受理不代表手机已收到，结果不明时请先核对。文件只支持从本机发往本人私聊。Dot 和 QQ 群聊仅支持文字。
 
 ## QQ 群聊
 
@@ -118,6 +123,6 @@ codex plugin add codex-im@codex-im-labs
 
 [配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
 
-[0.6.0 更新说明](docs/release-v0.6.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
+[0.7.0 更新说明](docs/release-v0.7.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
 感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 展示的多渠道配置体验，以及 [SwanLab](https://github.com/SwanHubX/SwanLab) 的开源文档设计。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

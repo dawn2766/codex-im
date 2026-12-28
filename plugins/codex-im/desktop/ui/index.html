@@ -17,8 +17,8 @@
           <path d="m15 5 4 4M4 20l1-5L17 3a2 2 0 0 1 3 3L8 19Z" />
         </symbol>
         <symbol id="i-dot" viewBox="0 0 24 24">
-          <rect x="2" y="4" width="20" height="16" rx="4" />
-          <path d="m3 6 9 7 9-7" />
+          <path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.1A8.5 8.5 0 1 1 20.5 12Z" />
+          <circle cx="12" cy="12" r="2.4" fill="currentColor" />
         </symbol>
         <symbol id="i-radio" viewBox="0 0 24 24">
           <path
@@ -370,7 +370,7 @@
                 data-i="setDot"
                 hidden
               >
-                先连接 Dot，再设为默认对话对象
+                先为此私聊授权 Dot
               </button>
               <div data-local>
                 <div class="row">
@@ -671,147 +671,113 @@
       </form>
       <section data-panel="dot" hidden>
         <div class="section-title">
-          <h2 data-i="dotTitle">连接 Dot</h2>
-          <span class="chip" id="dotChip"><i></i><span>…</span></span>
+          <h2 data-i="dotTitle">Dot 主会话</h2>
+          <span class="chip" id="dotChip" role="status"><i></i><span>…</span></span>
         </div>
         <p class="intro" data-i="dotIntro">
-          私聊发送「/dot 消息」即可通过邮件联系
-          Dot，回复会发回原私聊。接收消息时需保持对应通道运行。
+          在微信或 QQ 私聊发送「/dot 消息」，通过 OpenAI 隧道联系 Dot。回复会回到原私聊。
         </p>
-        <div class="notice" id="dotLock" hidden>
-          <span></span
-          ><button
-            type="button"
-            data-go="overview"
-            class="text-action"
-            data-i="showConnection"
-          >
-            查看连接
-          </button>
+        <div id="dotNext" class="notice">
+          <svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg>
+          <span role="status" id="dotAction"></span>
+          <button type="button" data-go="overview" class="text-action" hidden></button>
         </div>
-        <form id="dotForm" autocomplete="off">
-          <div class="surface">
-            <div class="line">
-              <h3 data-i="mailbox">邮箱连接</h3>
-              <button
-                type="button"
-                id="disconnectDot"
-                class="danger-text"
-                data-i="disconnect"
-                hidden
-              >
-                断开连接
-              </button>
-            </div>
-            <details class="guide">
-              <summary>
-                <svg class="icon" aria-hidden="true">
-                  <use href="#i-info"></use></svg
-                ><span data-i="guideTitle">在哪里找到地址和授权码？</span>
-              </summary>
-              <ol>
-                <li data-i="dotGuide">
-                  在 ChatGPT 的 Dot 设置里打开「自定义 →
-                  联系方式」，启用并复制专属邮箱地址。
-                </li>
-                <li data-i="mailGuide">
-                  为登录 ChatGPT 的同一邮箱启用 IMAP 和
-                  SMTP，再生成应用专用密码或客户端授权码。
-                </li>
-              </ol>
-            </details>
+        <details id="dotSetup" class="surface" open>
+          <summary>
+            <span data-i="dotSetupTitle">隧道与私聊授权</span>
+            <span class="hint" id="dotScope"></span>
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+          </summary>
+          <div class="notice" id="dotLock" hidden>
+            <span></span>
+            <button type="button" data-go="overview" class="text-action" data-i="showConnection">查看连接</button>
+          </div>
+          <form id="dotForm" autocomplete="off">
+            <h3 class="dot-step"><b>1</b><span data-i="dotTunnel">连接 OpenAI 隧道</span></h3>
             <div class="formgrid">
-              <label
-                ><span data-i="mailService">邮箱服务商</span>
-                <select name="provider">
-                  <option value="gmail">Gmail</option>
-                  <option value="qq" data-i="qqMail">QQ 邮箱</option>
-                  <option value="163" data-i="mail163">网易 163</option>
-                  <option value="126" data-i="mail126">网易 126</option>
-                  <option value="icloud">iCloud Mail</option>
-                </select></label
-              >
-              <label
-                ><span data-i="mailOwner">ChatGPT 登录邮箱</span>
-                <input
-                  type="email"
-                  name="owner"
-                  required
-                  autocomplete="off"
-                  spellcheck="false"
-                  maxlength="254"
-                  placeholder="you@gmail.com"
-              /></label>
-              <label
-                ><span data-i="dotAddress">Dot 专属邮箱</span>
-                <input
-                  type="email"
-                  name="address"
-                  required
-                  autocomplete="off"
-                  spellcheck="false"
-                  maxlength="254"
-                  placeholder="…@dotmail.com"
-                /><small data-i="mailCheck"
-                  >请从本人 Dot
-                  复制。这里只验证邮箱收发权限，无法验证地址归属。</small
-                ></label
-              >
-              <label
-                ><span data-i="mailPassword">邮箱应用专用密码或授权码</span>
-                <input
-                  type="password"
-                  name="password"
-                  autocomplete="new-password"
-                  spellcheck="false"
-                  maxlength="256"
-              /></label>
-            </div>
-            <div class="row delivery">
               <div>
-                <label for="push" data-i="dotPush">Dot 主动消息</label>
-                <p class="hint" data-i="pushHelp">
-                  让 Dot 单独发一封新邮件给你，主题以 [Codex IM]
-                  开头。仅转发通过邮箱认证的邮件。
-                </p>
+                <div class="line">
+                  <label for="tunnelId" data-i="tunnelId">隧道 ID</label>
+                  <a href="https://platform.openai.com/settings/organization/tunnels" target="_blank" rel="noopener noreferrer" data-i="openTunnels">创建隧道 ↗</a>
+                </div>
+                <input id="tunnelId" name="tunnelId" required autocomplete="off" spellcheck="false"
+                  placeholder="tunnel_…" maxlength="117" aria-describedby="tunnelHelp" />
+                <p class="hint" id="tunnelHelp" data-i="tunnelHelp">在关联个人 ChatGPT 工作区的组织中创建隧道，复制其 ID。</p>
               </div>
-              <select id="push" name="push">
-                <option value="off" data-i="pushOff">不转发</option>
-                <option value="weixin" data-i="weixin">微信</option>
-                <option value="qq" data-i="qq">QQ</option>
-              </select>
+              <div>
+                <div class="line">
+                  <label for="dotKey" data-i="dotKey">受限 API 密钥</label>
+                  <a href="https://platform.openai.com/settings/organization/api-keys" target="_blank" rel="noopener noreferrer" data-i="openKeys">创建密钥 ↗</a>
+                </div>
+                <input type="password" id="dotKey" name="key" required autocomplete="new-password"
+                  spellcheck="false" maxlength="515" aria-describedby="keyHelp" />
+                <p class="hint" id="keyHelp" data-i="keyHelp">在同一组织新建受限密钥，只授予隧道的读取和使用权限（Tunnels Read / Use）。请勿把密钥发给 Dot。</p>
+              </div>
             </div>
+            <details class="guide" id="dotProxy">
+              <summary><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <span data-i="proxyTitle">使用代理时遇到 DNS 问题？</span>
+              </summary>
+              <label class="checkline">
+                <input type="checkbox" name="allowCloudflareDns" aria-describedby="dnsHelp" />
+                <span data-i="dnsFallback">允许使用 Cloudflare DNS 回退</span>
+              </label>
+              <p id="dnsHelp" class="hint" data-i="dnsHelp">
+                仅在本机代理返回 198.18.0.0/15 虚拟地址时启用。通过 HTTPS 向 Cloudflare 查询回调的公共主机名，不发送消息、路径或密钥。
+              </p>
+            </details>
+            <h3 class="dot-step"><b>2</b><span id="dotChoices" data-i="dotGrant">选择可联系 Dot 的本人私聊</span></h3>
+            <div class="formgrid">
+              <div>
+                <div class="dot-choices" role="group" aria-labelledby="dotChoices">
+                  <label class="checkline">
+                    <input type="checkbox" name="weixin" />
+                    <svg class="icon" aria-hidden="true"><use href="#i-weixin"></use></svg>
+                    <span data-i="weixin">微信</span>
+                    <small id="grant-weixin"></small>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" name="qq" />
+                    <svg class="icon" aria-hidden="true"><use href="#i-qq"></use></svg>
+                    <span data-i="qq">QQ</span>
+                    <small id="grant-qq"></small>
+                  </label>
+                </div>
+                <p class="hint" data-i="grantHelp">仅支持已绑定的本人私聊。换绑后请重新授权。</p>
+              </div>
+              <div>
+                <label for="push" data-i="dotPush">允许 Dot 主动通知我</label>
+                <select id="push" name="push" aria-describedby="pushHelp">
+                  <option value="off" data-i="pushOff">关闭</option>
+                  <option value="weixin" data-i="weixin">微信</option>
+                  <option value="qq" data-i="qq">QQ</option>
+                </select>
+                <p id="pushHelp" class="hint" data-i="pushHelp">只能选择已授权的私聊。关闭后仍可正常接收对话回复。</p>
+              </div>
+            </div>
+            <div class="formfoot">
+              <span id="dotNote" role="status"></span>
+              <button type="button" class="danger-text" id="disconnectDot" data-i="disconnect" hidden>断开连接</button>
+              <button type="button" class="quiet" id="resetDot" data-i="discard" hidden>放弃更改</button>
+              <button type="submit" class="primary" id="saveDot" data-i="saveDot">保存连接</button>
+            </div>
+          </form>
+        </details>
+        <div class="surface" id="dotSubscribe">
+          <div class="line">
+            <h3 class="dot-step"><b>3</b><span data-i="dotAdd">在 ChatGPT 中添加插件</span></h3>
+            <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer" data-i="openPlugins">打开 ChatGPT 插件 ↗</a>
           </div>
-          <div class="hint" id="dotScope"></div>
-          <p class="notice">
-            <svg class="icon" aria-hidden="true">
-              <use href="#i-shield"></use></svg
-            ><span data-i="mailPrivacy"
-              >验证并保存时会授权当前已绑定的本人私聊，换绑后请重新保存。授权码可授予邮箱读写权限，消息经邮箱服务商和
-              ChatGPT 处理。请勿填写账号密码。</span
-            >
+          <p class="hint" data-i="dotPluginHelp">
+            保存后到「连接」启动已授权私聊的接收。隧道在线后，在个人工作区添加自定义 MCP 插件，命名为 Codex IM，选择同一个隧道和「无需身份验证」。仅供自己使用，请勿共享。
           </p>
-          <div class="formfoot">
-            <span id="dotNote" role="status"></span>
-            <button
-              type="button"
-              class="quiet"
-              id="resetDot"
-              data-i="discard"
-              hidden
-            >
-              放弃更改
-            </button>
-            <button
-              type="submit"
-              class="primary"
-              id="saveDot"
-              data-i="verifyDot"
-            >
-              验证并保存
-            </button>
+          <div class="line">
+            <h3 class="dot-step"><b>4</b><span data-i="dotSubscribe">将订阅指令发给 Dot 主会话</span></h3>
+            <button type="button" id="copyDot" class="quiet" data-i="copyDot">复制指令</button>
           </div>
-        </form>
+          <p id="dotInstruction" tabindex="0"></p>
+          <p class="hint" id="dotTest" data-i="dotTest">显示「已订阅」后，在已授权的私聊发送「/dot 你好」。发送 /engine dot 可持续对话，/engine codex 可返回本机。</p>
+        </div>
       </section>
       <section data-panel="diagnostics" hidden>
         <div class="section-title">

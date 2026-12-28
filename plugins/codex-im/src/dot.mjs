@@ -1,26 +1,28 @@
-// One mailbox route per bound private listener. No main-thread access,
-// arbitrary recipients, incoming commands or transfers of local Codex context.
-import { createHash, randomBytes } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  createCipheriv,
+  createDecipheriv,
+} from "node:crypto";
+import { createServer } from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { readFile } from "node:fs/promises";
-import { channels, credential, file } from "./config.mjs";
-import { openMail } from "./dot-mail.mjs";
-
+import {
+  channels,
+  credential,
+  file,
+  readJSON,
+  readState,
+  save,
+  config,
+} from "./config.mjs";
+import { channel } from "./services.mjs";
+import { truncate } from "./net.mjs";
 const digest = (s) => createHash("sha256").update(s).digest("hex");
-const random = () => randomBytes(16).toString("hex");
-const windowMs = 48 * 60 * 60_000;
-const token = /\[IM-([a-f0-9]{32})\]/;
-const mailText = (text) => {
-  const chars = Array.from(text.trim());
-  return (
-    "Dot · " +
-    (chars.length > 1760
-      ? chars.slice(0, 1740).join("") + "\n[… 完整内容见邮箱]"
-      : chars.join(""))
-  );
-};
 
 // Pin local approval to the exact IM binding. Rebinding the same channel
-// must not automatically grant the new owner access to an existing mailbox.
+// must not automatically grant the new owner access to an existing subscription.
 export async function dotBindings(cfg) {
   const bindings = {};
   for (const n of channels) {
@@ -39,244 +41,330 @@ export async function dotBindings(cfg) {
   return bindings;
 }
 export async function dotChannels(cfg) {
-  if (!cfg.dot?.id) return [];
+  if (!cfg.dot?.id || !cfg.dot.tunnelId) return [];
   const current = await dotBindings(cfg);
   return channels.filter(
     (n) => current[n] && current[n] === cfg.dot.bindings?.[n],
   );
 }
-export async function connectDot({ cfg, name, ...options }) {
-  if (!(await dotChannels(cfg)).includes(name)) return;
-  return createDot({
-    ...options,
-    name,
-    account: cfg.dot,
-    open: async () => {
-      const auth = await credential("dot");
-      if (auth.id !== cfg.dot.id)
-        throw Error("Verify Dot mail in local settings.");
-      return openMail({ ...cfg.dot, password: auth.password });
+
+// A single private HTTP MCP endpoint serves both listener processes.
+// The first listener owns the loopback socket. A second listener forwards
+// encrypted submissions there and takes over if the first one exits.
+// Only the random /mcp/... path is ever handed to the official tunnel.
+function privateCodec(vault) {
+  const key = Buffer.from(vault, "base64");
+  if (key.length !== 32) throw Error("Invalid Dot credential");
+  return {
+    port: 21000 + (key.readUInt16BE() % 20000),
+    seal(purpose, object) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      cipher.setAAD(Buffer.from(purpose));
+      const body = Buffer.concat([
+        cipher.update(JSON.stringify(object), "utf8"),
+        cipher.final(),
+      ]);
+      return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
     },
-  });
+    open(purpose, encoded) {
+      const buf = Buffer.from(encoded, "base64");
+      const decipher = createDecipheriv(
+        "aes-256-gcm",
+        key,
+        buf.subarray(0, 12),
+      );
+      decipher.setAAD(Buffer.from(purpose));
+      decipher.setAuthTag(buf.subarray(12, 28));
+      return JSON.parse(
+        Buffer.concat([
+          decipher.update(buf.subarray(28)),
+          decipher.final(),
+        ]).toString("utf8"),
+      );
+    },
+  };
 }
 
-export function createDot({
-  name,
-  account,
-  store,
-  service,
-  signal,
-  verifyConfig,
-  open,
-  report = () => {},
-  now = Date.now,
-  schedule = setTimeout,
-}) {
-  const push = account.push === name;
-  let mail,
+export async function connectDot(
+  { cfg, name, signal, report = () => {}, service, verifyConfig },
+  deps = {},
+) {
+  if (!cfg.dot?.tunnelId || !(await dotChannels(cfg)).includes(name)) return;
+  const { startTunnel } = await import("./tunnel.mjs");
+  const { createDotEvents } = await import("./dot-events.mjs");
+  const auth = await credential("dot"),
+    account = cfg.dot;
+  if (auth.id !== account.id) throw Error("Reconnect Dot in local settings.");
+  const box = privateCodec(auth.vault);
+  const url = "http://127.0.0.1:" + box.port;
+  const route = "/mcp/" + randomBytes(32).toString("hex");
+  const stop = new AbortController();
+  const closed = AbortSignal.any([signal, stop.signal]);
+  const stateFile = "dot.state.json";
+  let hub,
+    client,
+    tunnelState = "starting",
+    last,
     timer,
-    failures = 0,
-    closed = false,
-    tail = Promise.resolve();
-  let checking = false,
-    changed = false;
-  const stopped = () => closed || signal?.aborted;
-  const state = () =>
-    store.data.dot?.id === account.id
-      ? store.data.dot
-      : {
-          id: account.id,
-          cursor: account.start,
-          topics: [],
-          seen: [],
-        };
-  const active = () => state().topics.filter((t) => t.expires > now());
-  const check = async () => {
-    if (stopped() || !(await verifyConfig()) || stopped())
-      throw Error("Dot stopped.");
+    active,
+    closing;
+  const update = (state) => {
+    if (state !== last) {
+      last = state;
+      report(state);
+    }
   };
-  // All mailbox work is serialized. The shared channel store merges unrelated
-  // updates so a slow IMAP request cannot overwrite a new IM receipt or cursor.
-  function run(fn) {
-    const op = tail.then(async () => {
-      await check();
-      return fn();
-    });
-    tail = op.catch(() => {});
-    return op;
-  }
-  function arm(ms) {
-    clearTimeout(timer);
-    if (stopped() || (!push && !active().length)) {
-      mail?.close();
-      mail = undefined;
-      report("ready");
-      return;
-    }
-    timer = schedule(poll, ms);
-    timer?.unref?.();
-  }
-  async function ready() {
-    if (mail) return;
-    mail = await open();
-    mail.watch?.(() => {
-      if (stopped() || failures) return;
-      if (checking) changed = true;
-      else arm(500);
-    });
-    await check();
-  }
-  async function receive(msg, validity) {
-    const prev = state();
-    const hash = digest(msg.messageId);
-    if (prev.seen.includes(hash)) return;
-    const ref = [msg.inReplyTo, ...msg.references].filter(Boolean);
-    const tag = token.exec(msg.subject)?.[1];
-    const topic = active().find(
-      (t) => tag === t.key || (!tag && ref.some((id) => t.ids.includes(id))),
+  const status = () =>
+    tunnelState === "ready"
+      ? hub?.status().subscribed
+        ? "subscribed"
+        : "listening"
+      : tunnelState === "starting"
+        ? "starting"
+        : "error";
+  const stillBound = async (channel) => {
+    if (closed.aborted || !(await verifyConfig())) return false;
+    const current = await config();
+    return (
+      isDeepStrictEqual(current.dot, account) &&
+      (await dotChannels(current)).includes(channel)
     );
-    // A new notification must be explicitly addressed to IM. Never forward
-    // unrelated mail, orphaned replies or another channel's conversation.
-    const fresh =
-      push &&
-      msg.authenticated === true &&
-      !tag &&
-      !ref.length &&
-      /^\[Codex IM\](?:\s|$)/i.test(msg.subject);
-    if (!topic && !fresh) return;
-    await check();
-    const topics = prev.topics.map((t) =>
-      t === topic
-        ? {
-            ...t,
-            reply: undefined,
-            ids: [...t.ids.slice(-11), msg.messageId],
-            expires: now() + windowMs,
-          }
-        : t,
-    );
-    // Commit before contacting IM. Uncertain sends are never repeated.
-    await store.update({
-      dot: {
-        ...prev,
-        cursor: { validity, uid: msg.uid },
-        topics,
-        seen: [...prev.seen.slice(-127), hash],
+  };
+  const activate = async () => {
+    const services = new Map([[name, service]]);
+    hub = await createDotEvents(
+      {
+        owner: account.id,
+        allowCloudflareDns: account.allowCloudflareDns,
+        load: async () => {
+          const state = await readJSON(stateFile, null);
+          return state ? box.open("state", state.data) : null;
+        },
+        save: (state) => save(stateFile, { data: box.seal("state", state) }),
+        authorize: async ({ action, channel }) => {
+          if (action === "notify" && channel !== account.push) return false;
+          return stillBound(channel || name);
+        },
+        execute: async (
+          action,
+          args,
+          { context, channel: target, signal: task },
+        ) => {
+          if (action === "status")
+            return {
+              ...hub.status(),
+              channels: await dotChannels(await config()),
+              notifications: account.push,
+            };
+          const abort = AbortSignal.any([closed, task]);
+          if (!services.has(target))
+            services.set(target, await channel(target, cfg));
+          const dest = services.get(target);
+          const reply =
+            action === "reply"
+              ? context
+              : target === "weixin"
+                ? (await readState(target, dest.identity)).reply
+                : undefined;
+          if (action === "reply" && !reply) throw Error("No original message.");
+          if (!(await stillBound(target))) throw Error("Binding changed.");
+          abort.throwIfAborted();
+          await dest.send(truncate("Dot · " + args.text, 1800), reply, abort, {
+            proactive: action === "notify",
+          });
+          return "Accepted by the messaging platform. Do not send again.";
+        },
+        log: (event) => {
+          if (
+            [
+              "dot.failed",
+              "dot.delivery_dropped",
+              "dot.storage_failed",
+              "dot.verification_failed",
+            ].includes(event)
+          )
+            update("error");
+          else if (hub) update(status());
+        },
       },
+      deps.transport,
+    );
+    if (closed.aborted) return;
+    client = (deps.startTunnel || startTunnel)({
+      tunnelId: account.tunnelId,
+      key: auth.key,
+      url: url + route,
+      signal: closed,
+      onState: (state) => {
+        tunnelState = state;
+        update(status());
+      },
+    }).catch(() => {
+      tunnelState = "error";
+      update("error");
     });
-    await check();
-    // The SMTP acknowledgement used seq 1. Associate the first prompt QQ
-    // reply with that same inbound request. Never retry it as a notification.
-    const related =
-      name === "qq" &&
-      topic?.reply &&
-      now() < topic.reply.until &&
-      (!msg.inReplyTo || msg.inReplyTo === topic.reply.request);
-    if (related)
-      await service.send(mailText(msg.text), topic.reply.id, signal, {
-        sequence: 2,
-      });
-    else
-      await service.send(
-        mailText(msg.text),
-        name === "weixin" ? store.data.reply : undefined,
-        signal,
-        { proactive: true },
-      );
-  }
-  async function poll() {
-    if (stopped() || checking) return;
-    checking = true;
-    changed = false;
-    try {
-      await run(async () => {
-        await ready();
-        const { cursor, messages } = await mail.scan(state().cursor);
-        for (const msg of messages) await receive(msg, cursor.validity);
-        const prev = state();
-        if (
-          prev.cursor.uid !== cursor.uid ||
-          prev.cursor.validity !== cursor.validity
-        )
-          await store.update({ dot: { ...prev, cursor } });
-        failures = 0;
-        report("listening");
-      });
-    } catch {
-      if (stopped()) return;
-      report("error");
-      failures = Math.min(failures + 1, 6);
-    } finally {
-      checking = false;
-    }
-    // Coalesce bursts. With IDLE, only reconcile periodically in case a
-    // wakeup was missed. Providers without IDLE use bounded polling.
-    if (failures) arm(Math.min(300_000, 5000 * 2 ** failures));
-    else if (changed) arm(500);
-    else if (mail?.idleSupported) arm(180_000);
-    else arm(active().length ? 15_000 : 25_000);
-  }
-  arm(0);
-  return {
-    async send(text, replyId) {
+  };
+  const submit = async (body) => {
+    if (status() !== "subscribed" || !hub || closed.aborted)
+      throw Error("Dot unavailable.");
+    await hub.publish(body.message, body.context);
+  };
+  const server = createServer(
+    { requestTimeout: 10000, headersTimeout: 8000 },
+    async (req, res) => {
+      const reject = () => {
+        res.writeHead(404);
+        res.end();
+      };
       try {
-        await run(async () => {
-          await ready();
-          const prev = state();
-          const topics = active();
-          const current = topics.find((t) => t.key === prev.current);
-          const key = current?.key || random();
-          const messageId =
-            "<" + random() + "@" + account.owner.split("@")[1] + ">";
-          const topic = {
-            key,
-            expires: now() + windowMs,
-            ids: [...(current?.ids.slice(-11) ?? []), messageId],
-            ...(name === "qq" && replyId
-              ? {
-                  reply: {
-                    id: replyId,
-                    request: messageId,
-                    until: now() + 120_000,
-                  },
-                }
-              : {}),
-          };
-          // Persist only opaque references, never the email or phone text.
-          await store.update({
-            dot: {
-              ...prev,
-              current: key,
-              topics: [topic, ...topics.filter((t) => t !== current)].slice(
-                0,
-                12,
-              ),
-            },
-          });
-          await check();
-          await mail.send({
-            subject: "Codex IM [IM-" + key + "]",
-            messageId,
-            inReplyTo: current?.ids.at(-1),
-            text: text + "\n\n请直接回复此邮件并保留主题，回复将转到我的私聊。",
-          });
-        });
+        if (
+          closed.aborted ||
+          !hub ||
+          req.headers.host !== "127.0.0.1:" + box.port
+        )
+          return reject();
+        if (
+          req.url === route &&
+          (!req.headers.origin || req.headers.origin === "https://chatgpt.com")
+        )
+          return await hub.handle(req, res);
+        if (
+          req.url !== "/private" ||
+          req.method !== "POST" ||
+          req.headers.origin ||
+          req.headers["content-type"] !== "application/octet-stream"
+        )
+          return reject();
+        const chunks = [];
+        let size = 0;
+        for await (const part of req) {
+          size += part.length;
+          if (size > 65536) return reject();
+          chunks.push(part);
+        }
+        const payload = box.open("request", Buffer.concat(chunks).toString());
+        if (
+          !Number.isSafeInteger(payload.at) ||
+          Math.abs(Date.now() - payload.at) > 15000
+        )
+          return reject();
+        if (payload.message) await submit(payload);
+        res.writeHead(200, { "Cache-Control": "no-store" });
+        res.end(box.seal("result", { nonce: payload.nonce, status: status() }));
       } catch {
-        report("error");
-        throw Error("Dot delivery unconfirmed.");
-      } finally {
-        arm(5000);
+        if (!res.headersSent) reject();
+        else res.destroy();
       }
     },
-    reset() {
-      return run(() => store.update({ dot: { ...state(), current: null } }));
-    },
-    async close() {
-      closed = true;
+  );
+  server.maxConnections = 24;
+  const relay = async (data = {}) => {
+    const nonce = randomUUID();
+    let response;
+    try {
+      response = await fetch(url + "/private", {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.any([closed, AbortSignal.timeout(5000)]),
+        headers: { "Content-Type": "application/octet-stream" },
+        body: box.seal("request", { ...data, at: Date.now(), nonce }),
+      });
+      if (response.status !== 200) throw Error("No Dot host.");
+      const result = box.open("result", await response.text());
+      if (result.nonce !== nonce) throw Error("Invalid Dot host.");
+      update(result.status);
+    } catch (err) {
+      // A lost acknowledgement can follow a successful commit. Preserve the
+      // original QQ reply slot until Dot answers or the reply window closes.
+      update("error");
+      if (
+        data.message &&
+        response?.status !== 404 &&
+        err.cause?.code !== "ECONNREFUSED"
+      )
+        throw Object.assign(Error("Dot acknowledgement lost."), {
+          code: "DOT_RELAY_UNCONFIRMED",
+        });
+      throw err;
+    }
+  };
+  async function release() {
+    // Keep the exclusive port until the last queued state write has settled.
+    await Promise.allSettled([client, hub?.close()]);
+    hub = client = undefined;
+    if (!server.listening) return;
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  }
+  // Recheck the peer without busy polling. The OS releases the port even
+  // after a hard crash, so no stale process lock needs to be deleted.
+  async function elect() {
+    if (closed.aborted || hub) return;
+    const own = await new Promise((resolve, reject) => {
+      const error = (e) => {
+        server.off("listening", ready);
+        if (e.code === "EADDRINUSE") resolve(false);
+        else reject(e);
+      };
+      const ready = () => {
+        server.off("error", error);
+        resolve(true);
+      };
+      server.once("error", error);
+      server.once("listening", ready);
+      server.listen({ port: box.port, host: "127.0.0.1", exclusive: true });
+    });
+    if (own) {
+      if (!closed.aborted) await activate();
+      return;
+    }
+    await relay();
+  }
+  async function runElection() {
+    try {
+      await elect();
+    } catch {
+      update("error");
+      if (server.listening) await release();
+    }
+    if (hub) return;
+    if (!closed.aborted) timer = setTimeout(start, 5000).unref();
+  }
+  function start() {
+    active = runElection();
+  }
+  function close() {
+    return (closing ??= (async () => {
+      stop.abort();
       clearTimeout(timer);
-      mail?.close();
-      await tail;
-      mail?.close();
+      await active;
+      await release();
+    })());
+  }
+  update("starting");
+  start();
+  closed.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(timer);
     },
+    { once: true },
+  );
+  return {
+    status: () => last,
+    async send(text, context) {
+      if (!context || closed.aborted) throw Error("No source.");
+      await active;
+      const body = {
+        message: { message_id: randomUUID(), channel: name, text },
+        context,
+      };
+      if (hub) await submit(body);
+      else await relay(body);
+    },
+    close,
   };
 }

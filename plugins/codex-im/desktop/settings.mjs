@@ -2,9 +2,8 @@
 import { access, realpath, rename, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { ensureMail, qrRequire as require } from "../src/runtime.mjs";
+import { qrRequire as require } from "../src/runtime.mjs";
 import { dotBindings, dotChannels } from "../src/dot.mjs";
-import { openMail, validateMail } from "../src/dot-mail.mjs";
 import path from "node:path";
 import {
   config as read,
@@ -354,8 +353,6 @@ export function createSettings(overrides = {}) {
     detect: detectCodex,
     listModels,
     persist: persistSetup,
-    ensureMail,
-    openMail,
     lock,
     qq: provisionQQ,
     qqOwner: pairQQ,
@@ -511,17 +508,16 @@ export function createSettings(overrides = {}) {
       const grants = await dotChannels(c);
       return {
         dot: {
-          configured: Boolean(dot?.id),
-          owner: dot?.owner || "",
-          address: dot?.address || "",
-          provider: dot?.provider || "gmail",
+          configured: Boolean(dot?.tunnelId),
+          tunnelId: dot?.tunnelId || "",
           push: dot?.push || "off",
-          channels: grants,
-          status: !dot?.id
+          allowCloudflareDns: dot?.allowCloudflareDns === true,
+          grants,
+          status: !dot?.tunnelId
             ? "off"
             : !grants.length ||
                 (dot.push !== "off" && !grants.includes(dot.push))
-              ? "error"
+              ? "unbound"
               : "ready",
         },
         config: publicConfig(c),
@@ -566,7 +562,14 @@ export function createSettings(overrides = {}) {
         body,
         body.disconnect === true
           ? ["revision", "disconnect"]
-          : ["revision", "provider", "owner", "address", "password", "push"],
+          : [
+              "revision",
+              "tunnelId",
+              "key",
+              "push",
+              "channels",
+              "allowCloudflareDns",
+            ],
       );
       return edit(async () => {
         const prior = await ops.read();
@@ -579,6 +582,8 @@ export function createSettings(overrides = {}) {
               "请先将默认对话对象切回 Codex。Switch default chats to Codex first.",
             );
           delete next.dot;
+          for (const n of channels)
+            next[n] = { ...prior[n], engineEpoch: randomUUID() };
           await changeBinding(
             { prior, next, channel: "dot" },
             true,
@@ -586,69 +591,73 @@ export function createSettings(overrides = {}) {
           );
           return { ok: true };
         }
-        const bindings = await dotBindings(prior);
+        const { tunnelId, push, allowCloudflareDns, channels: selected } = body;
         if (
-          !Object.keys(bindings).length ||
-          (body.push !== "off" &&
-            !(channels.includes(body.push) && bindings[body.push]))
+          typeof tunnelId !== "string" ||
+          !/^tunnel_[a-zA-Z0-9_-]{10,110}$/.test(tunnelId) ||
+          typeof allowCloudflareDns !== "boolean" ||
+          !Array.isArray(selected) ||
+          !selected.length ||
+          selected.length > channels.length ||
+          new Set(selected).size !== selected.length
         )
-          bad("请先绑定接收私聊的账号。Pair the private channel first.");
-        let password = body.password;
+          bad(
+            "请核对隧道 ID 和私聊选择。Check the tunnel ID and private channels.",
+          );
+        const available = await dotBindings(prior);
         if (
-          password === "" &&
-          prior.dot?.id &&
-          ["owner", "provider", "address"].every(
-            (k) => body[k] === prior.dot[k],
+          selected.some((n) => !channels.includes(n) || !available[n]) ||
+          (push !== "off" && !selected.includes(push)) ||
+          channels.some(
+            (n) => prior[n].engine === "dot" && !selected.includes(n),
           )
-        ) {
-          const saved = await credential("dot");
-          if (saved.id === prior.dot.id) password = saved.password;
-        }
-        let auth;
-        try {
-          auth = validateMail({ ...body, password });
-        } catch {
+        )
           bad(
-            "请核对邮箱服务商、本人邮箱、Dot 地址和应用专用密码。Check email settings and app password.",
+            "请先绑定选中的私聊，并检查默认对话对象和推送目标。Check pairings and default chats.",
           );
-        }
-        try {
-          await ops.ensureMail();
-        } catch {
-          bad(
-            "可选邮件组件安装失败，请检查 npm 和网络。Check npm and network access.",
-            503,
-          );
-        }
-        let client, start;
-        try {
-          client = await ops.openMail(auth);
-          await client.verify();
-          start = await client.cursor();
-        } catch {
-          bad(
-            "邮箱验证失败，请核对 IMAP、SMTP 与授权码。Check IMAP, SMTP and app password.",
-            503,
-          );
-        } finally {
-          client?.close();
-        }
-        if (closed) bad("The manager is closing.", 409);
-        const { owner, address, provider } = auth;
-        const route = { owner, address, provider, push: body.push, bindings };
+        const bindings = Object.fromEntries(
+          channels
+            .filter((n) => selected.includes(n))
+            .map((n) => [n, available[n]]),
+        );
         const same =
-          prior.dot?.id &&
-          Object.entries(route).every(([key, value]) =>
-            isDeepStrictEqual(prior.dot[key], value),
-          );
+          prior.dot?.tunnelId === tunnelId &&
+          isDeepStrictEqual(bindings, prior.dot.bindings);
         const id = same ? prior.dot.id : randomUUID();
-        next.dot = { id, ...route, start: same ? prior.dot.start : start };
-        await ops.persist({
+        let saved;
+        if (prior.dot?.tunnelId === tunnelId) {
+          try {
+            saved = await credential("dot");
+          } catch {
+            /* explicit replacement is possible */
+          }
+          if (saved?.id !== prior.dot.id) saved = undefined;
+        }
+        const key = body.key === "" ? saved?.key : body.key;
+        if (
+          typeof key !== "string" ||
+          !/^sk-(?!admin-)[a-zA-Z0-9_-]{30,512}$/.test(key)
+        )
+          bad(
+            "请输入仅获准读取和使用隧道的运行密钥。Use a restricted tunnel runtime key.",
+          );
+        if (same && !saved?.vault)
+          bad(
+            "现有连接凭据不可用，请先断开后重连。Disconnect and reconnect Dot.",
+          );
+        next.dot = { id, tunnelId, bindings, push, allowCloudflareDns };
+        const vault = same ? saved.vault : randomBytes(32).toString("base64");
+        if (!same)
+          for (const n of channels)
+            next[n] = { ...prior[n], engineEpoch: randomUUID() };
+        const change = {
           prior,
           next,
           channel: "dot",
-          auth: { id, password: auth.password },
-        });
+          auth: { id, key, vault },
+        };
+        if (same) await ops.persist(change);
+        else await changeBinding(change, false, ops.persist);
         return { ok: true };
       });
     },
@@ -680,7 +689,7 @@ export function createSettings(overrides = {}) {
           channels.some((n) => next[n].engine === "dot" && !grants.includes(n))
         )
           bad(
-            "请先在 Dot 设置中验证此私聊的邮箱授权。Authorize this channel in Dot first.",
+            "请先在 Dot 设置中授权此私聊。Authorize this channel in Dot first.",
           );
         const old = publicConfig(prior),
           updated = publicConfig(next);

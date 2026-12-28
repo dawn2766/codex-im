@@ -3,8 +3,8 @@ Codex IM / 控制台
 
 On Windows, extract the entire ZIP, then double-click Install Codex IM.vbs.
 请在 Windows 上完整解压安装包，再双击 Install Codex IM.vbs 安装。无需管理员权限，不需要输入命令。
-Requires Node.js 22.16+ with npm (https://nodejs.org/) and a configured local Codex for receiving tasks.
-需要带 npm 的 Node.js 22.16+。接收任务另需已登录的本机 Codex。
+Requires Node.js 22.16+ with npm (https://nodejs.org/). Sign in to local Codex to run coding tasks on this PC.
+需要带 npm 的 Node.js 22.16+。在这台电脑上执行编程任务还需登录本机 Codex。
 The installer downloads and verifies pinned npm dependencies without creating a Windows service or logon task.
 首次安装和更新需要访问 registry.npmjs.org。运行时无需 npm，也不需要开着终端。
 
@@ -14,6 +14,11 @@ Closing the browser window does not stop a running listener. Stop the channel in
 关闭控制台窗口不影响已启动的监听。需要暂停接收时，请在界面中停止通道。睡眠、关机、断网时不能接收。
 To send notifications from Codex sessions, follow the README to install the native Codex plugin separately.
 如需在 Codex 会话内发送通知，请按照仓库 README 另行安装 Codex 原生插件。
+
+Dot is optional. Use the Dot page to authorize your private chats, then subscribe from your dot in ChatGPT.
+Your account needs custom MCP plugins and event subscriptions. Windows x64 downloads and verifies OpenAI's tunnel-client on first use.
+Dot 为可选功能。账号需支持自定义 MCP 插件与事件订阅。先在 Dot 页面授权本人私聊，再到 ChatGPT 的 Dot 对话中订阅。
+Windows x64 首次启用时会下载并校验 OpenAI 官方隧道客户端。只在本机设置中填写运行密钥，请勿把密钥发给 Dot 或其他人。
 
 The app is installed in %LOCALAPPDATA%\Programs\Codex IM\app.
 Account settings are stored in %LOCALAPPDATA%\codex-im unless you set CODEX_IM_HOME.

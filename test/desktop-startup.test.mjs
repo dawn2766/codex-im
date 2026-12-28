@@ -95,7 +95,7 @@ test(
       }),
     );
     const startup = path.join(temp, "启动 测试"),
-      launcher = path.join(temp, "燕邮 Launch.vbs"),
+      launcher = path.join(temp, "私聊 Launch.vbs"),
       shortcut = path.join(startup, "Codex IM Listener.vbs");
     await mkdir(startup);
     const receipt = path.join(temp, "login-receipt.txt");

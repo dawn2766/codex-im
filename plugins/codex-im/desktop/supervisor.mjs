@@ -234,7 +234,15 @@ export function createSupervisor({
         }
         if (m?.type === "external") external = true;
         if (m?.type === "repair") r.repair = true;
-        if (["dot-ready", "dot-listening", "dot-error"].includes(m?.type))
+        if (
+          [
+            "dot-ready",
+            "dot-starting",
+            "dot-listening",
+            "dot-subscribed",
+            "dot-error",
+          ].includes(m?.type)
+        )
           r.dot = m.type.slice(4);
       });
     });

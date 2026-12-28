@@ -39,13 +39,13 @@ export async function runDesktop() {
       recentEvents(),
     ]);
     const { bound, ...rest } = value;
-    const mail = [qq.dot, weixin.dot];
-    if (rest.dot.configured)
-      rest.dot.status = mail.includes("error")
-        ? "error"
-        : mail.includes("listening")
-          ? "listening"
-          : rest.dot.status;
+    if (rest.dot.status === "ready") {
+      const states = [qq.dot, weixin.dot];
+      rest.dot.status =
+        ["subscribed", "listening", "starting", "error"].find((s) =>
+          states.includes(s),
+        ) || "ready";
+    }
     return {
       ...rest,
       version,

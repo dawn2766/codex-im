@@ -5,13 +5,13 @@
   <a href="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dawn2766/codex-im/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-087b76"></a>
 </p>
-<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-by-email">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b>　│　<a href="#quick-start">Quick start</a> · <a href="#dot-main-conversation">Dot</a> · <a href="#commands">Commands</a> · <a href="#notifications-and-attachments">Notifications</a> · <a href="#qq-groups">QQ groups</a></p>
 
-**Codex IM** connects a local Codex installation to WeChat and QQ. Ask Codex to review a project, contact your Dot by email or invite selected QQ group members to a tool-free conversation. The listener makes outbound connections and needs no public port. Email is optional.
+**Codex IM** connects your local Codex installation to WeChat and QQ. Ask Codex to review a project, send `/dot` with a question to your Dot main conversation, or invite selected QQ group members to a tool-free chat. Your computer makes outbound connections. No public port is needed.
 
 ## Quick start
 
-> **Updating from 0.5.0?** Keep your plugin ID, bindings and workspace. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
+> **Updating from 0.5 or 0.6?** Keep your plugin ID, IM pairings and workspace. Check your default chat destination, then reconnect Dot if you use it. For 0.4.0 or earlier, [migrate your account bindings](#migration) first.
 
 Use a signed-in local Codex with `codex plugin` support, Git, and [Node.js 22.16+](https://nodejs.org/) with npm.
 
@@ -57,17 +57,28 @@ codex plugin add codex-im@codex-im-labs
 
 </details>
 
-## Dot by email
+## Dot main conversation
 
-Use [Dotmail](https://help.openai.com/en/articles/20001732-set-up-and-use-your-dots-email) to reach your Dot in ChatGPT. The plugin sends text through your email provider. It has no direct connection to Dot’s main chat.
+Send `/dot What should I prepare for tomorrow’s meeting?` in a paired DM. Dot processes the event in the conversation where you subscribed and calls `reply` to answer in that DM. Switch to `/engine dot` for ongoing conversation and `/engine codex` to return to local work.
 
-1. Enable email in Dot’s profile and copy its complete address. Use the email account associated with that ChatGPT account. Supported personal domains are Gmail/Googlemail, QQ/Foxmail, 163, 126 and iCloud/Me/Mac.
-2. Pair your private IM channel, then stop both listeners. Under **Dot**, enter the two addresses and an app-specific mail password or authorization code. That credential can grant broad mailbox access. Keep it local. Never enter an account password.
-3. Choose **Verify and save**. This installs the optional mail dependencies, checks SMTP and IMAP without sending email and authorizes the currently paired DMs. Reverify after pairing a new account. Start listening, then send `/dot Please reply with OK`.
+### Connect once
 
-Dot replies go to the originating DM. To receive **proactive updates**, select one bound DM as the destination and keep its listener running. Ask Dot to start a new email to you alone with a subject such as `[Codex IM] Weekly summary`. Use a space after the closing bracket. Proactive delivery requires a trusted sender authentication result from your mail provider. Forwarding is text-only and can be delayed or subject to quotas.
+1. **Authorize private chats.** Pair WeChat or QQ and stop both listeners. Under **Dot**, enter your [OpenAI tunnel ID](https://platform.openai.com/settings/organization/tunnels) and a [restricted API key](https://platform.openai.com/settings/organization/api-keys) from the same organization. Grant only **Tunnels Read / Use**. Select your paired DMs and optionally one notification destination. Save, then start the relevant listeners under **Connections**.
+2. **Install a personal ChatGPT plugin.** When the tunnel is online, open [ChatGPT Plugins](https://chatgpt.com/plugins). Add a custom MCP plugin named **Codex IM**, choose the same tunnel and select **No authentication**. Use your own personal workspace only. Never share the plugin or put the key in a prompt. Access to the tunnel can grant access to its tools.
+3. **Subscribe in Dot.** Select **Copy instruction** in the local Dot settings and paste it into the exact Dot main conversation you want to continue. Wait for **Subscribed** before sending a test DM. To receive a separate update, explicitly ask Dot to call `notify` once with the result on your chosen channel.
 
-Dot uses its own ChatGPT settings. Codex IM does not attach your local Codex transcript, permissions, model or identity prompt. If Dot already has approved access to this computer’s Codex IM tools for the current task, you can also explicitly request a one-time `notify` call. Choose one delivery method to avoid duplicates. [Setup, privacy and delivery details in Chinese](docs/DOT.md)
+<img src="docs/dot.png" width="100%" alt="Authorize a private chat, select a notification destination and copy the subscription instruction">
+
+This is asynchronous, text-only delivery. One [live QQ check](docs/QUALITY.md#live-checks) took about **24.7 seconds** between local receipt and the recorded reply. The QQ desktop client displayed both the reply and a separate notification. Timing varies with scheduling, approvals and delivery. Only text addressed to Dot enters these events, along with the channel and a random ID. Local Codex history, permissions and identity prompts stay separate.
+
+### Availability and troubleshooting
+
+- Your personal workspace must have Dot, custom MCP plugins and events. Link the tunnel to that workspace. If the account lacks these controls, keep using local Codex. The GitHub marketplace install alone cannot create a ChatGPT subscription.
+- On Windows x64 the first connection downloads and verifies the [official tunnel client](https://github.com/openai/tunnel-client/releases/tag/v0.0.23). On macOS or Linux, install a compatible official client in a trusted directory on PATH. Keep the computer awake and the relevant listeners running.
+- **Awaiting subscription** means the tunnel is online. Check that ChatGPT lists `message.created` and that Dot subscribed in the intended conversation. Reauthorize after changing a paired account. **Connection issue** calls for checking the organization, key permissions and proxy settings. Optional Cloudflare DNS fallback only applies to proxy-generated 198.18.0.0/15 addresses.
+- If a reply is missing, check Dot’s activity, pending approvals and the original chat. Do not automatically retry uncertain sends. To disconnect, stop monitoring in Dot, restore Codex as the default, stop both listeners, disconnect locally and revoke the API key on the platform.
+
+[Transport and privacy](docs/PROTOCOL.md#dot-main-conversation) · [Detailed guide in Chinese](docs/DOT.md)
 
 ## Commands
 
@@ -80,15 +91,15 @@ Set separate defaults for WeChat and QQ. Choose Codex or Dot under **Chats**. Fo
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings |
 | `/dot message` | Send one question to Dot without switching the default destination |
 | `/engine dot`, `/engine codex` | Switch subsequent messages. Use `/engine default` for the local default |
-| `/new`, `/stop` | Start a new Codex thread or Dot email topic. Stop can interrupt a local task. It cannot recall email or undo completed changes |
+| `/new`, `/stop` | Start a new local Codex thread or interrupt a local task. Manage Dot tasks and context in the main conversation |
 | `/model`, `/model ID` | List available models or switch to an ID |
 | `/effort`, `/effort high` | List reasoning levels for the model or select a level |
 | `/permission read`, `/permission write`, `/permission full` | Change access within the local ceiling. Elevating to full requires `/permission full confirm` within 60 seconds |
 | `/prompt Answer in three lines` | Set a Codex identity prompt. Use `/prompt` to check whether one is set, `/prompt clear` to remove it or `/prompt default` to restore the local value |
 | `/reset` | Restore local model, reasoning and identity defaults while retaining current access |
-| `/file weekly.pdf` | Return one approved attachment in the bound DM |
+| `/file weekly.pdf` | Send one file from the approved local export directory to your DM in Codex mode |
 
-Switch to `/engine codex` before changing the model, reasoning, permissions or identity prompt. The prompt travels as a separate user input block on each local DM turn. Clearing it stops future injection. Earlier messages remain in Codex. A new Dot email topic leaves Dot’s memory intact.
+Switch to `/engine codex` before changing the model, reasoning, permissions or identity prompt. The prompt travels as a separate user input block on each local DM turn. Clearing it stops future injection. Earlier messages remain in Codex. Changing local preferences does not change Dot’s settings.
 
 New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
@@ -96,7 +107,7 @@ New installations start read-only. **Full access disables Codex sandboxing and c
 
 Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my WeChat.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
 
-The current task calls the notification tool. Interrupted tasks may never reach that step. Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. A provider response confirms acceptance only. Check your phone before retrying. If WeChat rejects a push, enable the listener and send `/status` to establish fresh context.
+The current task calls the notification tool. Interrupted tasks may never reach that step. Enable file delivery locally and choose a dedicated export folder. Default limit 20 MiB, QQ maximum 20 MiB, WeChat local maximum 100 MiB. Platform limits may be lower. File transfer is outbound only from the computer to a bound DM. Dot and QQ groups only accept text. A provider response confirms acceptance only. Check your phone before retrying. If WeChat rejects a push, enable the listener and send `/status` to establish fresh context.
 
 ## QQ groups
 
@@ -106,6 +117,6 @@ For proactive posts, enable a specific group alias in settings and ask the group
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.6.0 release notes](docs/release-v0.6.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.7.0 release notes](docs/release-v0.7.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Independent community software, unaffiliated with OpenAI or Tencent. Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) and [SwanLab](https://github.com/SwanHubX/SwanLab) for inspiration. [MIT license](LICENSE). Third-party packages retain their respective licenses.

@@ -1,9 +1,9 @@
 {
   "name": "codex-im",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "Codex IM: owner-bound QQ and WeChat for your coding desk",
+  "description": "Chat with local Codex or connect Dot from private WeChat and QQ chats.",
   "license": "MIT",
   "engines": {
     "node": ">=22.16"

@@ -86,19 +86,24 @@ async function listen(name) {
   });
   const verifyConfig = async () =>
     isDeepStrictEqual(relevant(c), relevant(await config()));
-  const dot =
-    c.dot?.id &&
-    (await (
-      await import("./dot.mjs")
-    ).connectDot({
-      cfg: c,
-      name,
-      store,
-      service: s,
-      signal: ac.signal,
-      verifyConfig,
-      report: (status) => tell("dot-" + status),
-    }));
+  let dot;
+  if (c.dot?.tunnelId) {
+    try {
+      const { connectDot } = await import("./dot.mjs");
+      dot = await connectDot({
+        cfg: c,
+        name,
+        service: s,
+        signal: ac.signal,
+        verifyConfig,
+        report: (state) => tell("dot-" + state),
+      });
+    } catch {
+      // An unavailable tunnel or a corrupt optional credential must not
+      // prevent local Codex from receiving the owner's private messages.
+      tell("dot-error");
+    }
+  }
   const bridge = new Bridge({
     service: s,
     store,

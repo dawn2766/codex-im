@@ -78,7 +78,8 @@ async function copyVerified(source, stage, manifest) {
 async function fetchDeps(stage) {
   // Direct Node -> npm CLI; no cmd.exe, per-user npmrc tokens, lifecycle scripts or audit calls.
   const npm = path.join(path.dirname(process.execPath),"node_modules","npm","bin","npm-cli.js");
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:NPM_CONFIG_|NODE_OPTIONS$)/i.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+    !/^(?:NPM_|NODE_OPTIONS$|CODEX_IM_|NODE_AUTH_TOKEN$|OPENAI_|CONTROL_PLANE_|MCP_)/i.test(k)));
   const cfg = await fs.mkdtemp(path.join(os.tmpdir(),"codex-im-npm-"));
   try {
     for (const f of ["user","global"]) await fs.writeFile(path.join(cfg,f),"");
