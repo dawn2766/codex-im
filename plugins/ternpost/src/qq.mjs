@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { jsonRequest } from "./net.mjs";
 import { boundedText, validId } from "./config.mjs";
 export function qqChannel(
@@ -35,29 +35,82 @@ export function qqChannel(
       });
     return refresh;
   }
-  async function send(text, replyId) {
-    const body = { msg_type: 0, content: boundedText(text) };
-    if (replyId) {
-      body.msg_id = replyId;
-      body.msg_seq = 1;
-    }
-    const j = await jsonRequest(
+  const base =
+    "https://api.sgroup.qq.com/v2/users/" + encodeURIComponent(cfg.owner);
+  async function post(endpoint, body, timeoutMs, signal) {
+    signal?.throwIfAborted();
+    const currentToken = await access();
+    signal?.throwIfAborted();
+    return jsonRequest(
       "QQ",
-      "https://api.sgroup.qq.com/v2/users/" +
-        encodeURIComponent(cfg.owner) +
-        "/messages",
+      base + endpoint,
       {
         method: "POST",
         headers: {
-          Authorization: "QQBot " + (await access()),
+          Authorization: "QQBot " + currentToken,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
+        signal,
       },
       fetcher,
+      timeoutMs,
     );
+  }
+  async function deliver(body, signal) {
+    const j = await post("/messages", body, undefined, signal);
     if (!j?.id)
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
+  }
+  async function send(text, replyId, signal) {
+    const body = { msg_type: 0, content: boundedText(text) };
+    if (replyId) Object.assign(body, { msg_id: replyId, msg_seq: 1 });
+    await deliver(body, signal);
+  }
+  // Receives only a pre-authorized file snapshot; never resolves paths or reuses
+  // someone else's file_info. A completed upload alone is NOT a sent message.
+  async function sendFile({ name, bytes } = {}, replyId, signal) {
+    if (
+      !Buffer.isBuffer(bytes) ||
+      bytes.length < 1 ||
+      bytes.length > 20 * 1024 * 1024
+    )
+      throw Error("QQ file upload requires a nonempty file up to 20 MiB.");
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name === "." ||
+      name === ".." ||
+      /[\\/\x00-\x1f\x7f]/u.test(name) ||
+      Buffer.byteLength(name, "utf8") > 255
+    )
+      throw Error(
+        "QQ file upload needs a plain filename (no path, up to 255 UTF-8 bytes).",
+      );
+    const result = await post(
+      "/files",
+      {
+        file_type: 4,
+        file_name: name,
+        file_data: bytes.toString("base64"),
+        srv_send_msg: false,
+      },
+      60000,
+      signal,
+    );
+    if (typeof result?.file_info !== "string" || !result.file_info.trim())
+      throw Error(
+        "QQ did not confirm the file upload; no attachment message was sent.",
+      );
+    await deliver(
+      {
+        msg_type: 7,
+        media: { file_info: result.file_info },
+        msg_seq: replyId ? randomInt(2, 65536) : 1,
+        ...(replyId ? { msg_id: replyId } : {}),
+      },
+      signal,
+    );
   }
   async function listen(accept, signal) {
     await gateway(
@@ -73,6 +126,7 @@ export function qqChannel(
     identity: "qq:" + cfg.appId + ":" + cfg.owner,
     owner: cfg.owner,
     send,
+    sendFile,
     listen,
   };
 }
@@ -160,3 +214,5 @@ export async function pairQQ(
     ac.abort();
   }
 }
+
+export { provisionQQ } from "./qq-qr.mjs";

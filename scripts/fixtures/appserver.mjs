@@ -2,7 +2,8 @@
 import { createInterface } from "node:readline";
 const id = "11111111-2222-3333-4444-555555555555",
   send = (x) => console.log(JSON.stringify(x));
-let cwd = process.cwd(),
+let sandbox = "read-only",
+  cwd = process.cwd(),
   mode = "",
   turn = "t1",
   denied = false;
@@ -18,7 +19,8 @@ for await (const l of createInterface({ input: process.stdin })) {
       ok({ userAgent: "fixture" });
       break;
     case "thread/start":
-      if (m.params.sandbox !== "read-only") process.exit(2);
+      sandbox = m.params.sandbox;
+      if (!["read-only", "workspace-write"].includes(sandbox)) process.exit(2);
       cwd = m.params.cwd;
       ok({ thread: { id, cwd } });
       break;
@@ -29,7 +31,22 @@ for await (const l of createInterface({ input: process.stdin })) {
       ok({ thread: { id, cwd } });
       break;
     case "turn/start": {
-      if (m.params.sandboxPolicy?.networkAccess !== false) process.exit(3);
+      const p = m.params.sandboxPolicy;
+      if (
+        p?.networkAccess !== false ||
+        p.type !==
+          (sandbox === "workspace-write" ? "workspaceWrite" : "readOnly") ||
+        m.params.approvalPolicy !== "on-request"
+      )
+        process.exit(3);
+      if (
+        p.type === "workspaceWrite" &&
+        (p.writableRoots.length !== 1 ||
+          p.writableRoots[0] !== cwd ||
+          !p.excludeTmpdirEnvVar ||
+          !p.excludeSlashTmp)
+      )
+        process.exit(4);
       mode = m.params.input[0].text;
       if (mode === "disconnect") process.exit(0);
       const event = (method, params) =>

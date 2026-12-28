@@ -76,10 +76,29 @@ export async function acquire(name) {
 export const defaults = {
   workspace: "",
   codexPath: "",
-  qq: { appId: "", owner: "", threadId: "" },
-  weixin: { threadId: "" },
+  filesEnabled: false,
+  fileRoot: "",
+  fileMaxMiB: 20,
+  qq: {
+    appId: "",
+    owner: "",
+    threadId: "",
+    permission: "read-only",
+    preset: "assistant",
+  },
+  weixin: { threadId: "", permission: "read-only", preset: "assistant" },
 };
-export const config = () => readJSON("config.json", defaults);
+export async function config() {
+  const c = await readJSON("config.json", defaults);
+  if (!c || typeof c !== "object" || Array.isArray(c))
+    throw Error("Configuration must be a JSON object.");
+  return {
+    ...defaults,
+    ...c,
+    qq: { ...defaults.qq, ...c.qq },
+    weixin: { ...defaults.weixin, ...c.weixin },
+  };
+}
 export function validId(s) {
   return (
     typeof s === "string" &&

@@ -1,26 +1,25 @@
 #!/usr/bin/env node
-import { isAbsolute } from "node:path";
-import { stat } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import {
   config,
   defaults,
   save,
   file,
   channelName,
-  saveCredential,
-  saveWeixin,
   acquire,
 } from "./config.mjs";
-import { notify, status, channel } from "./services.mjs";
+import { notify, notifyFile, status, channel } from "./services.mjs";
 import { pairQQ } from "./qq.mjs";
 import { login } from "./weixin.mjs";
 import { serve } from "./mcp.mjs";
 import { Codex } from "./codex.mjs";
 import { Bridge, makeStore } from "./bridge.mjs";
+import { readExport } from "./files.mjs";
+import { permissionName, presetName, scopedDirectory } from "./permissions.mjs";
 const [cmd, name, ...args] = process.argv.slice(2);
 let release, client, stop;
 const ac = new AbortController();
-if (cmd === "listen" || cmd === "pair") {
+if (["listen", "pair", "setup"].includes(cmd)) {
   stop = () => {
     ac.abort();
     client?.close();
@@ -28,9 +27,71 @@ if (cmd === "listen" || cmd === "pair") {
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 }
+async function listen(name) {
+  channelName(name);
+  release = await acquire(name);
+  const c = await config();
+  if (c.qq?.threadId && c.qq.threadId === c.weixin?.threadId)
+    throw Error("Choose a different pinned thread for each channel.");
+  const workspace = await scopedDirectory(c.workspace);
+  const permission = permissionName(c[name]?.permission),
+    preset = presetName(c[name]?.preset);
+  const s = await channel(name, c),
+    store = await makeStore(name, s.identity);
+  client = new Codex({ ...c, workspace, permission });
+  const relevant = (cfg) => ({
+    workspace: cfg.workspace,
+    codexPath: cfg.codexPath,
+    filesEnabled: cfg.filesEnabled,
+    fileRoot: cfg.fileRoot,
+    fileMaxMiB: cfg.fileMaxMiB,
+    channel: cfg[name],
+  });
+  const verifyConfig = async () =>
+    isDeepStrictEqual(relevant(c), relevant(await config()));
+  const bridge = new Bridge({
+    service: s,
+    store,
+    codex: client,
+    configuredThread: c[name]?.threadId,
+    signal: ac.signal,
+    permission,
+    preset,
+    verifyConfig,
+    prepareFile:
+      c.filesEnabled === true
+        ? async (request) => {
+            if (!(await verifyConfig()))
+              throw Error("Local export settings changed; restart listener.");
+            return readExport(c, name, request);
+          }
+        : undefined,
+  });
+  console.log(
+    "Listening for the bound " +
+      name +
+      " owner; " +
+      permission +
+      " / " +
+      preset +
+      ". Ctrl+C stops.",
+  );
+  try {
+    await s.listen((m) => bridge.accept(m), ac.signal, store);
+  } finally {
+    ac.abort();
+    client.close();
+    await bridge.receipts.catch(() => {});
+    await bridge.active?.catch(() => {});
+  }
+}
 try {
   if (cmd === "mcp") await serve();
-  else if (cmd === "init") {
+  else if (cmd === "setup") {
+    const { runSetup } = await import("./setup.mjs");
+    const result = await runSetup({ signal: ac.signal });
+    if (result?.startListener) await listen(result.channel);
+  } else if (cmd === "init") {
     await save("config.json", defaults, true);
     console.log("Edit " + file("config.json"));
   } else if (cmd === "doctor")
@@ -41,7 +102,15 @@ try {
       throw Error(
         "Already bound. Use pair weixin --replace to re-pair intentionally.",
       );
-    await saveWeixin(await login({ signal: ac.signal }));
+    const c = await config(),
+      auth = await login({ signal: ac.signal });
+    const { persistSetup } = await import("./setup.mjs");
+    await persistSetup({
+      prior: c,
+      next: { ...c, weixin: { ...c.weixin, threadId: "" } },
+      channel: "weixin",
+      auth,
+    });
     console.log("Bound the scanning user. No message was sent.");
   } else if (cmd === "pair" && name === "qq") {
     release = await acquire("qq");
@@ -51,36 +120,29 @@ try {
         "Already bound. Use pair qq --replace to re-pair intentionally.",
       );
     const secret = process.env.TERNPOST_QQ_SECRET;
-    if (!secret) throw Error("Supply TERNPOST_QQ_SECRET for pairing only.");
+    if (!secret)
+      throw Error(
+        "For QR setup use setup. For manual pairing supply TERNPOST_QQ_SECRET locally.",
+      );
     const owner = await pairQQ(c.qq?.appId, secret, { signal: ac.signal });
-    await saveCredential("qq", { secret });
-    await save("config.json", { ...c, qq: { ...c.qq, owner } });
-    console.log("QQ owner bound. No message was sent.");
-  } else if (cmd === "notify") {
-    console.log(await notify(channelName(name), args.join(" ")));
-  } else if (cmd === "listen") {
-    channelName(name);
-    const c = await config();
-    if (c.qq?.threadId && c.qq.threadId === c.weixin?.threadId)
-      throw Error("Choose a different thread for each channel.");
-    if (!isAbsolute(c.workspace) || !(await stat(c.workspace)).isDirectory())
-      throw Error("Set workspace to an existing absolute directory first.");
-    release = await acquire(name);
-    const s = await channel(name, c),
-      store = await makeStore(name, s.identity);
-    client = new Codex(c);
-    const bridge = new Bridge({
-      service: s,
-      store,
-      codex: client,
-      configuredThread: c[name]?.threadId,
-      signal: ac.signal,
+    const { persistSetup } = await import("./setup.mjs");
+    await persistSetup({
+      prior: c,
+      next: { ...c, qq: { ...c.qq, owner, threadId: "" } },
+      channel: "qq",
+      auth: { secret },
     });
-    console.log("Listening for the bound " + name + " owner. Ctrl+C stops.");
-    await s.listen((m) => bridge.accept(m), ac.signal, store);
-  } else {
+    console.log("QQ owner bound. No message was sent.");
+  } else if (cmd === "notify")
+    console.log(await notify(channelName(name), args.join(" ")));
+  else if (cmd === "notify-file") {
+    if (args.length !== 1)
+      throw Error('Use notify-file qq|weixin "path/to/file" (one path).');
+    console.log(await notifyFile(channelName(name), args[0]));
+  } else if (cmd === "listen") await listen(name);
+  else {
     console.log(
-      "Ternpost · 燕邮\n  init | doctor | pair qq|weixin | listen qq|weixin | notify qq|weixin TEXT | mcp",
+      "Ternpost · 燕邮\n  setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-file qq|weixin PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }

@@ -4,6 +4,7 @@ import { Writable } from "node:stream";
 import { createRequire } from "node:module";
 import { boundedText, validId } from "./config.mjs";
 import { ApiError, jsonRequest, pause, retryDelay } from "./net.mjs";
+import { uploadAttachment } from "./weixin-files.mjs";
 
 const BASE = "https://ilinkai.weixin.qq.com";
 export function origin(s = BASE) {
@@ -21,7 +22,17 @@ export function origin(s = BASE) {
     throw Error("Unexpected iLink API origin.");
   return u.origin;
 }
-const base_info = { channel_version: "0.1.0", bot_agent: "Ternpost/0.1.0" };
+const qrStatuses = new Set([
+  "wait",
+  "scaned",
+  "scaned_but_redirect",
+  "need_verifycode",
+  "confirmed_but_need_verifycode",
+  "confirmed",
+  "expired",
+  "verify_code_blocked",
+]);
+const base_info = { channel_version: "0.2.0", bot_agent: "Ternpost/0.2.0" };
 function headers(token) {
   return {
     "Content-Type": "application/json",
@@ -59,6 +70,7 @@ export async function login({
   fetcher = fetch,
   signal,
   qrDisplay,
+  onStatus,
   readPin = promptPin,
   wait = pause,
 } = {}) {
@@ -75,7 +87,7 @@ export async function login({
   );
   if (!q.qrcode || !q.qrcode_img_content)
     throw Error("iLink did not issue a QR code.");
-  if (qrDisplay) qrDisplay(q.qrcode_img_content);
+  if (qrDisplay) await qrDisplay(q.qrcode_img_content);
   else {
     try {
       createRequire(import.meta.url)("qrcode-terminal").generate(
@@ -85,6 +97,7 @@ export async function login({
     } catch {}
     print("Pair using this temporary QR link: " + q.qrcode_img_content);
   }
+  let previousStatus;
   let host = BASE,
     pin,
     attempts = 0,
@@ -126,6 +139,11 @@ export async function login({
       }
       throw e;
     }
+    if (r.status !== previousStatus) {
+      previousStatus = r.status;
+      if (onStatus)
+        await onStatus(qrStatuses.has(r.status) ? r.status : "unknown");
+    }
     if (
       ["need_verifycode", "confirmed_but_need_verifycode"].includes(r.status)
     ) {
@@ -153,7 +171,7 @@ export async function login({
     } else if (!["wait", "scaned"].includes(r.status))
       throw Error(
         "Binding needs attention (" +
-          String(r.status).replace(/[^a-z_]/gi, "") +
+          (qrStatuses.has(r.status) ? r.status : "unknown") +
           "). This pairing attempt cannot complete; no credentials were saved.",
       );
     await wait(1500, signal);
@@ -177,20 +195,45 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       fetcher,
       ms,
     );
-  async function send(text, ctx) {
-    if (!ctx)
+  function requireContext(ctx) {
+    if (typeof ctx !== "string" || !ctx.trim())
       throw Error("No reply context. Send the bot a private message first.");
-    await call("sendmessage", {
-      msg: {
-        from_user_id: "",
-        to_user_id: auth.owner,
-        client_id: randomUUID(),
-        message_type: 2,
-        message_state: 2,
-        item_list: [{ type: 1, text_item: { text: boundedText(text) } }],
-        context_token: ctx,
+  }
+  function sendItem(item, ctx, signal) {
+    return call(
+      "sendmessage",
+      {
+        msg: {
+          from_user_id: "",
+          to_user_id: auth.owner,
+          client_id: randomUUID(),
+          message_type: 2,
+          message_state: 2,
+          item_list: [item],
+          context_token: ctx,
+        },
       },
-    });
+      signal,
+    );
+  }
+  async function send(text, ctx, signal) {
+    requireContext(ctx);
+    await sendItem(
+      { type: 1, text_item: { text: boundedText(text) } },
+      ctx,
+      signal,
+    );
+  }
+  async function sendFile(file, ctx, signal) {
+    requireContext(ctx); // Before reserving or uploading any bytes.
+    const item = await uploadAttachment(
+      file,
+      auth.owner,
+      call,
+      fetcher,
+      signal,
+    );
+    await sendItem(item, ctx, signal);
   }
   async function listen(accept, signal, store) {
     let n = 0;
@@ -251,6 +294,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
     identity: "weixin:" + auth.bot + ":" + auth.owner,
     owner: auth.owner,
     send,
+    sendFile,
     listen,
   };
 }

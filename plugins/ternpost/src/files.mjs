@@ -1,0 +1,160 @@
+import path from "node:path";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
+import { file } from "./config.mjs";
+import { sameOrInside, scopedDirectory } from "./permissions.mjs";
+
+export class FileSelectionError extends Error {}
+const MiB = 1024 * 1024;
+export const fileLimitMiB = (cfg, channel) => {
+  const cap = cfg.fileMaxMiB ?? 20;
+  if (!Number.isSafeInteger(cap) || cap < 1 || cap > 100)
+    throw Error("fileMaxMiB must be an integer from 1 to 100.");
+  return Math.min(cap, channel === "qq" ? 20 : 100);
+};
+function sensitive(relative) {
+  return relative
+    .split(/[\\/]/)
+    .some((part) =>
+      /^(?:\.env(?:\..+)?|\.git|\.hg|\.svn|\.ssh|\.gnupg|\.codex|\.aws|\.kube|\.npmrc|\.git-credentials|auth\.json|[^.]+\.auth\.json|credentials?(?:\..+)?|secrets?(?:\..+)?|id_(?:rsa|ecdsa|ed25519)(?:\..+)?|.*\.(?:key|p12|pfx|pem|kdbx))$/i.test(
+        part,
+      ),
+    );
+}
+export function validFilenameRequest(s) {
+  if (
+    typeof s !== "string" ||
+    !s.trim() ||
+    s.length > 4096 ||
+    /[\x00-\x1f\x7f]/u.test(s)
+  )
+    throw Error("Provide one ordinary file path.");
+  if (
+    process.platform === "win32" &&
+    (/^(?:\\\\[?.]\\|\\\\)/.test(s) || s.replace(/^[a-z]:/i, "").includes(":"))
+  )
+    throw Error(
+      "Network/device and alternate-stream file paths are not supported.",
+    );
+  return s;
+}
+// Only a locally enabled export root may be used. Capture and validate the bytes
+// once before any provider request; pass a descriptor, never a provider-side path.
+export async function readExport(cfg, channel, request) {
+  try {
+    return await selectExport(cfg, channel, request);
+  } catch (e) {
+    throw new FileSelectionError(
+      e instanceof FileSelectionError
+        ? e.message
+        : e.code
+          ? "Could not read the selected export file."
+          : e.message,
+    );
+  }
+}
+async function selectExport(cfg, channel, request) {
+  if (cfg.filesEnabled !== true)
+    throw Error(
+      "File sending is not enabled. Run local setup and choose an export directory.",
+    );
+  const raw = validFilenameRequest(request);
+  const root = await scopedDirectory(cfg.fileRoot || cfg.workspace);
+  const absoluteParts = (x) => path.relative(path.parse(x).root, x);
+  const lexicalPrivate = path.resolve(path.dirname(file("config.json")));
+  const secretDir = await realpath(lexicalPrivate).catch(() => lexicalPrivate);
+  if (sensitive(absoluteParts(root)) || sameOrInside(secretDir, root))
+    throw Error(
+      "Export roots in credential, metadata or Ternpost private-state directories are not allowed.",
+    );
+  let candidate = path.resolve(root, raw);
+  if (
+    candidate === root ||
+    !sameOrInside(root, candidate) ||
+    sensitive(path.relative(root, candidate))
+  )
+    throw Error(
+      "File is outside the approved export directory or is a restricted credential/metadata file.",
+    );
+
+  if (
+    sameOrInside(secretDir, candidate) ||
+    sameOrInside(lexicalPrivate, candidate)
+  )
+    throw Error("Ternpost private state cannot be exported.");
+  try {
+    const actual = await realpath(candidate);
+    if (
+      actual === root ||
+      !sameOrInside(root, actual) ||
+      sensitive(absoluteParts(actual)) ||
+      sameOrInside(secretDir, actual)
+    )
+      throw Error(
+        "File resolves outside the approved directory or to restricted data.",
+      );
+    // Reject links/junctions on the selected path (including links within the root),
+    // not just a final link. Preserve the explicit filename in native messages.
+    let cursor = root;
+    for (const segment of path.relative(root, candidate).split(path.sep)) {
+      cursor = path.join(cursor, segment);
+      if ((await lstat(cursor)).isSymbolicLink())
+        throw Error("Symbolic links/junctions cannot be exported.");
+    }
+    candidate = actual;
+    const before = await lstat(candidate);
+    if (!before.isFile() || before.nlink > 1)
+      throw Error(
+        "Choose an ordinary file (not a directory, device, or hard link).",
+      );
+    const max = fileLimitMiB(cfg, channel) * MiB;
+    if (before.size > max || before.size < 1)
+      throw Error(
+        "File must contain 1 byte to " +
+          fileLimitMiB(cfg, channel) +
+          " MiB for this channel.",
+      );
+    const handle = await open(
+      candidate,
+      constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+    );
+    try {
+      const now = await handle.stat();
+      if (
+        !now.isFile() ||
+        now.ino !== before.ino ||
+        now.dev !== before.dev ||
+        now.nlink > 1 ||
+        now.size !== before.size
+      )
+        throw Error("File changed before it could be opened.");
+      const data = Buffer.allocUnsafe(now.size);
+      let offset = 0;
+      while (offset < data.length) {
+        const chunk = await handle.read(
+          data,
+          offset,
+          data.length - offset,
+          offset,
+        );
+        if (!chunk.bytesRead) throw Error("File changed during reading.");
+        offset += chunk.bytesRead;
+      }
+      const after = await handle.stat();
+      if (
+        after.size !== now.size ||
+        after.mtimeMs !== now.mtimeMs ||
+        after.ctimeMs !== now.ctimeMs ||
+        (await realpath(candidate)) !== actual
+      )
+        throw Error("File changed during reading. Select the finalized file.");
+      return { name: path.basename(candidate), bytes: data };
+    } finally {
+      await handle.close();
+    }
+  } catch (e) {
+    if (e.code)
+      throw Error("File cannot be opened from the approved export directory.");
+    throw e;
+  }
+}

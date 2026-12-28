@@ -4,78 +4,113 @@
 
 # Ternpost · 燕邮
 
-从自己的微信或 QQ 私聊，给电脑上的 Codex 留一句话。燕邮把问题送进你选定的工作区，再把最终回答捎回来。它也可以反过来工作：在 Codex 里说“把这段摘要发给我”，只发给你绑定的账号。
+**让 Codex 随身可用。** 在微信或 QQ 给自己的机器人发任务，等待 Codex 完成；从 Codex 反向推送进度、报告和原生附件。不需要把电脑上的端口开放到公网，也不依赖 DeepSeek Harness。
 
-**一位主人 · 每个渠道一个私聊 · 不需要公网端口。** 独立社区项目，非 OpenAI、腾讯或微信官方产品。
+![插件标识](plugins/ternpost/assets/icon.png)
 
-```text
-你在手机上  →  “上次评估还剩哪两项？”
-燕邮       →  同一工作区的 Codex 会话（只读）
-你         →  /status
-燕邮       ←  工作状态；结束后，把最终答复送回私聊
-```
-
-## 你需要哪一部分？
-
-| 目的 | 运行什么 | 条件 |
+| 扫码就绪 | 按需授权 | 双向消息 · 原生文件 |
 | --- | --- | --- |
-| Codex 给自己发通知 | 原生插件的 `notify` 工具 | 先绑定账号。QQ 主动消息需平台授权；微信需要有效回复上下文。 |
-| 手机提问、继续对话 | 上述绑定 + 对应渠道的 `listen` | 电脑保持开机，Codex 已登录。不需要把本地端口暴露到公网。 |
-| 关机后收通知 | 在另一台常在线的可信主机上配置并调用 `notify` | 不需要运行 Codex 推理；**不能续跑关机电脑上的任务**。此仓库不提供云托管，也不是已接入 Dot 的连接器。 |
+| 微信 iLink / QQ 官方扫码连接器 | 选项目、只读或工作区写入、角色预设 | 手机发任务、Codex 回答、PDF/ZIP 等文件 |
 
-## 01 / 安装插件
+独立开源社区项目，非 OpenAI、腾讯或微信官方产品。
 
-要求 Node.js **22.16+**，以及支持 `codex plugin` 的 Codex。已在 Windows 的 Codex 0.180 系列验证；Windows 上 Node 需可从 PATH 启动。如果只有桌面应用，在它运行时用 PowerShell 查找同目录中的 `resources\codex.exe`，或安装官方 Codex CLI。
+## 01 / 安装或更新
+
+要求 Node.js **22.16+** 和支持 `codex plugin` 的 Codex。Dawn / Windows 的 Codex 0.180 系列已验证；Linux/Windows CI 覆盖 Node 22 和 24。
 
 ```sh
-codex plugin marketplace add dawn2766/ternpost --ref v0.1.0
+codex plugin marketplace add dawn2766/ternpost --ref v0.2.0
 codex plugin add ternpost@ternpost-labs
 codex plugin list -m ternpost-labs --json
 ```
 
-这是**项目自己的 GitHub 插件源**，并非官方市场上架。安装不申请权限、不登录机器人、不自动监听或发消息。新开一个 Codex 会话，调用燕邮的 `status` 可离线检查配置。若新工具暂未出现，请重新打开 Codex。
+这是项目自己的 GitHub 插件源，不是官方商店上架。v0.1.0 已安装者，先运行 `codex plugin remove ternpost@ternpost-labs`，再运行 `codex plugin marketplace remove ternpost-labs` 移除仅燕邮的旧版本来源，然后按上面命令重新添加固定的 v0.2.0。独立的绑定配置仍保留。详细方式见 [版本发布页](https://github.com/dawn2766/ternpost/releases/tag/v0.2.0)。安装不会自动向任何人发送消息。
 
-## 02 / 只绑定自己的私聊
+## 02 / 一条命令，扫码接入
 
-从[版本页](https://github.com/dawn2766/ternpost/releases/tag/v0.1.0)解压源码包，或：
+从[版本页](https://github.com/dawn2766/ternpost/releases/tag/v0.2.0)解压源码包，或克隆：
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/dawn2766/ternpost.git
+git clone --branch v0.2.0 --depth 1 https://github.com/dawn2766/ternpost.git
 cd ternpost
 npm ci --ignore-scripts
-npm run im -- init
+npm run im -- setup
 ```
 
-`init` 打印配置文件位置，不覆盖已有设置。将 `workspace` 改为**存在的绝对项目目录**；若 `codex` 不在 PATH 中，将 `codexPath` 设为真实的 `codex.exe` 路径（不是桌面 UI 的可执行文件）。Windows 可用正斜杠，例如 `D:/work/my-project`。只发通知、不接收任务时，可留空工作区。
+**已有本地源码的话，进入该目录、更新到 v0.2.0 后运行 setup 即可。** 安装好的原生 Codex 插件只暴露发送/状态工具；交互式向导和接收监听来自这个轻量 companion。使用 Windows Terminal / PowerShell 7 或任意交互式终端，不要在无人值守管道里运行向导。
 
-**微信（iLink）**：运行 `npm run im -- pair weixin`，在本人设备上扫描终端显示的临时码并确认。然后运行 `npm run im -- listen weixin`，用微信给接入的机器人发一条文字。这不是用个人微信号给任意好友群发；绑定只接受扫码确认的本人私聊。若平台显示手机确认数字，只在运行绑定的本机终端输入；不支持的验证状态会中止；勿将二维码、令牌或聊天上下文发给他人。
+向导会引导你：
 
-**QQ（机器人 C2C）**：在 [QQ 开放平台](https://q.qq.com/) 自行创建机器人，启用可用的单聊事件及发送权限；若后台要求，请配置出口 IP 白名单和沙箱测试成员。在配置的 `qq.appId` 填入 AppID。**不要在聊天、命令历史或 Git 中粘贴 AppSecret**。在 PowerShell 7 本机运行：
+1. 选择 **微信 / QQ**，已有绑定默认保留。
+2. 选择项目目录（明确确认绝对路径）；自动查找 PATH 上或正在运行的 Windows Codex CLI。只需本地 Codex 已登录；不读取你的登录令牌。
+3. 选择权限和角色（下文说明），以及是否启用文件发送、限定导出目录。首次默认只读、文件关闭。
+4. 用本人微信/QQ **扫描终端二维码**，在手机的官方授权界面确认。若需微信手机验证数字，在本机安全输入。QQ 使用腾讯官方扫码连接器；若平台返回已验证的扫码者 OpenID，直接绑定确认，否则按提示从本人私聊发送一次性短语。账户限制、平台审批仍可能要求 [QQ 开放平台](https://q.qq.com/) 手工配置，向导可在你明确同意后切换隐藏输入 AppID/AppSecret 的方式。
+5. 是否立即接收任务由你选择；选“是”即开始监听。关闭前台终端即停止，不会偷偷安排自启动。
 
-```powershell
-$env:TERNPOST_QQ_SECRET = Read-Host 'QQ AppSecret' -MaskInput
-try { npm run im -- pair qq } finally { Remove-Item Env:TERNPOST_QQ_SECRET }
-npm run im -- listen qq
+未授权时不预先扫码/发测试消息，不用把密钥发给 Codex 或别人。重新配置先停止两个渠道的监听，运行 `npm run im -- setup`；无需每次重新扫码。
+
+## 03 / 手机端
+
+绑定后发消息给接入的机器人**本人私聊**：
+
+```text
+帮我分析这次构建报错的原因。
+/status
+/preset reviewer
+请对当前项目的实现做一次代码审查。
+/file reports/review.pdf
+/new
 ```
 
-QQ 绑定会打印一次性短语。三分钟内，从你自己的 QQ 与**该机器人**的私聊发送此短语。验证成功后保存平台返回的专属 OpenID，**不是 QQ 号码**。已有绑定不会被主动替换。Windows 凭据用当前用户 DPAPI 保护；Linux/macOS 用私有目录及 0600 文件（不提供静态加密）。去哪台主机运行，就在哪台主机授权；不要复制 Windows 的 DPAPI 密文到服务器。
-
-## 03 / 使用
-
-- **在手机提问**：监听运行后，发一条新文字。首次会在工作区新建会话，同渠道此后继续该会话。想指定现有会话，在本机把 UUID 写入对应渠道的 `threadId`；目录须相同。优先使用专用会话；继续已有会话时，后续仍可能沿用只读权限。不要同时在桌面或两个监听器操作同一会话。
-- **查进度**：私聊发送 `/status` 查询忙闲。结束后只返回最终文本，长回答节选并提示回 Codex 看全文。不会同步思维过程、工具日志、历史消息、附件，也不假装提供逐字直播。
-- **主动通知**：在 Codex 明确要求“用燕邮把‘构建完成’发到我绑定的 QQ”，或在已配置的主机上运行 `npm run im -- notify qq "构建完成"`。程序只能给绑定目标发，不能指定其他号码。微信需最近的有效上下文；QQ 主动发送受平台权限、窗口、频率等限制。上游受理不等于手机已收到。
-- **停止/核查**：Ctrl+C 停掉监听，不安排自启；`npm run im -- doctor` 仅检查本地配置，不发请求。配置默认在 Windows `%LOCALAPPDATA%/ternpost`、其他系统的 `$XDG_CONFIG_HOME/ternpost` 或 `~/.config/ternpost`，可用 `TERNPOST_HOME` 指定绝对目录。调试请勿公开目录内容。
-- **安全边界**：远程会话请求只读、禁止沙箱网络访问；发给桥接的命令/文件审批直接拒绝。需要写代码、运行需批准的命令或处理交互授权时，请回到桌面。沙箱不等于屏蔽你已配置的所有 MCP 集成；请使用仅含所需连接器的 Codex 环境。只有持有你绑定账号的人应能够提问；不要让机器人接触不应通过 IM 返回的工作区信息。
-
-## 失败时怎么判断
-
-| 现象 | 优先检查 |
+| 命令 | 行为 |
 | --- | --- |
-| 能看到工具，收不到任何私聊 | 安装插件不会开启监听；确认对应 `listen` 仍在运行。只支持绑定账号发来的新鲜单聊文本。 |
-| QQ 能回，但不能主动推送 | 被动回复与主动私信权限不同。核对平台权限、测试成员、出口 IP；不要重复重发可能已受理的消息。 |
-| 微信提示无上下文或登录失效 | 先从绑定账号发新文字；令牌被撤销时运行 `npm run im -- pair weixin --replace` 重新扫码。等待窗口很久的模型答案可能无法送达。 |
-| 意外退出后提示已有监听 | 核实原 PID 对应的进程确已退出后，仅删除当前渠道的 `.lock` 文件再启动。不要盲删并启动两个实例。 |
-| 看不到刚才的长回答 | 在对应本机 Codex 会话查看。若客户端报告超时/断连，先查任务是否已执行，再决定是否重试。 |
+| 普通文字 | 进入本地 Codex，第一次开启会话，之后续接。返回最终文本；长回答请在 Codex 查看全文。 |
+| `/status` | 查询是否忙碌、当前角色与权限。 |
+| `/preset [assistant\|reviewer\|developer]` | 在三个固定任务角色间切换；不改变沙箱、身份或账号权限。 |
+| `/file <文件路径>` | 明确要求传回导出目录中的一个文件。必须在本机启用文件发送；通过原生附件回复。 |
+| `/new` | 下一次普通任务开启新会话。固定的本地 threadId 不会被手机替换。 |
+| `/help` | 命令提示。 |
 
-[协议与设计](docs/PROTOCOL.md) · [质量复核与基准](docs/QUALITY.md) · [安装包与校验值](https://github.com/dawn2766/ternpost/releases) · [MIT 许可证](LICENSE)
+权限始终在本机配置。**只读**适合问答、审查；**工作区写入**允许在所选项目内进行 Codex 支持的修改。两者都请求关闭沙箱网络；当原生 Codex 要求命令或文件审批时，桥接不代为批准。回到电脑处理需要额外审批的任务。沙箱参数不能替代对已启用其他 MCP 集成的审查，只启用你愿意在此工作环境使用的集成。
+
+身份 = 每渠道本人经验证账号与该渠道的会话绑定；角色 = `assistant` 日常助手、`reviewer` 代码审查、`developer` 开发执行风格。角色只是给模型的任务提示，不能提升权限、切换账号或覆盖原设置。模型沿用 Codex 本机配置。
+
+选定旧会话：在本机配置对应渠道的 `threadId` 为会话链接中的 UUID，`workspace` 须匹配。不同渠道不要固定到同一会话，也不要在桌面同时操作桥接中的会话。重新绑定账号将清除旧的固定会话指向。
+
+## 04 / Codex 推送消息和附件
+
+新开 Codex 会话；如果工具未出现，重新打开 Codex。明确要求：
+
+- “调用 Ternpost 的 status 看连接状态。”
+- “用燕邮给我的 QQ 发消息：构建完成。”
+- “用燕邮把导出目录下的 `报告.pdf` 发送到我的微信。”
+
+工具为 `status`、`notify`、`notify_file`。每次发文件请明确指定路径及渠道，按 Codex 的原生工具审批操作。不支持选其它联系人或群发。也可用终端发送：
+
+```sh
+npm run im -- notify qq "构建完成"
+npm run im -- notify-file weixin "reports/review.pdf"
+```
+
+**这是实际文件，不是下载链接。** QQ 调用官方原生附件上传，再发送文件媒体消息；微信走 iLink 原生文件上传协议、加密 CDN 字节及文件项消息。文件仍通过第三方平台传输，不是本方案提供的端到端加密。默认每文件 20 MiB；QQ 本版固定最多 20 MiB，微信可在本地配置提高到 100 MiB（实际平台限额可能更低）。文件必须来自用户允许的目录，禁止敏感凭据目录/常见凭据文件、目录、链接及越界路径；这不能识别一切敏感内容，**请不要把含密钥或私密数据的报告放入可导出目录**。
+
+QQ 机器人主动消息与被动回复权限不同；微信需要近期有效回复上下文，所以首次绑定后用手机私聊发送一条普通消息，并让监听接收。平台权限、回复窗、文件大小及频率限制可能影响收发。服务端受理不是手机已收到。
+
+## 05 / 日常运行和核查
+
+```sh
+npm run im -- listen weixin
+# 或在另一终端中执行
+npm run im -- listen qq
+npm run im -- doctor
+```
+
+Ctrl+C 停止监听。只有发送通知、不接收任务时，不需要常驻监听，但微信已有有效回复上下文仍是前提。接收手机任务必须保持 Codex 主机在线、CLI 可认证且监听运行。
+
+本机配置与凭据保存在 Windows `%LOCALAPPDATA%/ternpost` 或 Unix `~/.config/ternpost`（也可用 XDG_CONFIG_HOME / TERNPOST_HOME）。Windows 使用当前用户 DPAPI 保护凭据；Unix 使用私有目录/文件权限，不提供静态加密。勿分享这些文件，也勿把 Windows 凭据复制到云端。仅需按向导修改，无需手工改 JSON；高级设置/旧安装兼容见 [配置说明](docs/CONFIG.md)。
+
+**电脑关机后**，如果只想发送通知，可在另一台可信常在线主机上授权同一目标，安装 companion 并调用发送命令。不需要启动 Codex 推理，但不能执行离线桌面上的会话。此项目未托管云桥，也不是现成 Dot 连接器。
+
+**验收说明：** 已实现并通过离线协议测试与原生插件发现；当前没有代用户真实扫码、发送真人消息或文件。首次平台实际接入需本人授权和一条非敏感测试消息/文件。
+
+[设计协议](docs/PROTOCOL.md) · [质量复核与基准](docs/QUALITY.md) · [安装包及校验](https://github.com/dawn2766/ternpost/releases) · [MIT](LICENSE)

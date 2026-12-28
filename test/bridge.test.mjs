@@ -174,7 +174,7 @@ test("local state initialization, serial updates, restart identity partition and
   assert.deepEqual((await makeStore("qq", "identity")).data.seen, ["m1"]);
   assert.equal((await makeStore("qq", "other")).data.thread, undefined);
 });
-test("MCP declares exactly two tools, denies arbitrary destinations and does not acknowledge failures", async () => {
+test("MCP declares exactly three tools, denies arbitrary destinations and does not acknowledge failures", async () => {
   const req = (method, params) => ({ id: 1, method, params }),
     api = {
       status: async () => ({ ready: false }),
@@ -191,7 +191,7 @@ test("MCP declares exactly two tools, denies arbitrary destinations and does not
     await handle(req("tools/list")).then((x) =>
       x.result.tools.map((t) => t.name),
     ),
-    ["status", "notify"],
+    ["status", "notify", "notify_file"],
   );
   assert.ok(
     (

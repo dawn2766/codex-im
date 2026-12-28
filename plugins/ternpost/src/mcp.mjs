@@ -1,11 +1,18 @@
 import { createInterface } from "node:readline";
 import { boundedText, channelName } from "./config.mjs";
-import { notify, status } from "./services.mjs";
+import { FileSelectionError } from "./files.mjs";
+import { notify, notifyFile, status } from "./services.mjs";
+const channel = { enum: ["qq", "weixin"], type: "string" };
+const outbound = {
+  readOnlyHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+};
 const specs = [
   {
     name: "status",
     description:
-      "Read local messaging readiness, without sending or exposing credentials.",
+      "Read local messaging readiness, permissions and file export availability, without sending or exposing credentials.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -20,20 +27,37 @@ const specs = [
     inputSchema: {
       type: "object",
       properties: {
-        channel: { enum: ["qq", "weixin"], type: "string" },
+        channel,
         text: { type: "string", minLength: 1, maxLength: 1800 },
       },
       required: ["channel", "text"],
       additionalProperties: false,
     },
-    annotations: {
-      readOnlyHint: false,
-      idempotentHint: false,
-      openWorldHint: true,
+    annotations: outbound,
+  },
+  {
+    name: "notify_file",
+    description:
+      "Send exactly one native file attachment to the locally bound owner DM, only when the user explicitly authorizes that file and channel. The local export directory must be enabled; no URLs, arbitrary recipients, or folders.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        channel,
+        path: {
+          type: "string",
+          minLength: 1,
+          maxLength: 4096,
+          description:
+            "Absolute or export-root-relative path of the precise authorized file.",
+        },
+      },
+      required: ["channel", "path"],
+      additionalProperties: false,
     },
+    annotations: outbound,
   },
 ];
-export async function handle(m, api = { notify, status }) {
+export async function handle(m, api = { notify, notifyFile, status }) {
   if (m?.id == null) return;
   const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result }),
     err = (code, message) => ({
@@ -53,7 +77,7 @@ export async function handle(m, api = { notify, status }) {
         ? v
         : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "ternpost", version: "0.1.0" },
+      serverInfo: { name: "ternpost", version: "0.2.0" },
     });
   }
   if (m.method === "ping") return ok({});
@@ -62,25 +86,33 @@ export async function handle(m, api = { notify, status }) {
   const { name, arguments: a = {} } = m.params || {};
   if (!a || typeof a !== "object" || Array.isArray(a))
     return err(-32602, "Invalid arguments");
-  try {
-    if (name === "status" && Object.keys(a).length === 0)
-      return ok({
-        content: [{ type: "text", text: JSON.stringify(await api.status()) }],
-      });
-    if (
-      name !== "notify" ||
-      Object.keys(a).some((k) => !["channel", "text"].includes(k))
+  const def = specs.find((s) => s.name === name);
+  if (
+    !def ||
+    Object.keys(a).some((k) => !Object.hasOwn(def.inputSchema.properties, k)) ||
+    def.inputSchema.required?.some(
+      (k) => typeof a[k] !== "string" || !a[k].trim(),
     )
-      return err(-32602, "Invalid tool or arguments");
-    const text = await api.notify(channelName(a.channel), boundedText(a.text));
+  )
+    return err(-32602, "Invalid tool or arguments");
+  try {
+    const text =
+      name === "status"
+        ? JSON.stringify(await api.status())
+        : name === "notify"
+          ? await api.notify(channelName(a.channel), boundedText(a.text))
+          : await api.notifyFile(channelName(a.channel), a.path);
     return ok({ content: [{ type: "text", text }] });
-  } catch {
+  } catch (e) {
     return ok({
       isError: true,
       content: [
         {
           type: "text",
-          text: "Could not confirm delivery or readiness. Check local setup and platform permissions; do not resend automatically.",
+          text:
+            e instanceof FileSelectionError
+              ? e.message
+              : "Could not confirm delivery or readiness. Check setup, file limits and platform permissions; do not resend automatically.",
         },
       ],
     });

@@ -1,22 +1,21 @@
-# Verification notes · v0.1.0
+# Verification notes · v0.2
 
-## What was actually exercised
+## Tested offline and locally
 
-- Windows / Node 24.16.0 / native Codex 0.180.0-alpha.5.1. Installed a custom local marketplace in a clean Codex test profile and enabled the actual plugin, then queried native `mcpServerStatus/list`; the app server discovered the two MCP tools. The independent stdio probe negotiated MCP, listed tools and called read-only readiness. Native app-server initialization was also exercised without running model inference.
-- 20 offline tests passed. They use real Node child-process pipes and controllable Codex/QQ/iLink peers, not paid inference or customer messaging accounts. Fixtures cover successful new/resumed threads; early / out-of-order events, commentary suppression, failed turns, interrupted or timed-out turns, local workspace mismatch, denied approvals, unknown senders, groups, old messages, duplicates and bursts. Retest with `npm test`.
-- For QQ: token acquisition is singleflight, passive replies and proactive messages have different payloads, the SDK callback uses the normalized message (not its middleware context), and pairing requires knowledge of a non-reusable challenge.
-- For iLink: tests cover confirmed owner binding, provider-required verification, token revocation, trusted HTTPS redirects, exact 64-bit message IDs, expired/foreign/group inputs, durable update cursors and context-bound responses. QR polling recovers from transient failures; a phone PIN, when required, is supplied in the local terminal only. Ctrl+C cancels pairing and releases the lock. Error output omits raw provider responses and credentials.
-- Packaging checks: parse all JS, check manifest paths / version and relative doc links (`npm run check`). Package lock pins **three installed npm packages**; without the optional companion, the installed MCP plugin uses just Node's standard library. Registry audit reported zero known vulnerabilities for the locked dependency set at release preparation; that is not a security guarantee.
+- Native marketplace package, stdio MCP discovery of **status / notify / notify_file**, and local read-only status. On Windows, the installed Codex CLI was exercised without starting a model turn.
+- **55 offline tests**: original v0.1 behavior plus official QQ QR callbacks, owner confirmation/fallback, WeChat QR status/PIN, local setup transaction/cancel/rebind, protected storage (real synthetic Windows DPAPI fixture), mocked native file transfer and original byte recovery, fixed destination, provider errors/failed upload/no retry, cancellation after upload, traversal/credential roots/links/hard links, file sizes, migration without file permission, explicit roles and owner-only operations, native app-server pipe fixture with workspace-write policy, stale scope rejection and duplicate/busy handling.
+- Reviewed adapter code against Tencent's current protocol reference and installed SDK exports, plus independent review of integration/permissions. Corrected actual restricted-root bypass, setup global-scope locking, cancellation before final QQ file message, app-server initialization cancellation, and pinned conversation on binding replacement. No provider test uses a real account.
+- Syntax, manifest consistency and documentation links checked. Lockfile pins two upstream Tencent packages, qrcode-terminal and transitive WebSocket dependency. The MCP sender uses Node built-ins; optional companion needs local npm dependencies. A clean npm install and registry audit are part of release preparation; the audit is not a security guarantee.
 
-## A small performance sample
+## Local performance sample
 
-`npm run bench` measures local receipt handling, not end-to-end throughput. On the Windows review machine: 150 fresh owner status messages with atomic disk checkpoints, median **2.10 ms** / p95 **2.96 ms**; 10,000 already-seen messages **5.58 ms total**; process RSS **80.4 MiB** including Node, runner and filesystem buffers. This short single-process sample excludes real IM, the SDK gateway, model inference, Codex processes, and provider latency. Numbers vary by storage and machine.
+Using `npm run bench` on Windows / Node 24.16: 150 fresh status receipts with actual atomic local checkpoints, **p50 1.575 ms**, **p95 2.126 ms**; 10,000 replayed receipts **4.81 ms** total, process RSS **80.4 MiB**. This is a small offline local receipt sample, not a full gateway/model or file upload benchmark. File size is bounded before loading original bytes; QQ encodes base64 (20 MiB cap) and WeChat uploads a protocol-encrypted copy (20 MiB default, locally configurable), so attachment memory grows with size. No unbounded message queue or automatically retried uncertain file sends.
 
-## What the tests do not prove
+## Limits
 
-Delivery to a real phone was **not** tested. QQ bot approval, IP allowlists, notification rights/limits, iLink availability and provider reply-window expiry depend on your account. Confirm with a non-sensitive message after you pair. No model thread on the user's account was started for testing. No cloud service is installed. Local crash recovery intentionally favors not rerunning work over guaranteed delivery. The workspace check prevents attaching to a thread in a different directory; OS/Codex sandbox policies control actual filesystem capabilities, and other running clients must not operate the same thread concurrently.
+Real QQ/WeChat authorization, platform limits, timely reply contexts, actual model inference, and delivery to a real phone have **not** been certified. The user must pair their own accounts and try a benign message/file. No real account QR, code upload or phone message was triggered in development. Workspace sandbox settings do not disable separately configured MCP integrations. Restricted filenames are not a content scanner. A file already accepted by the provider cannot be recalled by local cancellation. Stop both listeners before reconfiguring; do not concurrently operate the same Codex thread in other clients. Neither exactly-once execution nor exactly-once delivery is promised.
 
-## Run the checks
+## Repeat checks
 
 ```sh
 npm ci --ignore-scripts

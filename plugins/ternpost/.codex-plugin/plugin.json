@@ -1,7 +1,7 @@
 {
   "name": "ternpost",
-  "version": "0.1.0",
-  "description": "Private WeChat and QQ notifications and owner-bound Codex conversations.",
+  "version": "0.2.0",
+  "description": "QR-paired WeChat and QQ tasks, owner-bound notifications and native files.",
   "author": {
     "name": "dawn2766"
   },
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "Ternpost · 燕邮",
     "shortDescription": "Your Codex, a message away.",
-    "longDescription": "Send a deliberate note to your own bound QQ or WeChat bot conversation. Pair a private companion to talk back to Codex.",
+    "longDescription": "Use QR pairing, private owner-bound tasks, permission presets and native file notifications to your own QQ or WeChat conversation.",
     "developerName": "dawn2766",
     "category": "Communication",
     "brandColor": "#097D78",

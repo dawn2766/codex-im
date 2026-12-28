@@ -3,6 +3,12 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { threadId as isThreadId } from "./config.mjs";
+import {
+  permissionName,
+  sandboxFor,
+  scopedDirectory,
+  taskText,
+} from "./permissions.mjs";
 export const permission = {
   sandbox: "read-only",
   approvalPolicy: "on-request",
@@ -102,7 +108,7 @@ export class RPC extends EventEmitter {
   }
   async init() {
     await this.request("initialize", {
-      clientInfo: { name: "ternpost", title: "Ternpost", version: "0.1.0" },
+      clientInfo: { name: "ternpost", title: "Ternpost", version: "0.2.0" },
       capabilities: { experimentalApi: false },
     });
     this.write({ method: "initialized", params: {} });
@@ -133,20 +139,23 @@ export class Codex {
   async connect() {
     if (!this.rpc || this.rpc.closed) {
       const rpc = this.factory();
+      this.rpc = rpc;
       try {
         await rpc.init();
       } catch (e) {
         rpc.close();
         throw e;
       }
-      this.rpc = rpc;
     }
     return this.rpc;
   }
-  async run(id, text, onThread, signal) {
-    const work = await realpath(this.cfg.workspace);
+  async run(id, text, onThread, signal, { preset = "assistant" } = {}) {
+    const mode = permissionName(this.cfg.permission);
+    const work = await scopedDirectory(this.cfg.workspace);
+    const per = { ...permission, sandbox: mode };
     if (!path.isAbsolute(work))
       throw Error("Select an absolute workspace locally.");
+    signal?.throwIfAborted();
     const rpc = await this.connect();
     signal?.throwIfAborted();
     if (id) {
@@ -162,12 +171,12 @@ export class Codex {
       await rpc.request("thread/resume", {
         threadId: id,
         excludeTurns: true,
-        ...permission,
+        ...per,
       });
     } else {
       const result = await rpc.request("thread/start", {
         cwd: work,
-        ...permission,
+        ...per,
       });
       id = result.thread.id;
       if (!isThreadId(id)) throw Error("Invalid thread returned by Codex.");
@@ -220,9 +229,11 @@ export class Codex {
     try {
       const start = await rpc.request("turn/start", {
         threadId: id,
-        input: [{ type: "text", text, text_elements: [] }],
+        input: [
+          { type: "text", text: taskText(text, preset), text_elements: [] },
+        ],
         approvalPolicy: "on-request",
-        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        sandboxPolicy: sandboxFor(mode, work),
       });
       turn = start.turn?.id;
       if (!turn) throw Error("Codex did not return a turn ID.");
