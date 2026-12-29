@@ -178,7 +178,6 @@ test("previous binding and unknown settings survive; permission changes do not r
     qq: {
       appId: "old",
       owner: "old-owner",
-      allowApprovals: true,
       custom: "keep",
       threadId: "thread",
     },
@@ -196,8 +195,7 @@ test("previous binding and unknown settings survive; permission changes do not r
   assert.equal(next.qq.custom, "keep");
   assert.equal(next.qq.threadId, "thread");
   assert.equal(next.qq.owner, "old-owner");
-  assert.equal(next.qq.allowApprovals, true);
-  assert.match(h.logs.join("\n"), /已开启私聊审批/);
+  assert.ok(!("allowApprovals" in next.qq));
   assert.equal(next.qq.prompt, "Review carefully");
   assert.equal(prev.qq.prompt, undefined);
   assert.doesNotMatch(h.logs.join("\n"), /Review carefully/);
@@ -331,8 +329,6 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
   const prior = {
     ...defaults,
     workspace: "/fixture/only",
-    qq: { ...defaults.qq, allowApprovals: true },
-    weixin: { ...defaults.weixin, allowApprovals: true },
   };
   await save("config.json", prior);
   await saveCredential("weixin", { owner: "prior", token: "fixture-old" });
@@ -367,8 +363,7 @@ test("stale wizard cannot overwrite newer settings; credential rollback preserve
     auth: { secret: "fixture" },
   });
   assert.equal(await readJSON("qq.state.json", null), null);
-  assert.equal((await config()).qq.allowApprovals, false);
-  assert.equal((await config()).weixin.allowApprovals, true);
+  assert.deepEqual(await config(), prior);
 });
 test("default setup is stopped before any provider call while either listener holds its lock", async (t) => {
   const previous = process.env.CODEX_IM_HOME;

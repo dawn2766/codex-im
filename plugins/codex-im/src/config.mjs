@@ -111,7 +111,6 @@ const channelDefaults = {
   threadId: "",
   engine: "codex",
   permission: "danger-full-access",
-  allowApprovals: false,
   model: "",
   effort: "",
   prompt: "",
@@ -139,8 +138,6 @@ export const defaults = {
 // Windows startup fingerprints, including profiles saved before groupPrompt.
 export function listenerProfile(cfg, name) {
   const { groupPrompt, ...profile } = cfg[name];
-  // Absence and an explicit opt-out have the same pre-upgrade fingerprint.
-  if (profile.allowApprovals !== true) delete profile.allowApprovals;
   if (name === "qq") profile.groups = [];
   return profile;
 }
@@ -157,7 +154,10 @@ export async function config() {
         c[n].engineEpoch = "disconnected";
       }
   }
-  for (const channel of channels) delete c[channel]?.preset;
+  for (const channel of channels) {
+    delete c[channel]?.preset;
+    delete c[channel]?.allowApprovals;
+  }
   return {
     ...defaults,
     ...c,
@@ -165,17 +165,12 @@ export async function config() {
       ...defaults.qq,
       groups: [],
       ...c.qq,
-      allowApprovals: c.qq?.allowApprovals === true,
       // An existing binding must not start serving every member on upgrade.
       groupReplies:
         c.qq?.groupReplies === true ||
         (c.qq?.groupReplies === undefined && !c.qq?.owner),
     },
-    weixin: {
-      ...defaults.weixin,
-      ...c.weixin,
-      allowApprovals: c.weixin?.allowApprovals === true,
-    },
+    weixin: { ...defaults.weixin, ...c.weixin },
   };
 }
 export function validId(s) {

@@ -35,7 +35,7 @@ const changes = [
 // The child process and owner input are fixtures. Server-initiated requests go
 // through the actual line protocol, dispatch and lifecycle in RPC and Codex.
 async function session({
-  answer = () => true,
+  answer = () => null,
   options = {},
   group,
   ephemeral,
@@ -109,7 +109,6 @@ async function session({
     () => {},
     controller.signal,
     {
-      allowApprovals: true,
       interact(prompt, signal) {
         prompts.push({ ...prompt, signal });
         return answer(prompt, signal);
@@ -141,7 +140,6 @@ async function session({
 test("early input is bound to the active turn and returns one answer per question id", async () => {
   const { send, prompts, response, replies, finish, result, rpc } =
     await session({
-      options: { allowApprovals: false },
       early(send) {
         send(input, { threadId: "other", questions: [question] }, 1);
         send(input, { turnId: "old", questions: [question] }, 2);
@@ -172,6 +170,8 @@ test("early input is bound to the active turn and returns one answer per questio
   });
   send(input, { questions: [question] }, 3);
   send(command, { command: "echo ok" }, 4);
+  await tick();
+  assert.equal(prompts[1].kind, "command");
   assert.equal(replies.length, 4);
   assert.deepEqual(response(4), denied);
   finish();
@@ -331,7 +331,9 @@ test("private questions reject secrets, connector approvals, incomplete and dupl
 });
 
 test("one-time commands and turn permissions return only the displayed scope", async () => {
-  const { send, prompts, finish, result, response } = await session();
+  const { send, prompts, finish, result, response } = await session({
+    answer: () => true,
+  });
   const permissions = {
     network: { enabled: true },
     fileSystem: {

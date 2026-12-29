@@ -66,15 +66,7 @@ function valid(name, b) {
     case "config":
       return (
         (fields(b, ["revision", "config"]) ||
-          (fields(b, [
-            "revision",
-            "config",
-            "restart",
-            "allowFull",
-            ...(b?.confirmApprovals === undefined ? [] : ["confirmApprovals"]),
-          ]) &&
-            (b.confirmApprovals === undefined ||
-              validChannelList(b.confirmApprovals)) &&
+          (fields(b, ["revision", "config", "restart", "allowFull"]) &&
             validChannelList(b.restart) &&
             typeof b.allowFull === "boolean")) &&
         typeof b.revision === "string" &&

@@ -70,7 +70,6 @@ const fields = ["workspace", "codexPath", "turnTimeoutMinutes", ...channels];
 function publicConfig(c) {
   const channel = (n) => ({
     permission: c[n].permission,
-    allowApprovals: c[n].allowApprovals === true,
     engine: c[n].engine || "codex",
     model: c[n].model || "",
     effort: c[n].effort || "",
@@ -134,7 +133,6 @@ async function validate(input, prior, detect) {
       input[n],
       ["permission", "model"],
       [
-        "allowApprovals",
         "prompt",
         "effort",
         "engine",
@@ -198,8 +196,6 @@ async function validate(input, prior, detect) {
     for (const n of channels) {
       for (const k of ["permission", "model"])
         if (typeof input[n][k] !== "string") throw Error();
-      const { allowApprovals = prior[n].allowApprovals === true } = input[n];
-      if (typeof allowApprovals !== "boolean") throw Error();
       if (n === "qq" && input.qq.groupPermission !== undefined)
         permissionName(input.qq.groupPermission);
       const profile = {
@@ -222,8 +218,6 @@ async function validate(input, prior, detect) {
       );
       next[n] = {
         ...prior[n],
-        // Don't reset a lower permission selected over IM when toggling this.
-        allowApprovals,
         ...(n === "qq"
           ? {
               groupPrompt: promptText(
@@ -659,15 +653,10 @@ export function createSettings(overrides = {}) {
       });
     },
     async configure(body, supervisor) {
-      record(
-        body,
-        ["config", "revision"],
-        ["restart", "allowFull", "confirmApprovals"],
-      );
-      const { restart = [], confirmApprovals = [] } = body;
+      record(body, ["config", "revision"], ["restart", "allowFull"]);
+      const { restart = [] } = body;
       if (
         !validChannelList(restart) ||
-        !validChannelList(confirmApprovals) ||
         (body.allowFull !== undefined && typeof body.allowFull !== "boolean")
       )
         bad("Invalid local confirmation.");
@@ -715,23 +704,6 @@ export function createSettings(overrides = {}) {
                 }
               : {}),
           };
-        }
-        if (
-          channels.some(
-            (n) =>
-              confirmApprovals.includes(n) !==
-              (updated[n].allowApprovals && !old[n].allowApprovals),
-          )
-        )
-          bad(
-            "请先在本机确认开启私聊审批。Confirm private chat approvals on this computer.",
-          );
-        if (confirmApprovals.length) {
-          const bound = await boundChannels(prior);
-          if (confirmApprovals.some((n) => !bound[n]))
-            bad(
-              "请先绑定本人账号。Pair your own account before enabling approvals.",
-            );
         }
         if (
           !body.allowFull &&

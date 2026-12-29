@@ -559,9 +559,8 @@ class TurnPrompts {
   blocked = new Set();
   requests = new Set();
   shown = new Set();
-  constructor({ interact, allowApprovals }, steer) {
+  constructor(interact, steer) {
     this.interact = interact;
-    this.approvals = allowApprovals === true;
     this.steer = steer;
   }
   cancel(resolved = false) {
@@ -615,17 +614,16 @@ class TurnPrompts {
             },
           ),
         );
-      } else if (this.approvals) {
-        const [prompt, accepted] = approval(
-          method,
-          p,
-          this.patches.get(p.itemId),
-        );
-        visible(prompt.details);
-        return this.ask(prompt, pending, (ok) =>
-          reply(ok ? accepted : undefined),
-        );
       }
+      const [prompt, accepted] = approval(
+        method,
+        p,
+        this.patches.get(p.itemId),
+      );
+      visible(prompt.details);
+      return this.ask(prompt, pending, (ok) =>
+        reply(ok ? accepted : undefined),
+      );
     } catch {
       // Unsupported or incomplete scopes must not be approved.
     }
@@ -643,9 +641,8 @@ class TurnPrompts {
       this.patches.delete(item?.id);
       this.blocked.add(item?.id);
     } else if (
-      this.approvals &&
-      ((method === "item/started" && item?.type === "fileChange") ||
-        method === "item/fileChange/patchUpdated")
+      (method === "item/started" && item?.type === "fileChange") ||
+      method === "item/fileChange/patchUpdated"
     ) {
       const started = method === "item/started";
       const key = started ? item.id : itemId;
@@ -1109,7 +1106,7 @@ export class Codex {
         if (done || signal?.aborted) return interrupt();
         const expectedTurnId = turn;
         if (canAsk)
-          prompts = new TurnPrompts(options, (input) =>
+          prompts = new TurnPrompts(options.interact, (input) =>
             rpc.request("turn/steer", { threadId: id, expectedTurnId, input }),
           );
         for (const args of pending.splice(0)) onEvent(...args);

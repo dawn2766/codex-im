@@ -175,17 +175,6 @@ export async function changeBinding(args, remove, commit = persistSetup) {
         if (e.code !== "ENOENT") throw e;
       }
     }
-    // A new DM binding needs its own local approval grant. Changing the
-    // separate Dot connection never changes a local chat's permissions.
-    const { channel, next } = args;
-    if (channels.includes(channel) && next[channel]?.allowApprovals)
-      args = {
-        ...args,
-        next: {
-          ...next,
-          [channel]: { ...next[channel], allowApprovals: false },
-        },
-      };
     await commit(args);
     saved = true;
   } finally {
@@ -471,14 +460,6 @@ export async function runSetup({
     )
       throw abortError();
     const rebind = paired ? await yes("替换现有绑定？回车保留当前主人") : true;
-    if (old.allowApprovals === true && !rebind)
-      say(
-        "此渠道已开启私聊审批。请核对编号和详情后再批准单次操作或本轮额外权限。",
-      );
-    else
-      say(
-        "私聊审批默认关闭，换绑后需重新开启。可在本机「私聊设置」中按渠道确认开启。",
-      );
     let auth;
     if (rebind) {
       signal?.throwIfAborted();

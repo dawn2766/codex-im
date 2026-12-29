@@ -167,10 +167,20 @@ export async function refreshPluginStartup(prepare) {
   const moved = await loginShortcut(true, launcher, undefined, prepare);
   if (moved && (await followsDesktop())) await followCodex(true);
 }
-export async function listenerFootprint(channel) {
+export async function listenerFootprint(channel, { legacy = false } = {}) {
   const c = await config();
   const s = await stat(file(channel + ".auth.json")).catch(() => null);
   if (!s?.isFile() || !c.workspace) return null; // Environment-only CLI credentials are not logon credentials.
+  let profile = listenerProfile(c, channel);
+  if (legacy) {
+    // Before 0.17.1 only opt-ins included this key, immediately after permission.
+    const previous = {};
+    for (const [key, value] of Object.entries(profile)) {
+      previous[key] = value;
+      if (key === "permission") previous.allowApprovals = true;
+    }
+    profile = previous;
+  }
   // Pin the binding and runtime settings without opening credential bytes.
   return createHash("sha256")
     .update(
@@ -184,7 +194,7 @@ export async function listenerFootprint(channel) {
         c.fileRoot ?? "",
         c.fileMaxMiB ?? 100,
         c.turnTimeoutMinutes,
-        listenerProfile(c, channel),
+        profile,
         ...(c.dot?.id ? [c.dot.id] : []),
       ]),
     )
@@ -239,6 +249,16 @@ export function createStartup(
     failed = true;
     return { version: 1, enabled: false, channels: {} };
   }
+  async function enrolled(name, saved) {
+    const current = await scope(name);
+    if (!current || saved === current) return current;
+    // Accept the old fingerprint only while the current binding stays unchanged.
+    if (
+      saved === (await scope(name, { legacy: true })) &&
+      current === (await scope(name))
+    )
+      return current;
+  }
   async function snapshot() {
     if (!supported) return { supported: false, enabled: false, channels: [] };
     const p = await saved();
@@ -246,7 +266,7 @@ export function createStartup(
     const names = enabled ? channels.filter((c) => p.channels[c]) : [];
     const ready = [];
     for (const c of names) {
-      if ((await scope(c).catch(() => null)) === p.channels[c]) ready.push(c);
+      if (await enrolled(c, p.channels[c]).catch(() => false)) ready.push(c);
     }
     return {
       supported,
@@ -327,11 +347,10 @@ export function createStartup(
       const p = await saved();
       if (p.enabled === false || trigger !== (p.mode ?? "login")) return;
       for (const name of channels) {
-        const expected = p.channels[name];
-        if (!expected) continue;
+        if (!p.channels[name]) continue;
         try {
-          if ((await scope(name)) === expected)
-            await supervisor.start(name, { expected });
+          const expected = await enrolled(name, p.channels[name]);
+          if (expected) await supervisor.start(name, { expected });
         } catch {
           /* A stale/external lock or changed binding never authorizes an automatic replacement. */
         }

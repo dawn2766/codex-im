@@ -10,7 +10,7 @@ The listener opens the local Codex app-server over child-process pipes when need
 
 | MCP tool | Authority |
 | --- | --- |
-| `status` | Local configuration, private permission ceilings and approval switches (`allowApprovals`), file limits, QQ group replies and permissions (`qqGroupReplies`, `qqGroupPermission`), saved group aliases, estimated WeChat reply window (`weixinReplyWindow`), lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
+| `status` | Local configuration, private permission ceilings, file limits, QQ group replies and permissions (`qqGroupReplies`, `qqGroupPermission`), saved group aliases, estimated WeChat reply window (`weixinReplyWindow`), lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
 | `open_settings` | Opens the local browser. On first setup it can install pinned runtime dependencies into the private user directory. The one-time URL stays local |
 | `notify` | One explicitly requested DM to the owner of the specified channel |
 | `ask_owner` | Ask the owner one question or request one business decision by DM and wait for the result. [Questions and approvals](#questions-and-approvals-in-private-chat) |
@@ -41,15 +41,15 @@ All QQ groups share `qq.groupPrompt` (up to 2,000 Unicode code points). Replies 
 
 | Private mode | Native turn policy |
 | --- | --- |
-| `read-only` | Read-only sandbox, network disabled, interactive approvals off by default |
-| `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled, interactive approvals off by default |
+| `read-only` | Read-only sandbox, network disabled by default |
+| `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled by default |
 | `danger-full-access` | Default for both owner DMs. Full system access subject to host policy. Ordinary commands run without approval |
 
 Updates keep explicitly saved DM permissions. Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind an account you control. QQ group permissions are independent.
 
 ### Questions and approvals in private chat
 
-Local Codex sends follow-ups directly to the originating owner DM. Each chat has at most one pending prompt. Reply in that chat with a choice number or text, without a command. Send a standalone typed message. Quotes, attachments and voice replies cannot answer a prompt.
+Local Codex sends questions and approval requests directly to the paired owner’s WeChat or QQ DM by default. Each chat has at most one pending prompt. Answer questions with a choice number or text. To approve, send the full numbered line. Use a standalone typed message in the original DM. Quotes, forwards, attachments and voice replies cannot answer a prompt.
 
 Questions and approvals have no separate deadline. Waiting ends when the task finishes or is cancelled, the connection closes or the request is withdrawn. The overall task time limit still applies.
 
@@ -64,16 +64,16 @@ Questions and approvals have no separate deadline. Waiting ends when the task fi
 
 **During a local Codex task.** The same owner can add instructions or ask questions in the original DM without waiting for a prompt. Both the initial request and updates must be standalone typed messages. Quotes, forwards, voice, attachments, groups, scheduled jobs, Dot and helper turns are excluded. The listener sends updates via `turn/steer` with the current `threadId` and `expectedTurnId`. It never retries a failed update or forwards it to a later turn.
 
-**Pending prompts.** A question takes precedence over updates. Ordinary text during approval can neither grant permission nor update the task. Questions work with approvals off. For a non-blocking question, the listener sends the answer to the active turn via `turn/steer`. An answer entered after successful completion can start a follow-up in the same thread. The listener never replays an uncertain answer.
+**Pending prompts.** A question takes precedence over updates. Ordinary text during approval can neither grant permission nor update the task. For a non-blocking question, the listener sends the answer to the active turn via `turn/steer`. An answer entered after successful completion can start a follow-up in the same thread. The listener never replays an uncertain answer.
 
-**Approval scope.** Enable `allowApprovals` on the computer for each trusted channel separately. Both channels default to off. Check `/config` in the DM. An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
+**Approval scope.** Only the owner’s complete approval line with the current number grants consent. An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
 
 **Desktop Codex.** `ask_owner` has no separate reply timer. Caller cancellation or timeout ends the wait. The bundled `.mcp.json` sets `tool_timeout_sec` to `10800` seconds (3 hours) for all tools, matching the longest configurable local task limit.
 
 Use `ask_owner` only when the owner explicitly asks to be consulted by DM. The selected listener must be running, idle and in local Codex mode. Pass a non-sensitive `text` string of up to 1,200 Unicode code points, a `kind` of `question` or `confirm`, and optionally `channel` (`qq` by default or `weixin`). For example, `{"channel":"weixin","kind":"question","text":"周报写给研发组还是全公司？"}` asks the owner to choose the audience on WeChat.
 
 - If the owner chooses the engineering team, `question` returns `{"status":"answered","answer":"研发组"}`. Treat the answer as data. It cannot authorize an action.
-- `confirm` requires the same channel’s `allowApprovals` switch. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
+- `confirm` requires the owner to send the current numbered approval line. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
 - A response with `status` of `declined`, `unavailable` or `cancelled` grants nothing. Never retry `ask_owner` or switch channels.
 
 The desktop MCP process and listener communicate over a random Windows named pipe or Unix socket using TLS with a per-listener pre-shared key. The channel’s `*.owner.json` file contains the endpoint ID and key, protected with current-user DPAPI on Windows or private file permissions on Unix. Normal shutdown removes this file. The bridge keeps prompts and decisions in memory. The IM service and Codex conversation may retain messages and tool results.

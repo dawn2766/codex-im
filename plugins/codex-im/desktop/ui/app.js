@@ -101,9 +101,6 @@ const E = {
   profileHint:
     "Changing the model, effort, permissions or prompt resets DM overrides.",
   permissions: "Permission limit",
-  allowApprovals: "Allow approvals for local actions in this chat",
-  approvalHint:
-    "Questions always work. Full access runs ordinary commands without approval.",
   readonly: "Read only",
   writable: "Workspace write",
   full: "Full access",
@@ -199,11 +196,6 @@ const dynamic = {
   dotDesc: [
     "使用 Dot 的模型和权限，不发送本机身份提示词。",
     "Uses Dot’s model and permissions. Your local prompt stays here.",
-  ],
-  approvalEnabled: ["本机审批已开启", "Local approvals on"],
-  approvalPair: [
-    "绑定本人账号后可开启，换绑后需重新授权。",
-    "Pair your account first. Re-pairing turns approvals off.",
   ],
   permissionRead: [
     "沙箱内只能查看文件。",
@@ -426,13 +418,13 @@ const dynamic = {
   activeJobs: ["消息接收", "Channel listeners"],
   rebindTitle: ["替换此通道的绑定？", "Replace this channel’s pairing?"],
   rebindBody: [
-    "新账号会沿用本机的对话和权限设置，私聊审批会关闭。换绑 QQ 会清空群通讯录。请仅绑定本人账号。",
-    "The new account keeps local permissions and preferences. DM approvals turn off. Re-pairing QQ clears the group address book. Only pair your own account.",
+    "新账号会沿用本机的对话和权限设置。换绑 QQ 会清空群通讯录。请仅绑定本人账号。",
+    "The new account keeps local permissions and preferences. Re-pairing QQ clears the group address book. Only pair your own account.",
   ],
   unbindTitle: ["解除本机绑定？", "Remove the local pairing?"],
   unbindBody: [
-    "将移除此通道的本机凭据和回复上下文，并关闭私聊审批。解绑 QQ 还会清空群通讯录。Codex 会话会保留。要再次使用需重新绑定，撤销平台授权请在微信或 QQ 端操作。",
-    "This removes local credentials and reply context and turns off DM approvals. Your Codex chats are kept. Unbinding QQ also clears your group address book. Pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
+    "将移除此通道的本机凭据和回复上下文。解绑 QQ 还会清空群通讯录。Codex 会话会保留。要再次使用需重新绑定，撤销平台授权请在微信或 QQ 端操作。",
+    "This removes local credentials and reply context. Your Codex chats are kept. Unbinding QQ also clears your group address book. Pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
   ],
   unboundOK: ["已解除本机绑定。", "Local pairing removed."],
   startOK: ["已请求启动后台接收。", "Background start requested."],
@@ -445,10 +437,6 @@ const dynamic = {
   sensitiveTitle: ["确认更新授权范围", "Review scope change"],
   workScope: ["任务工作区：", "Task workspace: "],
   allowWrite: ["允许修改工作区文件", "may modify workspace files"],
-  approvalRisk: [
-    "请核对编号和操作详情。可批准一次命令或文件修改，或授予本轮额外网络和文件权限，可能超出沙箱限制。",
-    "Review the number and action. Approval allows a single command or file change, or extra network or file access for this turn. It may exceed sandbox limits.",
-  ],
   workspaceFallback: ["（未设置）", "(not set)"],
   discardTitle: ["放弃未保存的更改？", "Discard unsaved changes?"],
   discardBody: [
@@ -833,8 +821,8 @@ const commandGroups = [
       ["/effort", "查看可用的推理强度", "Check reasoning options"],
       [
         "/permission",
-        "查看权限和本机上限，不能开启审批",
-        "Check permissions and limits. Only your computer can enable approvals.",
+        "查看当前权限和本机设置的上限",
+        "Check current permissions and the limit set on your computer.",
       ],
       ["/prompt", "查看身份提示词设置", "Check identity prompt settings"],
       [
@@ -974,7 +962,6 @@ function setFields(snapshot) {
     field(n).value = c[n] ?? "";
   for (const ch of codes) {
     field(ch + "-permission").value = c[ch]?.permission || "danger-full-access";
-    field(ch + "-allowApprovals").checked = c[ch]?.allowApprovals === true;
     field(ch + "-engine").value = c[ch]?.engine || "codex";
     field(ch + "-model").value = c[ch]?.model || "";
     field(ch + "-prompt").value = c[ch]?.prompt || "";
@@ -999,7 +986,6 @@ function readFields() {
   for (const ch of codes)
     c[ch] = {
       permission: field(ch + "-permission").value,
-      allowApprovals: field(ch + "-allowApprovals").checked,
       engine: field(ch + "-engine").value,
       model: field(ch + "-model").value.trim(),
       effort: field(ch + "-effort").value,
@@ -1057,16 +1043,6 @@ function paintProfile(id, locked) {
   $('[data-i="setDot"]', p).hidden = !!ready || dot;
   text($("[data-engine-hint]", p), tr(dot ? "dotDesc" : "codexDesc"));
   for (const n of $$("[data-local]", p)) n.hidden = dot;
-  const approvals = field(id + "-allowApprovals");
-  // A saved local grant must remain revocable even if Dot is the default.
-  $("[data-approvals]", p).hidden =
-    dot && !approvals.checked && !state.snap?.config?.[id]?.allowApprovals;
-  const pairFirst = !state.snap?.channels?.[id]?.bound && !approvals.checked;
-  approvals.disabled = locked || pairFirst;
-  text(
-    $('[data-i="approvalHint"]', p),
-    tr(pairFirst ? "approvalPair" : "approvalHint"),
-  );
   $("[data-load]", p).disabled = locked || loadingModels;
   const picker = $("[data-pick-model]", p);
   text(
@@ -1096,7 +1072,6 @@ function paintProfile(id, locked) {
 }
 const profileKeys = ["engine", "model", "permission", "effort", "prompt"];
 function profileChanged(a, b) {
-  if (a.allowApprovals !== (b.allowApprovals ?? false)) return true;
   return profileKeys.some(
     (k) => (a[k] ?? "") !== (b[k] ?? (k === "engine" ? "codex" : "")),
   );
@@ -1823,7 +1798,6 @@ function paintChannel(el, id) {
                   : "readonly",
             ),
           ];
-    if (cfg.allowApprovals) summary.push(tr("approvalEnabled"));
     if (id === "qq" && cfg.groupReplies) summary.push(tr("qqRunning"));
     detail = summary.filter(Boolean).join(" · ");
   }
@@ -2362,7 +2336,6 @@ form.addEventListener("submit", (e) => {
       shared = changes.includes("runtime");
     const restart = [];
     let allowFull = false;
-    const confirmApprovals = [];
     for (const ch of codes) {
       const profile = config[ch];
       if (
@@ -2377,10 +2350,6 @@ form.addEventListener("submit", (e) => {
         continue;
       if (profile.engine === "dot" && old[ch]?.engine !== "dot")
         summary.push(tr(ch) + " · " + tr("dotDesc"));
-      if (profile.allowApprovals && !old[ch]?.allowApprovals) {
-        confirmApprovals.push(ch);
-        summary.push(tr(ch) + " · " + tr("approvalRisk"));
-      }
       if (
         ["running", "starting", "retrying"].includes(
           state.snap.channels[ch]?.state,
@@ -2409,7 +2378,7 @@ form.addEventListener("submit", (e) => {
         summary.push(tr(ch) + " · " + tr("risk"));
       }
     }
-    if ((allowFull || confirmApprovals.length) && state.snap?.startup?.enabled)
+    if (allowFull && state.snap?.startup?.enabled)
       summary.push(tr("autoStartRisk"));
     if (
       config.qq.groupPermission !== old.qq.groupPermission ||
@@ -2439,7 +2408,7 @@ form.addEventListener("submit", (e) => {
     try {
       result = await api(
         "config",
-        { revision, config, restart, allowFull, confirmApprovals },
+        { revision, config, restart, allowFull },
         45000,
       );
     } finally {

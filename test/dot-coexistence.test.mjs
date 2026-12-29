@@ -67,7 +67,7 @@ for (const channel of ["qq", "weixin"]) {
               text,
               remember,
               _,
-              { interact, onSteer, allowApprovals, ...options },
+              { interact, onSteer, ...options },
             ) {
               local.push({
                 thread,
@@ -75,7 +75,6 @@ for (const channel of ["qq", "weixin"]) {
                 options,
                 questions: typeof interact,
                 followUps: typeof onSteer,
-                allowApprovals,
               });
               if (!thread) await remember("local-thread");
               return "done";
@@ -142,7 +141,6 @@ for (const channel of ["qq", "weixin"]) {
           options: settings,
           questions: "function",
           followUps: "function",
-          allowApprovals: false,
         },
         {
           text: "resume local",
@@ -150,7 +148,6 @@ for (const channel of ["qq", "weixin"]) {
           options: { ...settings, permission: "read-only" },
           questions: "function",
           followUps: "function",
-          allowApprovals: false,
         },
       ]);
       assert.equal(events.length, 1);

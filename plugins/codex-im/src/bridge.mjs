@@ -201,7 +201,6 @@ export class Bridge {
     configuredThread = "",
     signal,
     permission = "read-only",
-    allowApprovals = false,
     model = "",
     effort = "",
     prompt = "",
@@ -224,7 +223,6 @@ export class Bridge {
     });
     const route = store.data.route;
     this.defaultEngine = engine;
-    this.allowApprovals = allowApprovals === true;
     this.engine = route?.epoch === engineEpoch ? route.engine : engine;
     if (!["dot", "codex"].includes(this.engine))
       throw Error("Invalid chat destination.");
@@ -361,7 +359,6 @@ export class Bridge {
       "本机 Codex · 对话" + session,
       "模型 " + (model || "默认") + " · 推理 " + (effort || "默认"),
       this.permissionSummary(),
-      "私聊审批 " + (this.allowApprovals ? "已开启" : "未开启"),
       "身份提示词 " + (prompt ? "已设置" : "未设置"),
       ...(this.prepareFile
         ? ["文件发送 · 支持本机绝对路径和工作区相对路径"]
@@ -393,9 +390,7 @@ export class Bridge {
     const lines = [
       "本机 Codex · " + permissions[this.permission],
       capability,
-      "问题直接回复 · 私聊审批" +
-        (this.allowApprovals ? "已开启" : "未开启") +
-        " · 发“查看请求”重看",
+      "问题直接回复，审批请核对后发送完整确认行。发“查看请求”重看。",
       ...(this.jobs
         ? ["im_status 状态与时间", "im_schedule 本机定时 · 发「查看任务」管理"]
         : []),
@@ -464,7 +459,7 @@ export class Bridge {
       caller.aborted ||
       typeof text !== "string" ||
       !text.trim() ||
-      !(kind === "question" || (kind === "confirm" && this.allowApprovals))
+      (kind !== "question" && kind !== "confirm")
     )
       return unavailable;
     const message = {
@@ -481,7 +476,6 @@ export class Bridge {
         signal,
         desktop: true,
         check: this.guard(message, signal, controller),
-        allowApprovals: this.allowApprovals,
       });
       this.interactions = interactions;
       try {
@@ -990,14 +984,12 @@ export class Bridge {
             message: m,
             signal,
             check: this.guard(m, signal, controller),
-            allowApprovals: this.allowApprovals,
             stopTyping,
           });
           this.interactions = interactions;
           tools.interact = (request, cancel) =>
             interactions.request(request, cancel);
           tools.onSteer = (send) => interactions.setSteer(send);
-          tools.allowApprovals = this.allowApprovals;
         }
         output = await this.codex.run(
           this.configuredThread || this.store.data.thread,

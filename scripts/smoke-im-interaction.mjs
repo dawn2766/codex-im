@@ -255,7 +255,6 @@ async function conversation(name, cfg, early) {
     codex,
     signal: controller.signal,
     permission: "read-only",
-    allowApprovals: true,
     verifyConfig: async () => true,
   });
   const send = (id, text, extra = {}) =>

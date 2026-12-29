@@ -427,6 +427,20 @@ async function checkGroupDirectory(b, label) {
   assert.equal(result, "ok", label + " · " + result);
 }
 
+async function checkPrivatePermissions(b) {
+  assert.ok(
+    await b.js(`(() => {
+      const draft = readFields();
+      return ["qq", "weixin"].every(ch => {
+        const saved = state.snap.config[ch];
+        return !field(ch + "-allowApprovals") && !("allowApprovals" in saved) &&
+          !("allowApprovals" in draft[ch]) && draft[ch].permission === saved.permission;
+      });
+    })()`),
+    "DM permissions must round-trip without a separate approval setting",
+  );
+}
+
 async function checkDraft(b, label) {
   await openView(b, "settings", label);
   const select = async (chat) => {
@@ -445,12 +459,7 @@ async function checkDraft(b, label) {
       return true;
     })()`);
   await select("qq");
-  assert.ok(
-    await b.js(
-      "field('qq-allowApprovals').disabled && !field('qq-allowApprovals').checked",
-    ),
-    "An unpaired chat must not accept approvals",
-  );
+  await checkPrivatePermissions(b);
   await edit("QQ 私聊草稿");
   const barVisible = () =>
     b.js(`(() => {
@@ -479,51 +488,6 @@ async function checkDraft(b, label) {
   assert.ok(await b.js("document.querySelector('#saveBar').hidden"));
 }
 
-async function checkApprovals(b, origin) {
-  const flags = async () => {
-    const { weixin, qq } = (await api(origin, "state", {})).data.config;
-    return [weixin.allowApprovals, qq.allowApprovals];
-  };
-  assert.deepEqual(await flags(), [false, false]);
-  await openView(b, "settings", "DM approvals");
-  assert.equal(
-    await b.js(`(() => {
-      const box = field("weixin-allowApprovals");
-      if (!box.getClientRects().length || box.disabled || box.checked) return false;
-      box.click();
-      return box.checked && !field("qq-allowApprovals").checked && !$("#save").disabled;
-    })()`),
-    true,
-  );
-  const confirm = async (yes) => {
-    await b.js("$('#save').click();true");
-    await until(() => b.js("$('#askDialog').open"));
-    const body = await b.js("$('#askBody').textContent");
-    assert.match(body, /微信|WeChat/);
-    assert.doesNotMatch(body, /QQ/);
-    assert.match(body, /一次命令|single command/);
-    assert.match(body, /本轮|this turn/);
-    assert.equal(await b.js("document.activeElement.id"), "askNo");
-    await b.js(yes ? "$('#askYes').click();true" : "$('#askNo').click();true");
-    await until(() => b.js("!field('weixin-allowApprovals').disabled"));
-  };
-  await confirm(false);
-  assert.deepEqual(await flags(), [false, false]);
-  await confirm(true);
-  assert.deepEqual(await flags(), [true, false]);
-  assert.ok(await b.js("field('weixin-allowApprovals').checked"));
-  assert.match(
-    await b.js(
-      "document.querySelector('[data-channel=weixin] [data-detail]').textContent",
-    ),
-    /本机审批已开启|Local approvals on/,
-  );
-  await b.js("field('weixin-allowApprovals').click();$('#save').click();true");
-  assert.equal(await b.js("$('#askDialog').open"), false);
-  await until(() => b.js("!field('weixin-allowApprovals').disabled"));
-  assert.deepEqual(await flags(), [false, false]);
-}
-
 async function checkShortcuts(b, label) {
   await openView(b, "groups", label);
   assert.ok(
@@ -544,24 +508,9 @@ async function checkShortcuts(b, label) {
   assert.ok(
     await b.js(`document.querySelector('[data-profile="weixin"]').click();
     document.querySelector('[data-chat="weixin"] [data-remote]').getClientRects().length > 0 &&
-    !document.querySelector('[data-chat="weixin"] [data-load]').getClientRects().length &&
-    !field("weixin-allowApprovals").getClientRects().length`),
+    !document.querySelector('[data-chat="weixin"] [data-load]').getClientRects().length`),
   );
-  assert.ok(
-    await b.js(`(() => {
-      const cfg = state.snap.config.weixin;
-      cfg.allowApprovals = true;
-      setFields(state.snap);
-      const box = field("weixin-allowApprovals");
-      const visible = box.checked && box.getClientRects().length > 0 && !box.disabled;
-      box.click();
-      const revoked = !box.checked && !$("#save").disabled;
-      cfg.allowApprovals = false;
-      setFields(state.snap);
-      return visible && revoked;
-    })()`),
-    "Existing local grants must be revocable with Dot selected",
-  );
+  await checkPrivatePermissions(b);
   await openView(b, "overview", label);
   // Avoid calling the machine's Codex or enumerating the user's real models.
   assert.equal(
@@ -796,8 +745,10 @@ try {
   assert.equal(state.version, expected);
   assert.equal(state.temporaryPort, port !== "3913");
   assert.equal(state.config.turnTimeoutMinutes, 60);
-  for (const ch of ["qq", "weixin"])
+  for (const ch of ["qq", "weixin"]) {
     assert.equal(state.config[ch].permission, "danger-full-access");
+    assert.ok(!("allowApprovals" in state.config[ch]));
+  }
   assert.equal(state.config.qq.groupPermission, "workspace-write");
   assert.ok(!("groupPrompt" in state.config.weixin));
   for (const field of ["filesEnabled", "fileRoot", "fileMaxMiB"])
@@ -853,6 +804,7 @@ try {
     );
     const fixture = await config();
     fixture.weixin.permission = "read-only";
+    fixture.weixin.allowApprovals = true;
     fixture.weixin.groupPrompt = "旧预设";
     await save("config.json", { ...fixture, codexPath: oldCLI });
     const profile = path.join(root, "browser");
@@ -1111,10 +1063,13 @@ permission.value='danger-full-access';
 permission.dispatchEvent(new Event('input',{bubbles:true}));
 document.querySelector('#save').click();true;`);
     await until(() => b.js("document.querySelector('#askDialog').open"));
-    assert.match(
-      await b.js("document.querySelector('#askBody').textContent"),
-      /完全权限|Full access/,
+    const fullAccess = await b.js(
+      "document.querySelector('#askBody').textContent",
     );
+    assert.match(fullAccess, /完全权限|Full access/);
+    assert.match(fullAccess, /微信|WeChat/);
+    assert.doesNotMatch(fullAccess, /QQ/);
+    assert.equal(await b.js("document.activeElement.id"), "askNo");
     await b.js("document.querySelector('#askNo').click();true");
     await until(() => b.js("!document.querySelector('#save').disabled"));
     assert.equal(
@@ -1134,7 +1089,12 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     assert.equal(saved.weixin.prompt, "示例身份");
     assert.equal(saved.qq.groupPrompt, "群助理");
     assert.ok(!("groupPrompt" in saved.weixin));
-    assert.equal((await config()).weixin.groupPrompt, "旧预设");
+    const persisted = JSON.parse(
+      await readFile(path.join(home, "config.json"), "utf8"),
+    );
+    assert.equal(persisted.weixin.groupPrompt, "旧预设");
+    for (const ch of ["qq", "weixin"])
+      assert.ok(!("allowApprovals" in persisted[ch]));
     assert.equal(saved.weixin.effort, "low");
     // Prepare a synthetic local binding and enable the real listener from the GUI.
     // All child fetches are intercepted by the offline preloader above.
@@ -1162,7 +1122,7 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
       await b.js("document.querySelector('[data-chat=weixin]').hidden"),
       false,
     );
-    await checkApprovals(b, origin);
+    await checkPrivatePermissions(b);
     await b.js(`document.querySelector('[data-view=dot]').click();
       const dotFields = document.querySelector("#dotForm").elements;
       document.querySelector("#dotSetup").open=true;

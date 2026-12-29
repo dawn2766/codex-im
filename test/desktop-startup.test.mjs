@@ -366,6 +366,36 @@ test("0.16 startup fingerprints survive upgrades and QQ alias edits but pin perm
   await save();
   const first = await listenerFootprint("qq");
   assert.equal(first, legacy(true, settings.fileRoot, 32));
+  const { model, effort, prompt, ...prefix } = qq;
+  const oldGrant = { ...prefix, allowApprovals: true, model, effort, prompt };
+  const enrolled = createHash("sha256")
+    .update(
+      JSON.stringify([
+        size,
+        mtimeMs,
+        dir,
+        "",
+        true,
+        settings.fileRoot,
+        32,
+        60,
+        oldGrant,
+      ]),
+    )
+    .digest("hex");
+  const starts = [];
+  const startup = createStartup(
+    {
+      start: async (channel, { expected }) => starts.push([channel, expected]),
+    },
+    {
+      platform: "win32",
+      read: async () => ({ version: 1, channels: { qq: enrolled } }),
+    },
+  );
+  assert.deepEqual((await startup.snapshot()).channels, ["qq"]);
+  await startup.restore();
+  assert.deepEqual(starts, [["qq", first]]);
   settings.qq.groups = [{ id: "g", alias: "release" }];
   await save();
   assert.equal(await listenerFootprint("qq"), first);
@@ -373,6 +403,9 @@ test("0.16 startup fingerprints survive upgrades and QQ alias edits but pin perm
   await save();
   const second = await listenerFootprint("qq");
   assert.notEqual(second, first);
+  assert.deepEqual((await startup.snapshot()).channels, []);
+  await startup.restore();
+  assert.equal(starts.length, 1);
   await writeFile(auth, "replacement");
   assert.notEqual(await listenerFootprint("qq"), second);
 });

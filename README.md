@@ -18,7 +18,7 @@
 
 **Codex IM** 让你在微信或 QQ 私聊里给本机 Codex 派任务。它整理周报时，你可以接着发「再加一列预算」。收到提问，直接回序号或文字。想定时执行，就说「每周五 17:00 整理周报」。也可以用 `/dot 消息` 联系同一个 Dot 主会话。电脑主动连接，无需开放公网端口。
 
-**[0.17.0 升级提醒](docs/release-v0.17.0.md)**　本人私聊默认使用「完全权限」，已明确保存的权限保留。可直接取回本机任意目录中的普通文件。QQ 群权限不变。
+**[0.17.1 更新](docs/release-v0.17.1.md)**　绑定微信或 QQ 后，可在本人私聊直接审批本机 Codex 的请求。核对操作后，如要同意，请复制并发送本次请求中带编号的那一整行。
 
 | 想做什么 | 在哪里操作 | 示例 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-上面的命令跟踪默认分支。要固定版本，请在第一条命令末尾加上 [`--ref v0.17.0`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.0)。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
+上面的命令跟踪默认分支。要固定版本，请在第一条命令末尾加上 [`--ref v0.17.1`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.1)。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
 
 1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
 2. **绑定本人账号**　在「消息连接」选择微信或 QQ，扫码并在手机确认。也可手动绑定已有的 QQ 机器人。登录凭据、验证码只在本机填写。
@@ -63,7 +63,7 @@ codex plugin add codex-im@codex-im-labs
 <summary><b>其他安装方式与后续更新</b></summary>
 
 - **更新插件**　跟踪默认分支的用户，先等待任务结束，在「后台与诊断」停止后台服务，再运行下方命令。**仅安装原生插件的 Windows 用户，升级后请在新会话里说一次「打开 Codex IM 设置」**，让启动项指向新版插件，再启动所需账号。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
-- **本地市场 ZIP**　下载 [`Codex-IM-Marketplace-0.17.0.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.0/Codex-IM-Marketplace-0.17.0.zip)，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
+- **本地市场 ZIP**　下载 [`Codex-IM-Marketplace-0.17.1.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.1/Codex-IM-Marketplace-0.17.1.zip)，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
 - **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
 - **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen qq`。微信将 `qq` 换成 `weixin`。
 
@@ -157,9 +157,9 @@ Dot 异步处理文字事件，可能需要等待审批。一次提问最多 2,0
 
 追问和审批没有单独的倒计时。任务结束或取消、请求撤回、连接断开时，等待结束。本机任务仍受整体时限约束。
 
-**回答问题无需设置。** 审批默认关闭。需要时，在电脑的「私聊设置」中选已绑定的账号和 Codex，勾选「允许在此私聊审批本机操作」并保存。命令和文件修改只批准一次，「本轮额外权限」可持续到本轮结束。完全权限下普通命令直接执行。仅回复「同意」不会批准操作。[审批范围与排障](docs/CONFIG.md#私聊回答与审批)
+**本人私聊默认支持回答和审批。** 只发「同意」无法批准操作。命令和文件修改只批准一次，「本轮额外权限」可持续到本轮结束。完全权限下普通命令直接执行。[审批范围与排障](docs/CONFIG.md#私聊回答与审批)
 
-**让电脑主动问你**　保持目标私聊空闲，在桌面 Codex 里说「用 Codex IM 在微信问我周报写给谁，等我回答再起草」。如果要求确认一个决定，需先开启该私聊的审批。系统授权、其他应用和 Dot 的审批仍在各自界面处理。
+**让电脑主动问你**　保持目标私聊空闲，在桌面 Codex 里说「用 Codex IM 在微信问我周报写给谁，等我回答再起草」。确认具体决定时也要发送带编号的整行。系统授权、其他应用和 Dot 的审批仍在各自界面处理。
 
 **可用工具**　在本机 Codex 私聊发 `/tools` 查看命令、文件工具和已配置的 MCP 服务。Dot 使用自己的工具。[各聊天可用的工具](docs/CONFIG.md#聊天工具)
 

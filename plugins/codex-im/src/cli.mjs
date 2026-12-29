@@ -146,7 +146,6 @@ async function listen(name) {
     engine: c[name].engine,
     engineEpoch: c[name].engineEpoch,
     configuredThread: c[name]?.threadId,
-    allowApprovals: c[name]?.allowApprovals === true,
     signal: ac.signal,
     permission,
     model: c[name].model,

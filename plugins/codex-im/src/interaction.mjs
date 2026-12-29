@@ -103,7 +103,6 @@ export class Interactions {
     message,
     signal,
     check,
-    allowApprovals,
     stopTyping,
     desktop = false,
   }) {
@@ -113,7 +112,6 @@ export class Interactions {
     this.sequence = 1;
     this.signal = AbortSignal.any([signal, this.#end.signal]);
     this.check = check;
-    this.allowApprovals = allowApprovals === true;
     this.stopTyping = stopTyping;
   }
   close() {
@@ -172,7 +170,6 @@ export class Interactions {
       if (signal.aborted || (!this.desktop && !this.reply) || this.reserved)
         return null;
       const input = request.kind === "input";
-      if (!input && !this.allowApprovals) return null;
       const count = input ? request.questions?.length : 1;
       if (!count) return null;
       const answers = [];

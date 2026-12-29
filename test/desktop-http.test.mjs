@@ -147,7 +147,7 @@ test("the API rejects unknown actions and malformed settings before dispatch", a
         config: {},
         restart: [],
         allowFull: false,
-        confirmApprovals: "yes",
+        confirmApprovals: ["weixin"],
       },
     ],
   ]) {
@@ -160,10 +160,9 @@ test("the API rejects unknown actions and malformed settings before dispatch", a
       "config",
       {
         revision: "a",
-        config: { weixin: { allowApprovals: true } },
+        config: { weixin: { permission: "read-only" } },
         restart: ["weixin"],
         allowFull: false,
-        confirmApprovals: ["weixin"],
       },
     ],
     ["browse", { kind: "workspace" }],
