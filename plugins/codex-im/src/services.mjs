@@ -1,6 +1,7 @@
 import { access, stat } from "node:fs/promises";
 import {
   channelName,
+  MAX_FILE_MIB,
   config,
   validId,
   credential,
@@ -12,7 +13,7 @@ import {
 import { qqChannel } from "./qq.mjs";
 import { groupList } from "./qq-groups.mjs";
 import { weixinChannel, weixinWindow } from "./weixin.mjs";
-import { readExport, fileLimitMiB } from "./files.mjs";
+import { readExport } from "./files.mjs";
 
 export async function channel(name, cfg) {
   channelName(name);
@@ -23,7 +24,7 @@ export async function channel(name, cfg) {
       })
     : weixinChannel(await weixinAuth());
 }
-// A file snapshot can take long enough for the binding or export permission to
+// A file snapshot can take long enough for the binding or settings to
 // change. Pin both atomic files around selection and credential lookup.
 async function revision(name) {
   const identity = async (key) => {
@@ -144,22 +145,17 @@ export async function status() {
       .map((g) => g.alias)
       .filter(Boolean),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
-    allowApprovals: { qq: c.qq.allowApprovals, weixin: c.weixin.allowApprovals },
+    allowApprovals: {
+      qq: c.qq.allowApprovals,
+      weixin: c.weixin.allowApprovals,
+    },
     turnTimeoutMinutes: c.turnTimeoutMinutes,
     identityPromptConfigured: {
       qq: Boolean(c.qq?.prompt),
       weixin: Boolean(c.weixin?.prompt),
     },
-    groupIdentityPromptConfigured: {
-      qq: Boolean(c.qq?.groupPrompt),
-      weixin: Boolean(c.weixin?.groupPrompt),
-    },
-    nativeFilesEnabled:
-      c.filesEnabled === true && !!(c.fileRoot || c.workspace),
-    fileLimitMiB:
-      c.filesEnabled === true
-        ? { qq: fileLimitMiB(c, "qq"), weixin: fileLimitMiB(c, "weixin") }
-        : null,
+    groupIdentityPromptConfigured: { qq: Boolean(c.qq?.groupPrompt) },
+    fileLimitMiB: { qq: MAX_FILE_MIB, weixin: MAX_FILE_MIB },
     listenerLocks: {
       qq: await exists("qq.lock"),
       weixin: await exists("weixin.lock"),

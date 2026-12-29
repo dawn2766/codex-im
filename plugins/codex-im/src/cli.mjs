@@ -86,16 +86,13 @@ async function listen(name) {
     permission,
     pinnedThread: c[name].threadId,
     imTools: true,
-    // The saved dynamic tool schema on older threads lacks media formats.
+    // Resume dynamic tools only when the saved schema is current.
     toolThread:
       store.data.toolSchema === imToolSchema ? store.data.toolThread : null,
   });
   const relevant = (cfg) => ({
     workspace: cfg.workspace,
     codexPath: cfg.codexPath,
-    filesEnabled: cfg.filesEnabled,
-    fileRoot: cfg.fileRoot,
-    fileMaxMiB: cfg.fileMaxMiB,
     turnTimeoutMinutes: cfg.turnTimeoutMinutes,
     channel: listenerProfile(cfg, name),
     dot: cfg.dot,
@@ -157,14 +154,11 @@ async function listen(name) {
     prompt: c[name].prompt,
     settingsEpoch: c[name].settingsEpoch,
     verifyConfig,
-    prepareFile:
-      c.filesEnabled === true
-        ? async (request, options) => {
-            if (!(await verifyConfig()))
-              throw Error("Local export settings changed; restart listener.");
-            return readExport(c, name, request, options);
-          }
-        : undefined,
+    async prepareFile(request, options) {
+      if (!(await verifyConfig()))
+        throw Error("Settings changed. Restart the listener.");
+      return readExport(c, name, request, options);
+    },
   });
   const groups =
     name === "qq"

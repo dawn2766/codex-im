@@ -631,7 +631,7 @@ test("legacy thread helpers route reminder requests without capturing unrelated 
     "明早九点提醒我提交代码",
     "每周五提醒我开开发例会",
     "Remind me to refactor the code",
-    "取消 123456",
+    "取消周报提醒",
   ]) {
     await client.run(id, text, assert.fail, undefined, options);
     const turn = turns.at(-1);
@@ -641,6 +641,8 @@ test("legacy thread helpers route reminder requests without capturing unrelated 
   for (const text of [
     "如何实现提醒我功能？",
     "取消上一步对标题的改动",
+    "取消 123456",
+    "取消123456",
     "Send me another explanation",
     "Explain how to set a timer",
   ]) {

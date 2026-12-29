@@ -66,31 +66,55 @@ function setup(t, { channel = "qq", allowsPush, ...options } = {}) {
   return { bridge, store, send, sent, tick, proactive, events, turns, tasks };
 }
 
-test("Dot keeps natural requests while explicit timers target only this WeChat DM", async (t) => {
+test("switching from Dot to Codex manages timers only in this WeChat DM", async (t) => {
   const { send, sent, tick, proactive, events, tasks, turns } = setup(t, {
     channel: "weixin",
     engine: "dot",
   });
-  await send("/remind 1s foreign", { sender: "other" });
-  await send("/remind 1s group", { group: "group" });
+  await send("1秒后提醒我foreign", { sender: "other" });
+  await send("1秒后提醒我group", { group: "group" });
   await send("1秒后提醒我休息");
   assert.deepEqual(events, ["1秒后提醒我休息"]);
   assert.equal(sent.length, 0);
-  const receipt = await send("/remind 1s original", { id: "one" });
-  const id = receipt.match(/\d{6}/)[0];
-  await send("/remind 1s duplicate", { id: "one" });
-  assert.equal(sent.length, 1);
-  await send("/edit " + id + " 2s revised");
-  assert.match(await send("/jobs"), /revised/);
-  const other = await send("/schedule 1s cancel");
-  assert.match(await send("/cancel " + other.match(/\d{6}/)[0]), /已取消/);
+  await send("/engine codex");
+  const receipt = await send("1秒后提醒我喝水", { id: "one" });
+  assert.match(receipt, /^好，/);
+  await send("1秒后提醒我duplicate", { id: "one" });
+  assert.equal(sent.length, 2);
+  await send("把喝水改到2秒后");
+  assert.match(await send("查看任务"), /喝水/);
+  await send("1秒后整理周报");
+  assert.match(await send("取消周报"), /已取消/);
   await tick(1000);
   assert.equal(proactive.length, 0);
   await send("/status", { reply: "latest" });
   await tick(1000);
-  assert.deepEqual(proactive, [{ text: "revised", context: "latest" }]);
+  assert.deepEqual(proactive, [{ text: "喝水", context: "latest" }]);
   assert.equal(tasks.length + turns.length, 0);
   assert.equal(events.length, 1);
+});
+
+test("a DM only intercepts changes to matching scheduled tasks", async (t) => {
+  const { bridge, store, send, turns } = setup(t);
+  await send("每周五 17:00 整理周报");
+  const messages = [
+    "取消上一条操作",
+    "取消编译",
+    "把会议改到 16:00",
+    "Cancel build",
+  ];
+  for (const message of messages) {
+    await send(message);
+    await bridge.active;
+  }
+  assert.deepEqual(
+    turns.map((turn) => turn.text),
+    messages,
+  );
+  assert.equal(store.data.privateJobs.length, 1);
+  assert.match(await send("取消周报"), /已取消任务/);
+  assert.equal(turns.length, messages.length);
+  assert.equal(store.data.privateJobs.length, 0);
 });
 
 test("a scheduled QQ task uses its own engine, keeps the foreground turn and never borrows a reply ID", async (t) => {
@@ -110,7 +134,7 @@ test("a scheduled QQ task uses its own engine, keeps the foreground turn and nev
   await send("foreground request");
   const active = bridge.active;
   try {
-    await send("/schedule 1s scheduled work");
+    await send("1秒后执行 scheduled work");
     await tick(1000);
     assert.equal(bridge.active, active);
     assert.equal(store.data.thread, "original");
@@ -189,9 +213,9 @@ test("private QQ model schedules reserve all four replies, including a delayed c
 
 test("WeChat warns on the last occurrence beyond the estimate without blocking future reminders", async (t) => {
   const { send, store } = setup(t, { channel: "weixin" });
-  assert.doesNotMatch(await send("/remind 23h today"), /回复窗口/);
-  assert.match(await send("/remind every 9h 3 report"), /24 小时回复窗口/);
-  assert.match(await send("/schedule daily 12:00 briefing"), /24 小时回复窗口/);
+  assert.doesNotMatch(await send("23小时后提醒我today"), /回复窗口/);
+  assert.match(await send("每9小时提醒我report，共3次"), /24 小时回复窗口/);
+  assert.match(await send("每天 12:00 执行 briefing"), /24 小时回复窗口/);
   assert.equal(store.data.privateJobs.length, 3);
 });
 
@@ -221,8 +245,11 @@ test("plain Codex requests get a turn-scoped tool, unlike reminders and attachme
   await send("1秒后提醒我休息");
   assert.equal(turns.length, 0);
   const loadAttachments = async () => ({ files: [], cleanup: async () => {} });
-  await send("/schedule 1s denied", { loadAttachments });
+  await send("1秒后执行 denied", { loadAttachments });
   await send("1秒后提醒我附件", { loadAttachments });
+  await send("1秒后提醒我会议", { quote: "安排一下" });
+  assert.equal(turns.length, 0);
+  await send("请分析附件", { loadAttachments });
   await bridge.active;
   assert.equal(turns.length, 1);
   assert.equal(turns[0].opts.referenceOnly, true);
@@ -248,8 +275,8 @@ test("plain reminders are not stuck behind a long scheduled model turn", async (
   const { send, tick, proactive } = setup(t, {
     runScheduled: () => long.promise,
   });
-  await send("/schedule 1s long");
-  await send("/remind 2s short");
+  await send("1秒后执行 long");
+  await send("2秒后提醒我short");
   try {
     await tick(1000);
     await tick(1000);
@@ -277,8 +304,8 @@ test("changing permission cancels in-flight and pending tasks even after restori
       return pending.promise;
     },
   });
-  await send("/schedule 1s first");
-  await send("/schedule 2s second");
+  await send("1秒后执行 first");
+  await send("2秒后执行 second");
   await tick(1000);
   try {
     assert.equal(runs.length, 1);
@@ -317,7 +344,7 @@ test("stale local settings prevent both new tool calls and a scheduled result in
   await bridge.active;
   assert.match(failure.message, /Settings changed/);
   valid = true;
-  await send("/schedule 1s report");
+  await send("1秒后执行 report");
   await tick(1000);
   assert.equal(valid, false);
   assert.equal(proactive.length, 0);
@@ -379,7 +406,7 @@ test("/stop during a QQ push check prevents a late tool commit", async (t) => {
   await active;
   assert.equal(signal.aborted, true);
   assert.equal(store.data.privateJobs, undefined);
-  assert.match(await send("/jobs"), /没有待执行/);
+  assert.match(await send("查看任务"), /没有待执行/);
 });
 
 test("a new account cannot receive the result of a previous owner's job", async (t) => {
@@ -389,16 +416,17 @@ test("a new account cannot receive the result of a previous owner's job", async 
       return "private result";
     },
   });
-  await send("/schedule 1s work");
+  await send("1秒后执行 work");
   await tick(1000);
   assert.equal(store.data.identity, "qq:test:replacement");
   assert.equal(proactive.length, 0);
 });
 
 test("uncertain proactive delivery is never replayed or rerouted to Dot", async (t) => {
-  const { bridge, send, tick, store, events } = setup(t, { engine: "dot" });
+  const { bridge, send, tick, store, events } = setup(t);
   const log = t.mock.method(console, "error", () => {});
-  await send("/remind 1s private");
+  await send("1秒后提醒我private");
+  await send("/engine dot");
   const provider = t.mock.method(bridge.service, "send", async () => {
     throw Error("sensitive");
   });

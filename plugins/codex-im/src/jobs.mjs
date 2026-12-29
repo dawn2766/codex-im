@@ -36,12 +36,21 @@ export function scheduledPrompt(job) {
 
 const chineseNumber =
   "(\\d+|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
-const chineseReminder = new RegExp(
-  "^" +
-    chineseNumber +
-    "\\s*(秒|分钟|小时|天)\\s*后提醒我[：:\\s]*([\\s\\S]*)$",
+const countdown = new RegExp(
+  "^" + chineseNumber + "\\s*(秒|分钟|小时|天)\\s*后",
   "u",
 );
+const calendar =
+  /^(?:(明天|每天|每周[一二三四五六日天]|\d{4}-\d\d-\d\d)\s*)?(\d{1,2}[:：]\d\d)(?!\d)/u;
+const weekdays = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
 const seriesStart = new RegExp(
   "^(?:请)?每(?:过|隔)?\\s*(?:" + chineseNumber + "\\s*)?(秒|分钟|小时|天)",
   "u",
@@ -56,6 +65,7 @@ const seriesEnd = new RegExp(
   "u",
 );
 const every = /^every\s+(\d+)([smhd])\s+(\d+)$/;
+const position = /^(?:第(\d{1,2})个|#(\d{1,2}))$/u;
 
 function smallNumber(value) {
   if (/^\d+$/.test(value)) return Number(value);
@@ -73,8 +83,25 @@ function intervalText(ms) {
   }
 }
 
+function create(when, raw) {
+  const reminder = /^(?:提醒我?|通知我)[：:\s]*/u.exec(raw);
+  if (reminder)
+    return {
+      action: "create",
+      kind: "remind",
+      when,
+      text: raw.slice(reminder[0].length),
+    };
+  if (/^(?:给我)?(?:讲|说|写|生成|整理|总结|检查|执行|汇报|发送)/u.test(raw))
+    return {
+      action: "create",
+      kind: "task",
+      when,
+      text: raw.replace(/^执行[：:\s]+/u, ""),
+    };
+}
+
 function series(input) {
-  if (input.length > 1200) return;
   const start = seriesStart.exec(input);
   if (!start) return;
   const end = seriesEnd.exec(input);
@@ -84,30 +111,8 @@ function series(input) {
     .trim()
     .replace(/^[，,]\s*/u, "")
     .trim();
-  // Only recognize unambiguous requests here. Let the model clarify
-  // questions, reported speech and nonstandard recurrence expressions.
-  if (
-    !/^(?:提醒|通知我|(?:给我)?(?:讲|说|写|生成|整理|总结|检查|执行|汇报|发送))/u.test(
-      raw,
-    )
-  )
-    return;
-  const reminder = /^(?:提醒我?|通知我)[：:\s]*/u.exec(raw);
   const delay = smallNumber(start[1] ?? "1") + units[start[2]];
-  return {
-    action: "create",
-    kind: reminder ? "remind" : "task",
-    when: "every " + delay + " " + smallNumber(end[1]),
-    text: reminder ? raw.slice(reminder[0].length) : raw,
-  };
-}
-export function isJobCommand(text) {
-  return (
-    typeof text === "string" &&
-    (/^\/(?:schedule|remind|jobs|cancel|edit)(?:\s|$)/.test(text) ||
-      chineseReminder.test(text) ||
-      !!series(text))
-  );
+  return create("every " + delay + " " + smallNumber(end[1]), raw);
 }
 const validText = (text) =>
   typeof text === "string" &&
@@ -116,10 +121,8 @@ const validText = (text) =>
   text.isWellFormed() &&
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(text) &&
   [...text].length <= 500;
-const usage =
-  "请用 /schedule 时间 任务 或 /remind 时间 提醒内容。时间示例有 10s、1m、18:00、tomorrow 09:00、YYYY-MM-DD HH:MM、daily 09:00、weekly 1 09:00（周一）。限次请用 every 1m 3，间隔至少 10 秒，次数 1 至 32。";
-const idHint =
-  "请用 /jobs 查看六位编号，再发送 /edit 编号 时间 [新正文] 或 /cancel 编号。";
+const usage = "试试「一分钟后提醒我喝水」或「每周五 17:00 整理周报」。";
+const idHint = "请先发「查看任务」，再说要修改或取消哪一项。";
 
 // Advance by local calendar days, not 24-hour increments across DST changes.
 function nextClock(value, now, weekday, tomorrow = false) {
@@ -193,36 +196,78 @@ function schedule(when, now) {
     };
 }
 
-// Only explicit commands and a small set of unambiguous reminders bypass
-// the model. All mutations use the same validated tool implementation.
+function timePrefix(input) {
+  const delay = countdown.exec(input);
+  if (delay)
+    return [
+      smallNumber(delay[1]) + units[delay[2]],
+      input.slice(delay[0].length).trim(),
+    ];
+  const date = calendar.exec(input);
+  if (!date) return;
+  const [, prefix = "", at] = date;
+  let cadence = prefix;
+  if (prefix === "每天") cadence = "daily";
+  if (prefix === "明天") cadence = "tomorrow";
+  if (prefix.startsWith("每周"))
+    cadence =
+      "weekly " + ("一二三四五六日".indexOf(prefix[2].replace("天", "日")) + 1);
+  return [
+    (cadence + " " + at.replace("：", ":")).trim(),
+    input.slice(date[0].length).trim(),
+  ];
+}
+
+// Handle short, standalone requests locally. Leave conversational wording
+// and questions to Codex, which uses the same validated scheduler.
 function parse(input) {
+  if (!input || input.length > 1200 || input.startsWith("/")) return;
+  input = input.replace(/^(?:请\s*|please\s+)/iu, "");
+  if (/^(?:查看(?:定时)?任务|查看提醒|list tasks)[。.!！?？]?$/iu.test(input))
+    return { action: "list" };
+  if (/[?？]$/u.test(input)) return;
+  const cancel = /^(?:取消\s*|cancel\s+)(\S.{0,499}?)\s*[。！!.]?$/iu.exec(
+    input,
+  );
+  if (cancel) return { action: "cancel", target: cancel[1] };
+  const move = /^(?:把\s*(\S.*?)\s*改到|move\s+(\S.*?)\s+to\s+)\s*(.+)$/iu.exec(
+    input,
+  );
+  if (move) {
+    const time = timePrefix(move[3]);
+    if (time && !time[1])
+      return { action: "update", target: move[1] ?? move[2], when: time[0] };
+  }
   const repeated = series(input);
   if (repeated) return repeated;
-  const chinese = chineseReminder.exec(input);
-  if (chinese) {
+  const time = timePrefix(input);
+  if (time) return create(...time);
+  const reminder =
+    /^remind me to (.+) in (one|\d+) (seconds?|minutes?|hours?|days?)$/i.exec(
+      input,
+    );
+  if (reminder)
     return {
       action: "create",
       kind: "remind",
-      when: smallNumber(chinese[1]) + units[chinese[2]],
-      text: chinese[3],
+      when:
+        (/^one$/i.test(reminder[2]) ? "1" : reminder[2]) +
+        reminder[3][0].toLowerCase(),
+      text: reminder[1],
+    };
+  const weekly = /^every (\w+) at (\d{1,2}:\d\d) (.+)$/i.exec(input);
+  if (weekly) {
+    const day = weekdays.indexOf(weekly[1].toLowerCase()) + 1;
+    if (!day) return;
+    const when = "weekly " + day + " " + weekly[2];
+    const body = weekly[3].replace(/^remind me to /i, "");
+    return {
+      action: "create",
+      kind: body === weekly[3] ? "task" : "remind",
+      when,
+      text: body,
     };
   }
-  if (input === "/jobs") return { action: "list" };
-  const cancel = /^\/cancel\s+(\d{6})$/.exec(input);
-  if (cancel) return { action: "cancel", id: cancel[1] };
-  const match =
-    /^\/(?:(schedule|remind)|edit\s+(\d{6}))\s+((?:(?:weekly|every)\s+\S+\s+|(?:daily|tomorrow|\d{4}-\d\d-\d\d)\s+)?\S+)(?:\s+([\s\S]+))?$/.exec(
-      input,
-    );
-  if (!match) return /^\/(?:edit|cancel)/.test(input) ? idHint : usage;
-  const [, command, id, when, text] = match;
-  if (id) return { action: "update", id, when, ...(text ? { text } : {}) };
-  return {
-    action: "create",
-    kind: command === "remind" ? "remind" : "task",
-    when,
-    text,
-  };
 }
 
 function preview(text, limit) {
@@ -236,7 +281,7 @@ function repeat(job) {
   return job.weekday ? "每周" + "日一二三四五六"[job.weekday % 7] : "每天";
 }
 
-function describe(job) {
+function describe(job, number) {
   const date = new Date(job.at);
   const pad = (n) => String(n).padStart(2, "0");
   const when =
@@ -257,13 +302,14 @@ function describe(job) {
       job.remaining +
       "/" +
       job.total;
-  const kind = job.kind === "remind" ? "提醒 " : "任务 ";
-  return (
-    kind + job.id + " · " + (cadence ? cadence + " · 下次 " : "") + when + " · "
-  );
+  const kind = job.kind === "remind" ? "提醒" : "任务";
+  if (number && !job.total)
+    return number + ". " + kind + " · " + friendlyTime(job) + " · ";
+  const label = number ? number + ". " + kind : kind + " " + job.id;
+  return label + " · " + (cadence ? cadence + " · 下次 " : "") + when + " · ";
 }
 
-// Keep the full timestamp and management details in /jobs. A conversational
+// Keep the full timestamp and management details in the list. A conversational
 // acknowledgement still comes from the committed job, never a model guess.
 function friendlyTime(job, when) {
   if (job.daily) return repeat(job) + " " + job.daily;
@@ -292,11 +338,21 @@ function friendlyTime(job, when) {
   return day + " " + at.toTimeString().slice(0, at.getSeconds() ? 8 : 5);
 }
 
-function confirmation(job, action, when, command) {
+function confirmation(job, action, when) {
   const body = preview(job.text, 64);
   const intro = action === "create" ? "好，" : "改好了，";
-  const id = command ? "\n编号 " + job.id : "";
   if (job.total > 1) {
+    if (action === "update" && clock.test(when))
+      return (
+        intro +
+        "「" +
+        body +
+        "」下次在" +
+        friendlyTime(job) +
+        "，还剩 " +
+        job.remaining +
+        " 次。"
+      );
     const request =
       job.kind === "remind"
         ? "提醒你" + body
@@ -311,14 +367,13 @@ function confirmation(job, action, when, command) {
       request.replace(/[。.!！]$/u, "") +
       count +
       job.remaining +
-      " 次。" +
-      id
+      " 次。"
     );
   }
   const verb = job.kind === "remind" ? "提醒你" : "执行任务「";
   const end =
     job.kind === "task" ? "」。" : /[。！？!?…]$/u.test(body) ? "" : "。";
-  return intro + friendlyTime(job, when) + verb + body + end + id;
+  return intro + friendlyTime(job, when) + verb + body + end;
 }
 
 // The tool can validate before reserving a mutation. Carry the resolved
@@ -441,6 +496,9 @@ export function createJobs({
   // Diagnostic only. Keep a bounded, short-lived hint per sender and chat.
   // Never retain provider messages, credentials or completed task contents.
   const failures = new Map();
+  // Keep the last numbered list per sender and chat for this account.
+  // An earlier job firing or being removed must not shift later positions.
+  const selections = new Map();
   const scopeKey = (m) => (m.group ?? "") + ":" + m.sender;
   const since = Date.now();
   let timer,
@@ -500,17 +558,98 @@ export function createJobs({
     arm();
   }
 
-  async function command(m, text) {
-    if (stopped() || !inScope(m) || typeof text !== "string") return;
-    const input = text.trim();
-    if (!isJobCommand(input)) return;
-    const args = parse(input);
-    return typeof args === "string"
-      ? args
-      : tool(m, args, signal, input.startsWith("/"));
+  function list(m, own, numbered, hint = "") {
+    const key = scopeKey(m);
+    const last = failures.get(key);
+    const issue =
+      last && Date.now() - last.at < 86400000
+        ? "\n最近一次异常 · " + last.hint
+        : "";
+    if (numbered) {
+      // There are at most maxJobs active scopes. Drop only inactive ones.
+      const active = new Set(jobs(store.data).map(scopeKey));
+      for (const scope of selections.keys())
+        if (!active.has(scope)) selections.delete(scope);
+      if (own.length)
+        selections.set(
+          key,
+          own.map((job) => job.id),
+        );
+    }
+    if (!own.length)
+      return (
+        "你在" +
+        (privateChat ? "当前私聊" : "本群") +
+        "没有待执行的任务或提醒。" +
+        issue
+      );
+    const labels = own.map((j, i) => describe(j, numbered ? i + 1 : undefined));
+    const suffix =
+      (numbered ? "\n可说「把第1个改到 16:00」或「取消第1个」。" : "") + issue;
+    // Keep each task visible in a single message, even for emoji-heavy text.
+    const budget =
+      1800 - hint.length - labels.join("\n").length - suffix.length;
+    const limit = Math.max(1, Math.floor(budget / own.length / 2) - 1);
+    return (
+      hint +
+      own.map((j, i) => labels[i] + preview(j.text, limit)).join("\n") +
+      suffix
+    );
   }
 
-  async function tool(m, args, turnSignal = signal, explicit = false) {
+  const sameScope = (m, j) => j.group === m.group && j.sender === m.sender;
+  function byName(m, target) {
+    const name = target.toLowerCase();
+    return jobs(store.data).filter(
+      (j) => sameScope(m, j) && j.text.toLowerCase().includes(name),
+    );
+  }
+
+  // “取消编译” may refer to ordinary work. Only intercept named edits
+  // when there is at least one matching schedule for this sender and chat.
+  function matches(m, text, { readOnly = false } = {}) {
+    if (stopped() || !inScope(m) || typeof text !== "string") return false;
+    const args = parse(text.trim());
+    // A typed answer describing a schedule must not create or change one.
+    if (readOnly) return args?.action === "list";
+    return (
+      !!args &&
+      (!args.target ||
+        position.test(args.target) ||
+        byName(m, args.target).length > 0)
+    );
+  }
+
+  async function command(m, text) {
+    if (stopped() || !inScope(m) || typeof text !== "string") return;
+    const args = parse(text.trim());
+    if (!args) return;
+    if (m.quote !== undefined || m.loadAttachments)
+      return "请单独发一条消息管理定时任务。";
+    const { action, target } = args;
+    if (!target) return tool(m, args, signal, true);
+    const ordinal = position.exec(target);
+    let job;
+    if (ordinal) {
+      const ids = selections.get(scopeKey(m));
+      const id = ids?.[Number(ordinal[1] ?? ordinal[2]) - 1];
+      job = jobs(store.data).find((j) => j.id === id && sameScope(m, j));
+      if (!job) return "没有这个选项，请重新发「查看任务」。";
+    } else {
+      const candidates = byName(m, target);
+      if (candidates.length > 1)
+        return list(m, candidates, true, "有多项符合，请选一项。\n");
+      job = candidates[0];
+      if (!job) return "未找到对应的定时任务或提醒。发「查看任务」核对。";
+    }
+    let { when } = args;
+    // A change to just the time of day keeps a recurring job recurring.
+    if (job.daily && clock.test(when))
+      when = (job.weekday ? "weekly " + job.weekday : "daily") + " " + when;
+    return tool(m, { action, id: job.id, ...(when && { when }) });
+  }
+
+  async function tool(m, args, turnSignal = signal, numbered = false) {
     const cancelled = () => stopped() || turnSignal?.aborted;
     if (cancelled() || !inScope(m))
       return "接收已停止或会话不匹配，无法管理任务。";
@@ -518,7 +657,7 @@ export function createJobs({
     if (typeof request === "string") return request;
     const { action, id, kind, text, when } = request;
     const { group, sender } = m;
-    const mine = (j) => j.group === group && j.sender === sender;
+    const own = (j) => sameScope(m, j);
     const scope = privateChat ? "当前私聊" : "本群";
     const current = access();
     if (!PERMISSIONS.includes(current)) return "当前权限无效，无法管理任务。";
@@ -526,30 +665,17 @@ export function createJobs({
       if (action === "list") {
         await prune();
         if (cancelled()) return "接收已停止，无法查看任务。";
-        const own = jobs(store.data).filter(mine);
-        const last = failures.get(scopeKey(m));
-        const issue =
-          last && Date.now() - last.at < 86400000
-            ? "\n最近一次异常 · " + last.id + " · " + last.hint
-            : "";
-        if (!own.length)
-          return "你在" + scope + "没有待执行的任务或提醒。" + issue;
-        // Keep all IDs visible in a single message, even for emoji-heavy text.
-        const labels = own.map(describe);
-        const suffix =
-          "\n按本机时间执行，可用 /edit 编号 时间 [新正文] 或 /cancel 编号。" +
-          issue;
-        const budget = 1800 - labels.join("\n").length - suffix.length;
-        const limit = Math.max(1, Math.floor(budget / own.length / 2) - 1);
-        return (
-          own.map((j, i) => labels[i] + preview(j.text, limit)).join("\n") +
-          suffix
-        );
+        return list(m, jobs(store.data).filter(own), numbered);
       }
-      const missing = "未找到你在" + scope + "的该任务，请用 /jobs 核对编号。";
-      const before = id && jobs(store.data).find((j) => mine(j) && j.id === id);
+      const missing = "未找到你在" + scope + "的该任务。请发「查看任务」核对。";
+      const before = id && jobs(store.data).find((j) => own(j) && j.id === id);
       if (id && !before) return missing;
       let time = resolvedTimes.get(request) ?? before;
+      if (before?.total && clock.test(when)) {
+        const { intervalMs, remaining, total } = before;
+        time = { ...time, intervalMs, remaining, total };
+        if (!validSeries(time)) return "时间无效。" + usage;
+      }
       const shortReply =
         supportsQQReplies &&
         time &&
@@ -583,9 +709,13 @@ export function createJobs({
       await store.update((data) => {
         if (cancelled() || access() !== current) return {};
         const rows = jobs(data);
-        const index = rows.findIndex((j) => mine(j) && j.id === id);
+        const index = rows.findIndex((j) => own(j) && j.id === id);
         if (action !== "create" && index < 0) {
           reply = missing;
+          return {};
+        }
+        if (action !== "create" && rows[index] !== before) {
+          reply = "任务刚刚有变动，请发「查看任务」核对后重试。";
           return {};
         }
         if (action === "cancel") {
@@ -603,14 +733,16 @@ export function createJobs({
               rows.length >= maxJobs ||
               (!privateChat &&
                 rows.filter((j) => j.group === group).length >= 8) ||
-              rows.filter(mine).length >= (privateChat ? 16 : 4)
+              rows.filter(own).length >= (privateChat ? 16 : 4)
             ) {
-              reply = "定时任务已达上限，请先用 /jobs 查看并取消不需要的任务。";
+              reply = "定时任务已达上限。请发「查看任务」，取消不需要的任务。";
               return {};
             }
+            // Never reuse an ID still referenced by a displayed position.
+            const listed = selections.get(scopeKey(m));
             let next;
             do next = String(randomInt(100000, 1000000));
-            while (rows.some((j) => j.id === next));
+            while (rows.some((j) => j.id === next) || listed?.includes(next));
             job = {
               id: next,
               sender,
@@ -620,10 +752,6 @@ export function createJobs({
             };
             rows.push(job);
           } else {
-            if (rows[index] !== before) {
-              reply = "任务刚刚有变动，请用 /jobs 核对后重试。";
-              return {};
-            }
             job = rows[index] = { ...rows[index] };
           }
           if (when !== undefined) {
@@ -647,7 +775,7 @@ export function createJobs({
             job.replyUntil = m.replyUntil + lateAllowance;
             job.replySeq = 2;
           }
-          reply = confirmation(job, action, when, explicit);
+          reply = confirmation(job, action, when);
           if (
             privateChat &&
             identity?.startsWith("weixin:") &&
@@ -662,7 +790,7 @@ export function createJobs({
       arm();
       return reply;
     } catch {
-      return "无法确认任务已保存，请用 /jobs 核对后再操作。";
+      return "无法确认任务已保存。请发「查看任务」核对后再操作。";
     }
   }
 
@@ -786,6 +914,7 @@ export function createJobs({
   }
 
   return {
+    matches,
     command,
     tool,
     prune,

@@ -101,7 +101,14 @@ test("QQ SDK accepts fresh human group mentions only, never pairs a group member
   const replyUntil = Date.parse(data.timestamp) + 55 * 60_000;
   assert.deepEqual(received, [
     { ...message("received", data.content), replyUntil },
-    { id: "received", reply: "received", text: data.content, sender: "owner", replyUntil },
+    {
+      id: "received",
+      reply: "received",
+      text: data.content,
+      sender: "owner",
+      receivedAt: Date.parse(data.timestamp),
+      replyUntil,
+    },
   ]);
   let phrase;
   await assert.rejects(
@@ -306,7 +313,6 @@ function harness(
         effort: "high",
       },
       workspace: process.cwd(),
-      filesEnabled: true,
     },
     service,
     store,
@@ -340,7 +346,9 @@ function harness(
 
 test("group files are loaded only once in the approved turn and cleaned even on failure", async (t) => {
   const files = [{ name: "record.txt", kind: "document", text: "marker" }];
-  let loads = 0, cleaned = 0, valid = true;
+  let loads = 0,
+    cleaned = 0,
+    valid = true;
   const loadAttachments = async () => {
     loads++;
     return { files, cleanup: async () => cleaned++ };
@@ -361,7 +369,7 @@ test("group files are loaded only once in the approved turn and cleaned even on 
   await push("photo", "");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.content, "完成分析");
-  await push("conflict", "/schedule 10m 执行");
+  await push("conflict", "10分钟后整理周报");
   await push("reminder", "10分钟后提醒我开会");
   await push("reset", "/new");
   assert.equal(loads, 1);
@@ -378,7 +386,10 @@ test("group files are loaded only once in the approved turn and cleaned even on 
   assert.equal(calls.length, 2);
   assert.equal(loads, 3);
   assert.equal(cleaned, loads);
-  assert.doesNotMatch(JSON.stringify([store.data, sent]), /marker|record.txt|private error/);
+  assert.doesNotMatch(
+    JSON.stringify([store.data, sent]),
+    /marker|record.txt|private error/,
+  );
 });
 
 test("group notice bypasses jobs and quoted commands only reach the model as reference", async (t) => {
@@ -392,12 +403,15 @@ test("group notice bypasses jobs and quoted commands only reach the model as ref
   await router.accept({ ...message("notice", ""), notice: "请发送文字" });
   await router.pending;
   assert.equal(sent.at(-1).body.content, "请发送文字");
-  await router.accept({ ...message("quote", "解释一下"), quote: "/remind 1h 会议" });
+  await router.accept({
+    ...message("quote", "解释一下"),
+    quote: "1小时后提醒我开会",
+  });
   await router.pending;
   assert.equal(calls.length, 1);
-  assert.match(calls[0].text, /解释一下.*仅供参考.*remind/s);
+  assert.match(calls[0].text, /解释一下.*仅供参考.*提醒我/s);
   assert.equal(tools.referenceOnly, true);
-  assert.doesNotMatch(JSON.stringify(store.data), /remind|会议/);
+  assert.doesNotMatch(JSON.stringify(store.data), /提醒我|开会/);
 });
 
 test("QQ group replies can be disabled independently of explicit proactive posts", async (t) => {

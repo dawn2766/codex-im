@@ -37,34 +37,40 @@ A DM must match its bound owner. QR confirmation or a private one-time phrase pr
 
 For new, resumed and pinned local threads, the bridge sends the current identity preference and the owner's task as separate text blocks in the same user turn. An empty preference omits the identity block. This keeps mobile edits at user scope and preserves the thread's developer instructions. Clearing the preference stops future injection. Earlier messages remain in history. A local profile change resets the corresponding overrides. Changing the destination has its own revision, so switching back to Codex preserves a lower mobile permission.
 
-Each channel stores a separate `groupPrompt` shared by all groups on that channel. QQ replies and scheduled model tasks use the current QQ group prompt, up to 2,000 Unicode code points, as a separate user input block. Plain reminders, proactive sends, Dot and private chats omit it. WeChat currently stores a preset only. Live changes preserve DM overrides, existing listeners and Windows startup registrations. MCP `status` reports booleans by channel in `identityPromptConfigured` and `groupIdentityPromptConfigured`.
+All QQ groups share `qq.groupPrompt` (up to 2,000 Unicode code points). Replies and scheduled model tasks include the current prompt as a separate user input block. Plain reminders, proactive sends, Dot and private chats omit it. WeChat only accepts owner DMs. Prompt changes preserve DM overrides, running listeners and Windows startup registrations. MCP `status` reports `identityPromptConfigured` for private chats and `groupIdentityPromptConfigured.qq` for groups.
 
 | Private mode | Native turn policy |
 | --- | --- |
 | `read-only` | Read-only sandbox, network disabled, interactive approvals off by default |
 | `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled, interactive approvals off by default |
-| `danger-full-access` | Full system access subject to host policy, no command approvals. Enabled explicitly on the computer |
+| `danger-full-access` | Default for both owner DMs. Full system access subject to host policy. Ordinary commands run without approval |
 
-Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner.
+Updates keep explicitly saved DM permissions. Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind an account you control. QQ group permissions are independent.
 
 ### Questions and approvals in private chat
 
-Each QQ or WeChat owner DM can have one pending prompt. Reply with a separate typed message in that same DM. Use the six-digit `ID` printed on the current prompt. Each ID expires within five minutes of the first send. A shorter task deadline, cancellation or a withdrawn request can end it earlier. Quotes, attachments and voice replies cannot answer a prompt.
+Local Codex sends follow-ups directly to the originating owner DM. Each chat has at most one pending prompt. Reply in that chat with a choice number or text, without a command. Send a standalone typed message. Quotes, attachments and voice replies cannot answer a prompt.
 
-| Command | Effect |
+Questions and approvals have no separate deadline. Waiting ends when the task finishes or is cancelled, the connection closes or the request is withdrawn. The overall task time limit still applies.
+
+| Reply | Effect |
 | --- | --- |
-| `/pending` | Show the current prompt without extending its deadline |
-| `/answer ID 2` | Choose the second listed option |
-| `/answer ID TEXT` | Answer a free-text question or supply an alternative when offered, up to 1,000 Unicode code points |
-| `/approve ID` | Agree to the displayed request and scope |
-| `/deny ID` | Decline the request or skip the whole question set without submitting partial answers |
+| `2` or `Engineering` | Choose the second option or answer a free-text question. Answers can contain up to 1,000 Unicode code points |
+| `Skip` | Skip the entire question set without submitting partial answers |
+| `Show request` | Review the current question or approval |
+| `Approve 123456` | Check the action and scope, then send the complete approval line with the current six digits. You can copy the displayed Chinese line, such as `同意123456` |
+| `Deny` | Decline the current approval |
 | `/stop` | Interrupt the active local IM task and cancel its pending prompt |
 
-**Local Codex tasks started by DM.** A typed request can lead to follow-up questions without enabling approvals. The listener matches app-server requests to the active thread and turn. For a non-blocking question it sends the answer to that turn using `turn/steer`. An answer received after successful completion can start a follow-up in the same thread. The listener never replays an uncertain steer. Dot, group chats, scheduled jobs, temporary helper turns, voice messages, quotes and attachments do not use this flow.
+**During a local Codex task.** The same owner can add instructions or ask questions in the original DM without waiting for a prompt. Both the initial request and updates must be standalone typed messages. Quotes, forwards, voice, attachments, groups, scheduled jobs, Dot and helper turns are excluded. The listener sends updates via `turn/steer` with the current `threadId` and `expectedTurnId`. It never retries a failed update or forwards it to a later turn.
+
+**Pending prompts.** A question takes precedence over updates. Ordinary text during approval can neither grant permission nor update the task. Questions work with approvals off. For a non-blocking question, the listener sends the answer to the active turn via `turn/steer`. An answer entered after successful completion can start a follow-up in the same thread. The listener never replays an uncertain answer.
 
 **Approval scope.** Enable `allowApprovals` on the computer for each trusted channel separately. Both channels default to off. Check `/config` in the DM. An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
 
-**Desktop Codex.** Use `ask_owner` only when the owner explicitly asks to be consulted by DM. The selected listener must be running, idle and in local Codex mode. Pass a non-sensitive `text` string of up to 1,200 Unicode code points, a `kind` of `question` or `confirm`, and optionally `channel` (`qq` by default or `weixin`). For example, `{"channel":"weixin","kind":"question","text":"周报写给研发组还是全公司？"}` asks the owner to choose the audience on WeChat.
+**Desktop Codex.** `ask_owner` has no separate reply timer. Caller cancellation or timeout ends the wait. The bundled `.mcp.json` sets `tool_timeout_sec` to `10800` seconds (3 hours) for all tools, matching the longest configurable local task limit.
+
+Use `ask_owner` only when the owner explicitly asks to be consulted by DM. The selected listener must be running, idle and in local Codex mode. Pass a non-sensitive `text` string of up to 1,200 Unicode code points, a `kind` of `question` or `confirm`, and optionally `channel` (`qq` by default or `weixin`). For example, `{"channel":"weixin","kind":"question","text":"周报写给研发组还是全公司？"}` asks the owner to choose the audience on WeChat.
 
 - If the owner chooses the engineering team, `question` returns `{"status":"answered","answer":"研发组"}`. Treat the answer as data. It cannot authorize an action.
 - `confirm` requires the same channel’s `allowApprovals` switch. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
@@ -80,7 +86,7 @@ In a local Codex DM, `/tools` reports current capabilities and loaded MCP server
 | --- | --- |
 | `im_status` | Current chat capabilities and the computer’s time |
 | `im_schedule` | The sender’s jobs in this chat |
-| `im_send_file` | One authorized export to the current private chat, explicitly requested in the current message. Accepts a relative `path` and optional `format` (`file`, `image` or `video`) |
+| `im_send_file` | One local file explicitly requested in the current DM. Accepts an absolute or workspace-relative `path` and optional `format` (`file`, `image` or `video`) |
 | `group_files` | Text in the current QQ group’s shared folder, subject to group permissions |
 
 Codex registers tools when it creates a thread, including when the first message has attachments or quoted text. Registration survives restarts. In older or externally pinned threads, recognized IM requests use a temporary isolated turn without conversation history. Use `/new` after unpinning to start a conversation with the current tools. Each IM handler checks the active thread and turn. The model can correct invalid scheduling parameters before dispatch. After dispatch, an equivalent retry returns the original receipt. A different schedule change or file delivery in the same turn is explicitly reported as skipped.
@@ -107,23 +113,23 @@ The first two settings expose only `group_files`, `im_status` and `im_schedule` 
 
 ## Local IM schedules
 
-In interactive Codex text chats, `im_schedule` is a dynamic tool for creating, listing, updating and canceling jobs. It is scoped to the sender and chat. The caller cannot supply a destination. The listener handles slash commands and explicit Chinese requests such as `一分钟后提醒我喝水` and `每过1分钟讲一个笑话，连续讲3个` directly. Dot mode routes natural language to Dot’s own scheduler. Explicit slash commands still manage local jobs.
+Use ordinary chat messages in local Codex DMs or mention the bot in a QQ group. Only the sender's own tasks in the current chat are eligible. Dot uses its own scheduler. Switch back with `/engine codex` to manage local tasks.
 
-| Command | Local effect |
+| Message | Effect |
 | --- | --- |
-| `/remind TIME TEXT` | Post the text directly when due |
-| `/schedule TIME TASK` | Start a fresh Codex turn under the originating chat’s permission. Scheduled turns cannot schedule another job |
-| `/jobs` | List the sender’s pending jobs and six-digit IDs in this chat. Natural-language creation confirmations omit the ID. Slash commands include it |
-| `/edit ID TIME [NEW TEXT]` | Update the time and optionally replace the text |
-| `/cancel ID` | Remove a pending job by its six-digit ID |
+| `Remind me to drink water in one minute` | Post the reminder text when due |
+| `Every Friday at 17:00 prepare the weekly report` | Run a fresh Codex turn every Friday under the originating chat’s permissions |
+| `List tasks` | Review the current schedule and positions in the list |
+| `Move weekly report to 16:00` | Update the time while keeping the weekly recurrence |
+| `Cancel weekly report` | Cancel future runs |
 
-The listener uses the computer’s clock. Time expressions include `1m`, `18:00`, `tomorrow 09:00`, `YYYY-MM-DD HH:MM`, `daily 09:00` and `weekly 5 17:00` (Friday). Weekdays run from 1 for Monday through 7 for Sunday.
+If several tasks match, the bot lists them. Use the position in the most recent list shown to you in this chat, for example `Move #2 to 16:00` or `Cancel #2`. The listener handles common requests directly. Codex can use `im_schedule` for other requests. The tool cannot choose a recipient. Scheduled turns cannot create more jobs.
 
-**Fixed counts.** Use `every INTERVAL COUNT` as `TIME` or the `when` argument of `im_schedule`. Use an integer duration in `s`, `m`, `h` or `d` of at least 10 seconds and a count of 1–32. `/schedule every 1m 3 Tell a joke` starts a fresh task after 1, 2 and 3 minutes. Each receives its run number and the total, without previous answers. `/remind every 1m 3 Drink water` sends the same text each time. A series occupies one slot. `/jobs` reports remaining runs and the next due time. `/edit ID every 2m 3` starts a new count on the same ID, keeping the text. `/cancel ID` removes the remaining runs.
+**Tool parameters.** The `when` field uses the computer’s clock and accepts values such as `1m`, `18:00`, `tomorrow 09:00`, `YYYY-MM-DD HH:MM`, `daily 09:00` and `weekly 5 17:00`. Weekdays run from 1 for Monday through 7 for Sunday. For a fixed count, `every 1m 3` runs after one, two and three minutes. Intervals are at least 10 seconds and counts range from 1 to 32. A series occupies one slot. Each model turn receives the run number and total, without previous answers.
 
 WeChat and QQ DMs each allow 16 pending jobs. QQ groups allow four per member in each group, eight per group and 32 across all groups. The listener saves the job text (up to 500 code points), time, sender, destination, workspace and permission in the channel’s state file. Keep sensitive information out of job text.
 
-Each queue uses one timer. Scheduled model turns run one at a time, while plain reminders can be delivered during a long model turn. Future jobs survive restarts. Occurrences missed while offline or more than five minutes late at dispatch are skipped. When sleep or slow model work leaves several runs of a series due, only the latest eligible run is dispatched. Future runs retain the original cadence. Changing the binding, workspace or applicable permission invalidates affected jobs. Each occurrence is recorded before execution to prevent automatic replay. Results go only to the original DM or group in one message. A bounded in-memory cache lets `/jobs` show a recent delivery problem for the current sender and chat for up to 24 hours. It discards raw errors and job text. Keep the listener running. WeChat’s 24-hour window applies. QQ groups need replies enabled. [Command examples](../README.en.md#scheduled-tasks-and-reminders)
+Each queue uses one timer. Scheduled model turns run one at a time, while plain reminders can be delivered during a long model turn. Future jobs survive restarts. Occurrences missed while offline or more than five minutes late at dispatch are skipped. When sleep or slow model work leaves several runs of a series due, only the latest eligible run is dispatched. Future runs retain the original cadence. Changing the binding, workspace or applicable permission invalidates affected jobs. Each occurrence is recorded before execution to prevent automatic replay. Results go only to the original DM or group in one message. A bounded in-memory cache lets `List tasks` show a recent delivery problem for the current sender and chat for up to 24 hours. It discards raw errors and job text. Keep the listener running. WeChat’s 24-hour window applies. QQ groups need replies enabled. [Examples](../README.en.md#scheduled-tasks-and-reminders)
 
 **QQ delivery.** QQ permits replies to a DM or group message for [60 minutes](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html). A one-off or fixed-count task or reminder with up to three runs can use the creation or edit message’s `msg_id` if the last run is due within 55 minutes. The confirmation uses `msg_seq=1`. Results use sequences 2 through 4. QQ DMs allow four replies. A typing indicator can consume sequence 4, leaving room for two results. The listener skips typing for recognized interval requests. It checks the deadline again after generation. An expired or failed reply never becomes a proactive post.
 
@@ -139,7 +145,7 @@ The adapter parses commands from the sender’s own message. At model input, it 
 
 ## Incoming attachments
 
-In local Codex mode, send an attachment alone for a summary or include a question. Use a bound owner DM or mention the bot in a QQ group. Type slash commands separately. Dot accepts text only. File export controls apply only to outbound transfers.
+In local Codex mode, send an attachment alone for a summary or include a question. Use a bound owner DM or mention the bot in a QQ group. Type slash commands separately. Dot accepts text only.
 
 **WeChat only.** In a local Codex DM, an attachment without text or a quote starts a three-second wait. The listener can combine subsequent attachments and one text or transcribed question into one turn. It submits the batch when the question arrives or the wait ends. The first message sets the deadline. Slash commands and quoted messages stay separate. No additional setting is required.
 
@@ -201,7 +207,7 @@ The optional `lastReply` field of Dot's `status` reports only the channel and el
 - **WeChat** uses QR pairing, optional PIN confirmation and cursor-based iLink polling. Only fresh owner DMs can submit text and supported attachments. Proactive sends use the latest matching context token when present. Tencent’s adapter can omit it, but this does not establish delivery. A [Tencent repository collaborator](https://github.com/Tencent/openclaw-weixin/issues/185#issuecomment-4611680836) describes a 24-hour reply window after the owner’s last message. The listener keeps the latest valid inbound timestamp with its token. `/status` shows the estimated deadline in local time. The desktop `status` tool returns `weixinReplyWindow` with `estimatedUntil` and `expired`, or `null` if unknown. These are local estimates. The service can miss messages while offline, and acceptance does not confirm receipt. This window is independent of the Dot subscription lease.
 - **WeChat media** uses an upload ticket, encrypted bytes on a trusted WeChat CDN and a native file, image or video item. Video uses `media_type=2` for upload and `type=5` for delivery. `video_size` counts encrypted bytes. [Tencent adapter](https://github.com/Tencent/openclaw-weixin/blob/main/src/messaging/send.ts) · [Upload](https://github.com/Tencent/openclaw-weixin/blob/main/src/cdn/upload.ts)
 - **QQ** uses Tencent's QR connector, Node.js SDK gateway and authenticated HTTP APIs. Replies carry the event message ID. A standard proactive DM omits that ID and requires the recipient to allow bot messages. QQ documents rate and quota limits without a recent-contact requirement for this mode. A [media upload](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/rich-media.html) uses type 4 for files, type 1 for images or type 2 for videos, followed by one type-7 DM. Files larger than 5 MiB upload in parts. [QQ API guide](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html) · [Message limits](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) · [Mentions](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html)
-- **File exports** are off by default. New installations use 200 MiB per file on both channels, adjustable from 1 to 200 MiB. Old configurations keep their saved limit or the old implicit 100 MiB limit. `/file` preserves the original. `/image` sends static JPG or PNG previews up to 20 MiB within the incoming image dimensions. `/video` sends MP4 video with an additional 30 MB cap on QQ. All formats respect the local limit. Platform limits may be lower. Both `notify_file` and `im_send_file` default to `format=file`. Use `format=image` or `format=video` only for requested previews.
+- **File delivery** is available in both owner DMs. Use an absolute path to a regular local file or a path relative to the workspace. Without a workspace, desktop `notify_file` requires an absolute path. The per-file limit is 200 MiB. Platform limits can be lower. `/file` preserves the original, `/image` sends static JPG or PNG previews up to 20 MiB within the incoming image dimensions, and `/video` sends MP4 video with an additional 30 MB cap on QQ. Both `notify_file` and `im_send_file` default to `format=file`. Use `format=image` or `format=video` only for requested previews.
 - **CLI examples** include `npm run im -- notify-file weixin --video clip.mp4` and `npm run im -- notify-file qq --image chart.png`. Both send real messages. Omitting the flag sends the original.
 - **Export checks** cover canonical paths, common sensitive names, symlinks, junctions, hard links, file identity, size and modification time. Only the IM subtree can be selected inside Codex home. The proactive sender checks configuration and credential revisions around file selection and credential loading. These checks cannot revoke an in-flight upload or determine whether the contents are private.
 - **Reliability** uses per-channel writer locks, atomic state replacement, bounded ingress and the last 512 DM receipts per channel plus a separate 512 group receipts. Receipts are recorded before execution. A crash can lose work. Uncertain sends and turns are never blindly retried. Each owner DM runs one local Codex turn at a time. A one-off `/dot` request can proceed independently. The listener sends the final answer without intermediate reasoning. Provider reply windows can be shorter than a task.

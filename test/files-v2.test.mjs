@@ -14,9 +14,9 @@ import path from "node:path";
 import os from "node:os";
 import {
   readExport,
-  fileLimitMiB,
   FileSelectionError,
 } from "../plugins/codex-im/src/files.mjs";
+import { Bridge } from "../plugins/codex-im/src/bridge.mjs";
 import { config, save, readState } from "../plugins/codex-im/src/config.mjs";
 import { notifyFile } from "../plugins/codex-im/src/services.mjs";
 import { handle } from "../plugins/codex-im/src/mcp.mjs";
@@ -27,19 +27,14 @@ async function make(t) {
   const root = path.join(base, "out");
   await mkdir(root);
   await writeFile(path.join(root, "report.pdf"), fixture);
-  await writeFile(path.join(base, "outside.txt"), "not allowed");
+  await writeFile(path.join(base, "outside.txt"), "shared");
   return {
     root,
     base,
-    cfg: {
-      filesEnabled: true,
-      workspace: root,
-      fileRoot: root,
-      fileMaxMiB: 20,
-    },
+    cfg: { workspace: root },
   };
 }
-test("v0.1 config upgrades without granting file export or changing owner/thread or unknown settings", async (t) => {
+test("upgrades keep the saved DM permission, owner, thread and unknown settings", async (t) => {
   const { base, root } = await make(t);
   const old = process.env.CODEX_IM_HOME;
   process.env.CODEX_IM_HOME = path.join(base, "state");
@@ -50,12 +45,18 @@ test("v0.1 config upgrades without granting file export or changing owner/thread
   );
   await save("config.json", {
     workspace: root,
-    qq: { appId: "a", owner: "o", threadId: "old", preset: "reviewer" },
+    qq: {
+      appId: "a",
+      owner: "o",
+      threadId: "old",
+      preset: "reviewer",
+      permission: "read-only",
+    },
     extra: { x: 1 },
   });
   const c = await config();
-  assert.equal(c.filesEnabled, false);
-  assert.equal(c.fileMaxMiB, 100);
+  assert.ok(!("filesEnabled" in c));
+  assert.equal(c.weixin.permission, "danger-full-access");
   assert.equal(c.qq.permission, "read-only");
   assert.equal(c.weixin.prompt, "");
   assert.ok(!("preset" in c.qq));
@@ -72,9 +73,9 @@ test("v0.1 config upgrades without granting file export or changing owner/thread
   assert.equal(c.qq.owner, "o");
   assert.equal(c.qq.threadId, "old");
   assert.deepEqual(c.extra, { x: 1 });
-  await assert.rejects(readExport(c, "qq", "report.pdf"), /not enabled/);
+  assert.deepEqual((await readExport(c, "qq", "report.pdf")).bytes, fixture);
 });
-test("MCP reports the new default for both chats and preserves explicit export limits", async (t) => {
+test("MCP and file selection ignore retired export options on both channels", async (t) => {
   const { base, root } = await make(t);
   const old = process.env.CODEX_IM_HOME;
   process.env.CODEX_IM_HOME = path.join(base, "state");
@@ -83,29 +84,34 @@ test("MCP reports the new default for both chats and preserves explicit export l
       ? delete process.env.CODEX_IM_HOME
       : (process.env.CODEX_IM_HOME = old),
   );
-  assert.equal((await config()).fileMaxMiB, 200);
-  for (const cap of [undefined, 20, 3, 100, 150, 200]) {
-    const expected = cap ?? 100;
-    await save("config.json", {
-      workspace: root,
-      filesEnabled: true,
-      fileMaxMiB: cap,
-    });
-    assert.equal((await config()).fileMaxMiB, expected);
-    const { result } = await handle({
-      id: 1,
-      method: "tools/call",
-      params: { name: "status", arguments: {} },
-    });
-    assert.deepEqual(JSON.parse(result.content[0].text).fileLimitMiB, {
-      qq: expected,
-      weixin: expected,
-    });
+  await save("config.json", {
+    workspace: root,
+    filesEnabled: false,
+    fileMaxMiB: 1,
+    fileRoot: path.join(base, "removed"),
+  });
+  const { result } = await handle({
+    id: 1,
+    method: "tools/call",
+    params: { name: "status", arguments: {} },
+  });
+  const status = JSON.parse(result.content[0].text);
+  assert.ok(!("nativeFilesEnabled" in status));
+  assert.deepEqual(status.fileLimitMiB, { qq: 200, weixin: 200 });
+  const cfg = await config();
+  const target = path.join(base, "outside.txt");
+  await truncate(target, 1024 * 1024 + 1);
+  for (const channel of ["weixin", "qq"]) {
+    const selected = await readExport(cfg, channel, target);
+    assert.equal(selected.bytes.length, 1024 * 1024 + 1);
+    assert.deepEqual(
+      (await readExport(cfg, channel, "report.pdf")).bytes,
+      fixture,
+    );
   }
 });
-test("preview export checks names and both size limits before allocating a snapshot", async (t) => {
+test("preview export checks names and size before allocating a snapshot", async (t) => {
   const { root, cfg } = await make(t);
-  cfg.fileMaxMiB = 200;
   const preview = (name) => readExport(cfg, "qq", name, { image: true });
   await assert.rejects(preview("report.pdf"), /PNG or JPEG/);
   const target = path.join(root, "photo.JPEG");
@@ -113,37 +119,87 @@ test("preview export checks names and both size limits before allocating a snaps
   assert.equal((await preview("photo.JPEG")).bytes.toString(), "photo");
   await truncate(target, 20 * 1024 * 1024 + 1);
   await assert.rejects(preview("photo.JPEG"), /20 MiB/);
-  cfg.fileMaxMiB = 1;
-  await truncate(target, 2 * 1024 * 1024);
-  await assert.rejects(preview("photo.JPEG"), /1 MiB/);
 });
-test("approved relative and absolute export paths return exact original filename and bytes", async (t) => {
+test("relative and absolute local paths return exact original filename and bytes", async (t) => {
   const { root, cfg } = await make(t);
   for (const request of ["report.pdf", path.join(root, "report.pdf")]) {
     const x = await readExport(cfg, "qq", request);
     assert.equal(x.name, "report.pdf");
     assert.deepEqual(x.bytes, fixture);
   }
-  const folder = await realpath(root);
+  const workspace = await realpath(root);
   assert.equal(
-    (
-      await readExport(
-        { ...cfg, fileRoot: "", workspace: folder },
-        "weixin",
-        "report.pdf",
-      )
-    ).name,
+    (await readExport({ workspace }, "weixin", "report.pdf")).name,
     "report.pdf",
   );
 });
-test("rejects traversal, outside paths, directories, secret names, hard links and junctions without provider requests", async (t) => {
+test("outside paths work with either channel, and absolute paths need no workspace", async (t) => {
+  const { cfg, base } = await make(t);
+  const outside = path.join(base, "资料 1.txt");
+  await writeFile(outside, "shared");
+  for (const channel of ["weixin", "qq"]) {
+    for (const workspace of ["", cfg.workspace, path.join(base, "missing")])
+      assert.equal(
+        (await readExport({ workspace }, channel, outside)).bytes.toString(),
+        "shared",
+      );
+    assert.equal(
+      (await readExport(cfg, channel, "../outside.txt")).bytes.toString(),
+      "shared",
+    );
+    await assert.rejects(
+      readExport({ workspace: "" }, channel, "report.pdf"),
+      /absolute/,
+    );
+  }
+});
+test("owner DMs accept quoted absolute paths outside the workspace and send only to the original chat", async (t) => {
+  const { cfg, base } = await make(t);
+  const target = path.join(base, "月度 报告.pdf");
+  await writeFile(target, fixture);
+  for (const channel of ["qq", "weixin"]) {
+    const sent = [];
+    const bridge = new Bridge({
+      service: {
+        owner: "me",
+        identity: channel + ":fixture:me",
+        send: async () => {},
+        sendFile: async (file, reply) => sent.push({ ...file, reply }),
+      },
+      store: {
+        data: {},
+        async update(patch) {
+          Object.assign(this.data, patch(this.data));
+        },
+      },
+      prepareFile: (path, options) => readExport(cfg, channel, path, options),
+    });
+    const message = {
+      sender: "me",
+      text: '/file "' + target + '"',
+      reply: "source",
+    };
+    for (const [index, extra] of [
+      { sender: "another" },
+      { group: "team" },
+      { forwarded: true },
+      { quote: "quote" },
+    ].entries())
+      await bridge.accept({ ...message, id: String(index), ...extra });
+    await bridge.accept({ ...message, id: "request" });
+    await bridge.active;
+    assert.deepEqual(sent, [
+      { name: "月度 报告.pdf", bytes: fixture, reply: "source" },
+    ]);
+  }
+});
+test("rejects directories, secret names, hard links and junctions without provider requests", async (t) => {
   const { base, root, cfg } = await make(t);
   await writeFile(path.join(root, ".env"), "synthetic-only");
   await mkdir(path.join(root, ".git"));
   await writeFile(path.join(root, ".git", "config"), "test");
   for (const input of [
-    "../outside.txt",
-    path.join(base, "outside.txt"),
+    path.join(root, ".env"),
     ".",
     ".env",
     ".git/config",
@@ -158,40 +214,26 @@ test("rejects traversal, outside paths, directories, secret names, hard links an
     readExport(cfg, "weixin", "junction/outside.txt"),
     /outside|link/,
   );
-  if (process.platform === "win32")
+  if (process.platform === "win32") {
+    await assert.rejects(
+      readExport(cfg, "qq", "D:report.pdf"),
+      /without a drive letter/,
+    );
     await assert.rejects(
       readExport(cfg, "qq", "report.pdf:private"),
       /alternate-stream/,
     );
+  }
 });
-test("limits enforce local consent, zero-length, per-platform cap and invalid config before transfer", async (t) => {
+test("empty and oversized files fail before transfer on either channel", async (t) => {
   const { root, cfg } = await make(t);
-  assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "qq"), 100);
-  assert.equal(fileLimitMiB({}, "qq"), 200);
-  assert.equal(fileLimitMiB({ ...cfg, fileMaxMiB: 100 }, "weixin"), 100);
   await writeFile(path.join(root, "empty"), Buffer.alloc(0));
   await assert.rejects(readExport(cfg, "qq", "empty"), /1 byte/);
   const big = path.join(root, "big.dat");
   await writeFile(big, "x");
-  await truncate(big, 1024 * 1024 + 1);
-  await assert.rejects(
-    readExport({ ...cfg, fileMaxMiB: 1 }, "qq", "big.dat"),
-    /1 MiB/,
-  );
-  await truncate(big, 100 * 1024 * 1024 + 1);
+  await truncate(big, 200 * 1024 * 1024 + 1);
   for (const channel of ["qq", "weixin"])
-    await assert.rejects(
-      readExport({ ...cfg, fileMaxMiB: 100 }, channel, "big.dat"),
-      /100 MiB/,
-    );
-  await assert.rejects(
-    readExport({ ...cfg, fileMaxMiB: 250 }, "weixin", "report.pdf"),
-    /fileMaxMiB/,
-  );
-  await assert.rejects(
-    readExport({ ...cfg, fileRoot: os.homedir() }, "qq", "report.pdf"),
-    /narrower/,
-  );
+    await assert.rejects(readExport(cfg, channel, "big.dat"), /200 MiB/);
 });
 test("native MCP and direct notification integrate guarded file snapshot with fixed identity and WeChat context", async (t) => {
   const { root, cfg, base } = await make(t);
@@ -228,12 +270,13 @@ test("native MCP and direct notification integrate guarded file snapshot with fi
       )
     ).error,
   );
+  assert.equal(sent, undefined);
   let res = await handle(
-    req({ channel: "weixin", path: "../outside.txt" }),
+    req({ channel: "weixin", path: path.join(base, "outside.txt") }),
     api,
   );
-  assert.ok(res.result.isError);
-  assert.equal(sent, undefined);
+  assert.ok(!res.result.isError);
+  assert.equal(sent.d.bytes.toString(), "shared");
   res = await handle(req({ channel: "weixin", path: "report.pdf" }), api);
   assert.ok(!res.result.isError);
   assert.equal(sent.name, "weixin");
@@ -253,13 +296,13 @@ test("native MCP and direct notification integrate guarded file snapshot with fi
   );
 });
 
-test("export root itself cannot be a credential directory or aliased private service directory", async (t) => {
+test("absolute paths cannot reach credentials or aliased private service directories", async (t) => {
   const { root, base, cfg } = await make(t);
   const priv = path.join(root, ".codex");
   await mkdir(priv);
   await writeFile(path.join(priv, "ordinary.txt"), "test");
   await assert.rejects(
-    readExport({ ...cfg, fileRoot: priv }, "qq", "ordinary.txt"),
+    readExport(cfg, "qq", path.join(priv, "ordinary.txt")),
     /credential/,
   );
   const state = path.join(base, "state");
@@ -279,12 +322,12 @@ test("export root itself cannot be a credential directory or aliased private ser
     process.platform === "win32" ? "junction" : "dir",
   );
   await assert.rejects(
-    readExport({ ...cfg, fileRoot: alias }, "weixin", "ordinary.txt"),
-    /private-state/,
+    readExport(cfg, "weixin", path.join(alias, "ordinary.txt")),
+    /private state/,
   );
 });
-test("absolute export through the exact configured directory alias is mapped safely", async (t) => {
-  const { base, root, cfg } = await make(t);
+test("the configured workspace alias works and other junctions stay blocked", async (t) => {
+  const { base, root } = await make(t);
   const spelling = path.join(base, "out-alias");
   await symlink(
     root,
@@ -292,7 +335,7 @@ test("absolute export through the exact configured directory alias is mapped saf
     process.platform === "win32" ? "junction" : "dir",
   );
   const d = await readExport(
-    { ...cfg, fileRoot: spelling },
+    { workspace: spelling },
     "qq",
     path.join(spelling, "report.pdf"),
   );
@@ -305,10 +348,10 @@ test("absolute export through the exact configured directory alias is mapped saf
   );
   await assert.rejects(
     readExport(
-      { ...cfg, fileRoot: spelling },
+      { workspace: spelling },
       "qq",
       path.join(unrelated, "report.pdf"),
     ),
-    /outside/,
+    /link/,
   );
 });

@@ -179,9 +179,10 @@ export async function listenerFootprint(channel) {
         s.mtimeMs,
         c.workspace,
         c.codexPath,
-        c.filesEnabled,
-        c.fileRoot,
-        c.fileMaxMiB,
+        // Retain pre-upgrade fingerprint slots for existing startup entries.
+        c.filesEnabled ?? false,
+        c.fileRoot ?? "",
+        c.fileMaxMiB ?? 100,
         c.turnTimeoutMinutes,
         listenerProfile(c, channel),
         ...(c.dot?.id ? [c.dot.id] : []),

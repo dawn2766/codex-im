@@ -110,12 +110,11 @@ export async function acquire(name, { managedId } = {}) {
 const channelDefaults = {
   threadId: "",
   engine: "codex",
-  permission: "read-only",
+  permission: "danger-full-access",
   allowApprovals: false,
   model: "",
   effort: "",
   prompt: "",
-  groupPrompt: "",
 };
 export const MAX_FILE_MIB = 200;
 export const MAX_FILE_BYTES = MAX_FILE_MIB * 1024 * 1024;
@@ -124,14 +123,12 @@ export const defaults = {
     return defaultWorkspace();
   },
   codexPath: "",
-  filesEnabled: false,
-  fileRoot: "",
-  fileMaxMiB: MAX_FILE_MIB,
   turnTimeoutMinutes: 60,
   qq: {
     appId: "",
     owner: "",
     groupReplies: true,
+    groupPrompt: "",
     groupPermission: "workspace-write",
     groups: [],
     ...channelDefaults,
@@ -148,12 +145,9 @@ export function listenerProfile(cfg, name) {
   return profile;
 }
 export async function config() {
-  const fresh = {};
-  const c = await readJSON("config.json", fresh);
+  const c = await readJSON("config.json", {});
   if (!c || typeof c !== "object" || Array.isArray(c))
     throw Error("Configuration must be a JSON object.");
-  // Preserve the previous implicit export grant and startup fingerprint.
-  if (c !== fresh && c.fileMaxMiB === undefined) c.fileMaxMiB = 100;
   // Retired connections cannot transfer their permissions to the new transport.
   if (c.dot && !c.dot.tunnelId) {
     delete c.dot;

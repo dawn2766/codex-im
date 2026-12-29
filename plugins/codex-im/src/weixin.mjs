@@ -475,6 +475,7 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
         const incoming = {
           id,
           receivedAt: time,
+          ...(m.forwarded && { forwarded: true }),
           sender: m.from_user_id,
           ...content,
           reply: m.context_token,

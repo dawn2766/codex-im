@@ -1,6 +1,5 @@
 import { randomInt } from "node:crypto";
 
-const ttl = 5 * 60_000;
 const approvals = {
   command: "执行命令",
   file: "修改文件",
@@ -11,7 +10,7 @@ const validText = (s) =>
   typeof s === "string" &&
   s.length <= 3600 &&
   s.isWellFormed() &&
-  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Cf}\u2028\u2029]|\r(?!\n)|\x60{3}|<\s*(?:qqbot|@)|@everyone|\/(?:approve|answer|deny)\b/iu.test(
+  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Cf}\u2028\u2029]|\r(?!\n)|\x60{3}|<\s*(?:qqbot|@)|@everyone|(?:同意|approve)\s*\d{6}/iu.test(
     s,
   );
 
@@ -21,13 +20,12 @@ function card(request, id, index, weixin) {
   const { kind, questions } = request;
   const q = questions?.[index];
   const lines = [];
-  let heading, instructions;
+  let prefix = "",
+    instructions;
   if (kind === "input") {
     if (!q?.question || q.isSecret) return;
-    heading =
-      "请回答" +
-      (questions.length > 1 ? ` · ${index + 1}/${questions.length}` : "");
-    if (q.header) lines.push(q.header);
+    if (questions.length > 1) prefix = `(${index + 1}/${questions.length}) `;
+    if (q.header && q.header !== q.question) lines.push(q.header);
     lines.push(q.question);
     if (q.options?.length) {
       for (const [i, option] of q.options.entries()) {
@@ -45,21 +43,24 @@ function card(request, id, index, weixin) {
     }
     const hint = q.options?.length
       ? "选项序号" + (q.isOther ? "或文字" : "")
-      : "你的回答";
+      : "文字";
     const skip =
-      questions.length > 1 ? "跳过整组，不提交之前的选择" : "跳过本次提问";
-    instructions = `回答 /answer ${id} ${hint}\n${skip} /deny ${id}`;
+      questions.length > 1
+        ? "发“跳过”将跳过整组，之前的回答也不提交。"
+        : "也可发“跳过”。";
+    instructions = "直接回复" + hint + "。" + skip;
   } else {
     if (!Object.hasOwn(approvals, kind) || !request.details?.trim()) return;
-    heading = "请求审批 · " + approvals[kind];
+    prefix = "本机 Codex · " + approvals[kind] + "\n";
     if (request.reason) lines.push("原因：" + request.reason);
     lines.push(request.details);
-    const scope = kind === "permissions" ? "允许本轮" : "仅允许这次";
+    const scope = kind === "permissions" ? "本轮有效" : "仅限这次";
     const warning =
       kind === "confirm"
         ? "仅将决定传给桌面任务，不授予系统权限。"
         : "可能超出当前沙箱。请核对以上全部内容。";
-    instructions = `${warning}\n${scope} /approve ${id}\n拒绝 /deny ${id}`;
+    instructions =
+      warning + "\n回“拒绝”或复制下一行批准（" + scope + "）\n同意" + id;
   }
   if (!lines.every(validText)) return;
   const body = lines.join("\n").replaceAll("\r\n", "\n");
@@ -69,16 +70,29 @@ function card(request, id, index, weixin) {
     )
   )
     return;
-  const literal = weixin ? "\x60\x60\x60\n" + body + "\n\x60\x60\x60" : body;
-  const text = `本机 Codex · ${heading} · ${id}\n${literal}\n\n${instructions}\n请单独发文字，从首次发送起最多 5 分钟有效。/pending 查看`;
+  const literal =
+    weixin && kind !== "input"
+      ? "\x60\x60\x60\n" + body + "\n\x60\x60\x60"
+      : body;
+  const text = `${prefix}${literal}\n\n${instructions}`;
   if ([...text].length <= 1800) return text;
 }
 
-export const isInteractionCommand = (cmd) =>
-  ["/pending", "/answer", "/approve", "/deny"].includes(cmd);
+export function interactionReply(text, pending) {
+  if (/^(?:查看请求|show request)$/i.test(text)) return { kind: "show" };
+  if (
+    pending &&
+    (pending.question ? /^(?:跳过|skip)$/i : /^(?:拒绝|deny)$/i).test(text)
+  )
+    return { kind: "decline" };
+  const grant = /^(?:同意|approve) *(\d{6})$/i.exec(text);
+  if (grant) return { kind: "approve", id: grant[1] };
+  if (pending?.question && text && !/^\/[a-z][\w-]*(?:\s|$)/i.test(text))
+    return { kind: "answer", value: text };
+}
 
 // Exactly one live prompt per owner DM. Each request lives for at most the
-// active turn. Only an explicit, fresh typed command can consume its number.
+// active turn. Only an explicit, fresh typed approval can consume its number.
 export class Interactions {
   #tail = Promise.resolve();
   #end = new AbortController();
@@ -115,8 +129,40 @@ export class Interactions {
   }
   get pending() {
     const p = this.#current;
-    if (!p || p.signal.aborted || Date.now() >= p.until) return;
+    if (!p || p.signal.aborted) return;
     return p;
+  }
+  #fresh(m, opened) {
+    // QQ timestamps can have only second precision.
+    if (this.service.identity.startsWith("qq:"))
+      opened = Math.floor(opened / 1000) * 1000;
+    return m.reply && (m.receivedAt == null || m.receivedAt >= opened);
+  }
+  // A real contribution gives the task a fresh QQ reply window and budget.
+  // Unrelated messages such as /status must never move its reply target.
+  #useMessage(m) {
+    this.stopTyping?.();
+    this.stopTyping = undefined;
+    this.message = m;
+    this.sequence = 1;
+  }
+  setSteer(send) {
+    const opened = Date.now();
+    const available = () =>
+      !this.signal.aborted &&
+      this.steer === steer &&
+      !this.pending &&
+      !this.reserved;
+    const steer = async (m, text) => {
+      await this.check();
+      if (!available() || !this.#fresh(m, opened)) return false;
+      const { message, sequence } = this;
+      if (!(await send(text))) return false;
+      if (available() && this.message === message && this.sequence === sequence)
+        this.#useMessage(m);
+      return true;
+    };
+    this.steer = steer;
   }
   request(request, cancel) {
     const signal = cancel
@@ -128,19 +174,21 @@ export class Interactions {
       const input = request.kind === "input";
       if (!input && !this.allowApprovals) return null;
       const count = input ? request.questions?.length : 1;
-      if (!count || count > 8 || this.#issued.size + count > 32) return null;
+      if (!count) return null;
       const answers = [];
       for (let i = 0; i < count; i++) {
         await this.check();
         if (signal.aborted) return null;
         const weixin = this.service.identity.startsWith("weixin:");
         let id;
-        do {
-          id = String(
-            weixin ? randomInt(100000, 550000) : randomInt(550000, 1000000),
-          );
-        } while (this.#issued.has(id));
-        this.#issued.add(id);
+        if (!input) {
+          do {
+            id = String(
+              weixin ? randomInt(100000, 550000) : randomInt(550000, 1000000),
+            );
+          } while (this.#issued.has(id));
+          this.#issued.add(id);
+        }
         const text = card(request, id, i, weixin);
         if (!text || this.remaining < 2) return null;
         this.stopTyping?.();
@@ -165,62 +213,47 @@ export class Interactions {
   }
   async #ask(prompt, signal) {
     const { promise, resolve } = Promise.withResolvers();
-    const deadline = new AbortController();
-    const expire = () => {
-      resolve();
-      deadline.abort();
-    };
-    const timer = setTimeout(() => {
-      this.expired = true;
-      expire();
-    }, ttl);
-    const p = { ...prompt, resolve, until: Date.now() + ttl, signal };
-    signal.addEventListener("abort", expire, { once: true });
+    const cancel = () => resolve();
+    const p = { ...prompt, resolve, opened: Date.now(), signal };
+    signal.addEventListener("abort", cancel, { once: true });
     try {
-      const sent = this.service.send(prompt.text, this.reply, deadline.signal, {
+      const sent = this.service.send(prompt.text, this.reply, signal, {
         sequence: this.sequence++,
         literal: true,
         ...(this.desktop && { proactive: true }),
       });
       await Promise.race([sent, promise]);
-      if (deadline.signal.aborted || Date.now() >= p.until) return;
+      if (signal.aborted) return;
       this.#current = p;
       return await promise;
     } finally {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", expire);
+      signal.removeEventListener("abort", cancel);
       this.#current = undefined;
     }
   }
-  async command(m, cmd, arg) {
+  async respond(m, reply) {
     const p = this.pending;
     if (!p) return "当前没有待回答或待审批的请求。";
     await this.check();
     if (p !== this.pending) return "请求已失效。";
-    if (cmd === "/pending") return p.text;
-    const match = /^(\d{6})(?:\s+([\s\S]+))?$/.exec(arg);
-    if (match?.[1] !== p.id || !m.reply)
-      return "编号不匹配或已过期。发 /pending 查看当前请求。";
-    let value = match[2];
+    if (reply.kind === "show") return p.text;
+    if (!this.#fresh(m, p.opened))
+      return "这条消息早于当前请求。发“查看请求”重新核对。";
+    let value = reply.value;
     const q = p.question;
-    if (cmd === "/deny" && !value) value = null;
-    else if (cmd === "/approve" && !q && !value) value = true;
-    else if (cmd === "/answer" && q && value) {
+    if (reply.kind === "decline") value = null;
+    else if (reply.kind === "approve" && !q && reply.id === p.id) value = true;
+    else if (reply.kind === "answer" && q && value) {
       if ([...value].length > 1000) return "回答限 1,000 字符，请缩短后重发。";
       if (q.options?.length) {
-        const option = /^\d+$/.test(value)
-          ? q.options[Number(value) - 1]
-          : q.options.find((o) => o.label === value);
+        const byNumber = /^\d+$/.test(value) && q.options[Number(value) - 1];
+        const option = byNumber || q.options.find((o) => o.label === value);
         if (option) value = option.label;
-        else if (!q.isOther || /^\d+$/.test(value))
-          return "请按 /pending 中的选项序号回答。";
+        else if (!q.isOther)
+          return "请直接回复选项序号。发“查看请求”重看选项。";
       }
-    } else return "指令与请求不符。发 /pending 查看用法。";
-    // A fresh reply context avoids consuming the original QQ message's
-    // limited reply budget. Never substitute a later unrelated DM.
-    this.message = m;
-    this.stopTyping = undefined;
-    this.sequence = 1;
+    } else return "回复与当前请求不匹配。发“查看请求”重新核对。";
+    this.#useMessage(m);
     this.#current = undefined;
     p.resolve(value);
   }

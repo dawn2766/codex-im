@@ -35,7 +35,7 @@ for (const channel of ["qq", "weixin"]) {
       " keeps local turns and approved DM exports separate from Dot across restart",
     async (t) => {
       const workspace = await isolate(t);
-      const cfg = { workspace, filesEnabled: true };
+      const cfg = { workspace };
       const path = "成果.pdf";
       const bytes = Buffer.from("%PDF-1.7\nfixture");
       await writeFile(join(workspace, path), bytes);
@@ -67,13 +67,14 @@ for (const channel of ["qq", "weixin"]) {
               text,
               remember,
               _,
-              { interact, allowApprovals, ...options },
+              { interact, onSteer, allowApprovals, ...options },
             ) {
               local.push({
                 thread,
                 text,
                 options,
                 questions: typeof interact,
+                followUps: typeof onSteer,
                 allowApprovals,
               });
               if (!thread) await remember("local-thread");
@@ -140,6 +141,7 @@ for (const channel of ["qq", "weixin"]) {
           thread: undefined,
           options: settings,
           questions: "function",
+          followUps: "function",
           allowApprovals: false,
         },
         {
@@ -147,6 +149,7 @@ for (const channel of ["qq", "weixin"]) {
           thread: "local-thread",
           options: { ...settings, permission: "read-only" },
           questions: "function",
+          followUps: "function",
           allowApprovals: false,
         },
       ]);

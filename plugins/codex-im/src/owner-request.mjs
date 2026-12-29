@@ -20,7 +20,6 @@ const options = {
 };
 const rendezvous = (name) => channelName(name) + ".owner.json";
 const handshake = 10_000;
-const lifetime = 5 * 60_000 + 15_000;
 function address(name, id) {
   if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id))
     throw Error("Invalid owner listener.");
@@ -45,16 +44,23 @@ function result(kind, { status, answer }) {
   throw Error("Invalid owner response.");
 }
 
-// Bound wall time even if the peer drips an incomplete frame.
-function guard(socket) {
+// Bound only the handshake and frame transfers. Waiting for a person has
+// no deadline. A partial frame must still close even if bytes trickle in.
+function transferTimer(socket) {
   const expire = () => socket.destroy();
-  let timer = setTimeout(expire, handshake).unref();
-  socket.on("error", expire);
-  socket.once("close", () => clearTimeout(timer));
-  return () => {
-    clearTimeout(timer);
-    timer = setTimeout(expire, lifetime).unref();
+  let timer;
+  const start = () => {
+    timer ??= setTimeout(expire, handshake).unref();
   };
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  socket.on("error", expire);
+  socket.once("end", expire);
+  socket.once("close", clear);
+  start();
+  return { start, clear };
 }
 
 // One newline-delimited JSON message per direction. A half-close cancels
@@ -100,14 +106,15 @@ export async function listenOwner(name, handler, signal) {
   });
   server.on("secureConnection", async (socket) => {
     const cancel = new AbortController();
-    const waiting = guard(socket);
+    const timer = transferTimer(socket);
     socket.once("close", () => cancel.abort());
     try {
       const input = request(await receive(socket));
-      waiting();
+      timer.clear();
       const value = await handler(input, cancel.signal);
-      if (!socket.destroyed)
-        socket.end(JSON.stringify(result(input.kind, value)) + "\n");
+      if (socket.destroyed) return;
+      timer.start();
+      socket.end(JSON.stringify(result(input.kind, value)) + "\n");
     } catch {
       socket.destroy();
     }
@@ -154,9 +161,10 @@ export async function askOwner(name, input, { signal } = {}) {
     checkServerIdentity: () => undefined,
     pskCallback: () => ({ identity: name, psk: Buffer.from(key, "hex") }),
   });
-  const waiting = guard(socket);
+  const timer = transferTimer(socket);
   socket.once("secureConnect", () => {
-    waiting();
+    timer.clear();
+    socket.once("data", timer.start);
     socket.write(JSON.stringify(prompt) + "\n");
   });
   try {

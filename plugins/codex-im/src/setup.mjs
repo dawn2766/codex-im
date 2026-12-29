@@ -262,7 +262,7 @@ export async function persistSetup({ prior, next, channel, auth }) {
 const defaultOps = {
   read: config,
   lock: async () => {
-    // Setup can change the shared project and export root; neither channel may
+    // Setup can change the shared project. Neither channel may
     // keep a stale permission snapshot during changes.
     const unlockQQ = await acquire("qq");
     try {
@@ -317,17 +317,12 @@ export async function runSetup({
       say("请选择：" + values.join(" / "));
     }
   };
-  const directory = async (
-    label,
-    previous,
-    { customFileRoot = false, sendOnly = false } = {},
-  ) => {
+  const directory = async (label, previous) => {
     for (;;) {
       const v =
         (await ask(label + (previous ? " [" + previous + "]" : ""))).trim() ||
         previous;
-      if (customFileRoot && (!v || v === "=")) return "";
-      if (sendOnly && v === "-") return "";
+      if (v === "-") return "";
       if (!v) {
         say("未选择项目目录。");
         continue;
@@ -336,7 +331,7 @@ export async function runSetup({
         return await api.dir(v.replace(/^"(.*)"$/, "$1"));
       } catch {
         say(
-          "请选择现有项目或独立导出目录的绝对路径，不可选磁盘根目录、整个用户目录或普通文件。",
+          "请选择现有项目目录的绝对路径，不可选磁盘根目录、整个用户目录或普通文件。",
         );
       }
     }
@@ -365,7 +360,6 @@ export async function runSetup({
     const workspace = await directory(
       "Codex 工作区绝对路径（回车确认所示目录；输入 - 仅发通知）",
       suggestion,
-      { sendOnly: true },
     );
     let codexPath = prior.codexPath || "";
     if (workspace) {
@@ -395,21 +389,22 @@ export async function runSetup({
     }
     let permission = PERMISSIONS.includes(old.permission)
       ? old.permission
-      : "read-only";
+      : defaults[chan].permission;
     let prompt = promptText(old.prompt);
-    let groupPrompt = promptText(old.groupPrompt);
-    let fileRoot = prior.fileRoot || "";
-    let filesEnabled = prior.filesEnabled === true;
+    let groupPrompt = chan === "qq" ? promptText(old.groupPrompt) : undefined;
     say(
-      "权限 " +
+      "私聊权限 " +
         permission +
         " · 身份提示词" +
-        (prompt ? "已设置" : "未设置") +
-        " · 文件发送 " +
-        (filesEnabled ? "已启用" : "关闭") +
-        "。不会自动发送文件。",
+        (prompt ? "已设置" : "未设置"),
     );
-    if (await yes("更改此渠道的私聊权限、私聊身份或群聊身份提示词？")) {
+    if (permission === "danger-full-access")
+      say("完全访问允许本人私聊直接执行命令、联网和修改工作区外的文件。");
+    const editProfile =
+      chan === "qq"
+        ? "修改私聊权限、私聊身份或 QQ 群身份？"
+        : "修改私聊权限或私聊身份？";
+    if (await yes(editProfile)) {
       permission =
         PERMISSIONS[
           Number(
@@ -434,40 +429,14 @@ export async function runSetup({
         )
       ).trim();
       if (entered) prompt = entered === "-" ? "" : promptText(entered);
-      const shared = (
-        await ask(
-          (chan === "qq"
-            ? "QQ 群聊身份提示词"
-            : "微信群聊身份提示词预设（目前仅支持私聊）") +
-            "（本渠道所有群共用，最多 2000 字，回车保留，输入 - 清除）",
-        )
-      ).trim();
-      if (shared) groupPrompt = shared === "-" ? "" : promptText(shared);
-    }
-    // Migrated v0.1 installations never gain file egress implicitly.
-    const fileChoice = await pick(
-      "允许按本人明确要求发送本机原生文件？1 关闭 / 2 开启",
-      ["1", "2"],
-      filesEnabled ? "2" : "1",
-    );
-    filesEnabled = fileChoice === "2";
-    if (filesEnabled) {
-      fileRoot = workspace
-        ? await directory(
-            "允许发送文件的目录（回车保留，= 表示随工作区：" + workspace + "）",
-            fileRoot,
-            { customFileRoot: true },
+      if (chan === "qq") {
+        const shared = (
+          await ask(
+            "QQ 群聊身份提示词（所有群共用，最多 2000 字，回车保留，输入 - 清除）",
           )
-        : await directory(
-            "仅通知模式：请填写明确授权的文件发送目录",
-            fileRoot,
-            {},
-          );
-      say(
-        "文件仅可从 " +
-          (fileRoot || workspace) +
-          " 内选取。开启此功能不等于同意自动发送。",
-      );
+        ).trim();
+        if (shared) groupPrompt = shared === "-" ? "" : promptText(shared);
+      }
     }
     if (permission === "workspace-write")
       say("工作区内可以直接改文件。请只绑定可信私聊。");
@@ -476,10 +445,12 @@ export async function runSetup({
       ...prior,
       workspace,
       codexPath,
-      fileRoot,
-      filesEnabled,
-      fileMaxMiB: prior.fileMaxMiB ?? defaults.fileMaxMiB,
-      [chan]: { ...old, permission, prompt, groupPrompt },
+      [chan]: {
+        ...old,
+        permission,
+        prompt,
+        ...(chan === "qq" ? { groupPrompt } : {}),
+      },
     };
     if (old.permission !== permission || old.prompt !== prompt)
       next[chan].settingsEpoch = randomUUID();
@@ -493,20 +464,21 @@ export async function runSetup({
         };
     }
     if (
-      ((prior.workspace && prior.workspace !== workspace) ||
-        (prior.fileRoot && prior.fileRoot !== fileRoot) ||
-        ((prior.filesEnabled === true) !== filesEnabled && prior.workspace)) &&
+      prior.workspace &&
+      prior.workspace !== workspace &&
       (paired || (await api.paired(chan === "qq" ? "weixin" : "qq", prior))) &&
-      !(await yes(
-        "工作区和文件发送设置是两个渠道共享的；确认修改？更新后请重新启动所需监听器。",
-      ))
+      !(await yes("两个渠道共用工作区，确认修改？更新后请重新启动所需监听器。"))
     )
       throw abortError();
     const rebind = paired ? await yes("替换现有绑定？回车保留当前主人") : true;
     if (old.allowApprovals === true && !rebind)
-      say("此渠道已开启私聊审批。请核对编号和详情后再批准单次操作或本轮额外权限。");
+      say(
+        "此渠道已开启私聊审批。请核对编号和详情后再批准单次操作或本轮额外权限。",
+      );
     else
-      say("私聊审批默认关闭，换绑后需重新开启。可在本机「私聊设置」中按渠道确认开启。");
+      say(
+        "私聊审批默认关闭，换绑后需重新开启。可在本机「私聊设置」中按渠道确认开启。",
+      );
     let auth;
     if (rebind) {
       signal?.throwIfAborted();

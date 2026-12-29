@@ -3,14 +3,8 @@ import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import {
-  channelName,
-  file,
-  codexHome,
-  defaultWorkspace,
-  MAX_FILE_MIB,
-} from "./config.mjs";
-import { sameOrInside, scopedDirectory } from "./permissions.mjs";
+import { channelName, file, codexHome, MAX_FILE_MIB } from "./config.mjs";
+import { sameOrInside } from "./permissions.mjs";
 
 export class FileSelectionError extends Error {}
 const MiB = 1024 * 1024;
@@ -75,13 +69,6 @@ export function transferSignal(signal) {
   const deadline = AbortSignal.timeout(FILE_TRANSFER_MS);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
-export const fileLimitMiB = (cfg, channel) => {
-  channelName(channel);
-  const cap = cfg.fileMaxMiB ?? MAX_FILE_MIB;
-  if (!Number.isSafeInteger(cap) || cap < 1 || cap > MAX_FILE_MIB)
-    throw Error(`fileMaxMiB must be an integer from 1 to ${MAX_FILE_MIB}.`);
-  return cap;
-};
 // Yield between blocks so a large checksum does not stall the chat listener.
 export async function fileDigests(bytes, signal, ...algorithms) {
   const hashes = algorithms.map((name) => createHash(name));
@@ -130,17 +117,20 @@ export function validFilenameRequest(s) {
     /[\x00-\x1f\x7f]/u.test(s)
   )
     throw Error("Provide one ordinary file path.");
-  if (
-    process.platform === "win32" &&
-    (/^[\\/]{2}/.test(s) || s.replace(/^[a-z]:/i, "").includes(":"))
-  )
-    throw Error(
-      "Network/device and alternate-stream file paths are not supported.",
-    );
+  if (process.platform === "win32") {
+    // D:file.txt may resolve against the drive's current directory.
+    if (/^[a-z]:(?![\\/])/i.test(s))
+      throw Error(
+        "Use an absolute path or a workspace-relative path without a drive letter.",
+      );
+    if (/^[\\/]{2}/.test(s) || s.replace(/^[a-z]:/i, "").includes(":"))
+      throw Error(
+        "Network/device and alternate-stream file paths are not supported.",
+      );
+  }
   return s;
 }
-// Only a locally enabled export root may be used. Capture and validate the bytes
-// once before any provider request; pass a descriptor, never a provider-side path.
+// Only owner DMs use this path. Capture the bytes once before provider requests.
 export async function readExport(
   cfg,
   channel,
@@ -160,125 +150,77 @@ export async function readExport(
     );
   }
 }
-const absoluteParts = (x) => path.relative(path.parse(x).root, x);
-// Only the dedicated IM subtree can be exported from CODEX_HOME. The exception
-// applies to the parent, never to sensitive paths inside that workspace.
-async function exportScope(configuredRoot, root) {
-  const home = await realpath(codexHome()).catch(() => codexHome());
-  const im = path.join(home, "im");
-  const spelling = sameOrInside(defaultWorkspace(), configuredRoot)
-    ? defaultWorkspace()
-    : im;
-  if (sameOrInside(spelling, configuredRoot) && sameOrInside(im, root)) {
-    let dir = spelling;
-    for (const part of [
-      "",
-      ...path.relative(dir, configuredRoot).split(path.sep),
-    ]) {
-      dir = path.join(dir, part);
-      if ((await lstat(dir)).isSymbolicLink())
-        throw Error("Linked IM export root.");
-    }
-    if (!sensitive(path.relative(im, root))) return im;
-  } else if (
-    !sameOrInside(codexHome(), configuredRoot) &&
-    !sameOrInside(home, root) &&
-    !sensitive(absoluteParts(configuredRoot)) &&
-    !sensitive(absoluteParts(root))
-  ) {
-    return path.parse(root).root;
-  }
-  throw Error("Cannot export from a credential or metadata directory.");
-}
-export async function exportDirectory(cfg) {
-  if (cfg.filesEnabled !== true)
-    throw Error(
-      "File sending is not enabled. Run local setup and choose an export directory.",
-    );
-  const configuredRoot = path.resolve(
-    validFilenameRequest(cfg.fileRoot || cfg.workspace),
-  );
-  const root = await scopedDirectory(cfg.fileRoot || cfg.workspace);
-  const lexicalPrivate = path.resolve(path.dirname(file("config.json")));
-  const secretDir = await realpath(lexicalPrivate).catch(() => lexicalPrivate);
-  const scope = await exportScope(configuredRoot, root);
-  if (sameOrInside(secretDir, root))
-    throw Error(
-      "Export roots in credential, metadata or Codex IM private-state directories are not allowed.",
-    );
-  return { configuredRoot, root, lexicalPrivate, secretDir, scope };
-}
-async function selectExport(cfg, channel, request, image, video) {
-  const { configuredRoot, root, lexicalPrivate, secretDir, scope } =
-    await exportDirectory(cfg);
-  const raw = validFilenameRequest(request);
-  // A configured root may be spelled through the OS's own directory alias
-  // (e.g. Windows temporary directory junction). Map only an absolute path
-  // lexically under that configured root; arbitrary aliases outside stay denied.
-  const requested = path.resolve(root, raw);
-  const candidateWithinSpelling =
-    path.isAbsolute(raw) && sameOrInside(configuredRoot, requested);
-  let candidate = candidateWithinSpelling
-    ? path.join(root, path.relative(configuredRoot, requested))
-    : requested;
+// A workspace is a base for relative paths, not a boundary for owner DMs.
+// Check both spellings, including aliases of private application directories.
+function checkLocation(candidate, home, privateDir) {
+  if (sameOrInside(privateDir, candidate))
+    throw Error("Codex IM private state cannot be sent.");
+  const workspace = path.join(home, "im");
+  const inCodex = sameOrInside(home, candidate);
+  const base = inCodex ? workspace : path.parse(candidate).root;
   if (
-    candidate === root ||
-    !sameOrInside(root, candidate) ||
-    sensitive(path.relative(root, candidate))
+    (inCodex && !sameOrInside(workspace, candidate)) ||
+    sensitive(path.relative(base, candidate))
   )
-    throw Error(
-      "File is outside the approved export directory or is a restricted credential/metadata file.",
-    );
+    throw Error("Cannot send a credential or metadata file.");
+}
 
-  if (
-    sameOrInside(secretDir, candidate) ||
-    sameOrInside(lexicalPrivate, candidate)
-  )
-    throw Error("Codex IM private state cannot be exported.");
+async function selectExport(cfg, channel, request, image, video) {
+  channelName(channel);
+  // Windows “Copy as path” includes quotes around the selected path.
+  const raw = validFilenameRequest(
+    typeof request === "string"
+      ? request.replace(/^"([^"]+)"$/, "$1")
+      : request,
+  );
+  const workspace = cfg.workspace;
+  if (!path.isAbsolute(raw) && !path.isAbsolute(workspace || ""))
+    throw Error("Use an absolute file path when no workspace is set.");
+  const requested = path.resolve(workspace || "", raw);
+  validFilenameRequest(requested);
+  const privateDir = path.resolve(path.dirname(file("config.json")));
+  const home = codexHome();
+  checkLocation(requested, home, privateDir);
   try {
-    const actual = await realpath(candidate);
-    if (
-      actual === root ||
-      !sameOrInside(root, actual) ||
-      sensitive(path.relative(scope, actual)) ||
-      (scope === path.parse(root).root && sameOrInside(codexHome(), actual)) ||
-      sameOrInside(secretDir, actual)
-    )
-      throw Error(
-        "File resolves outside the approved directory or to restricted data.",
-      );
-    // Reject links/junctions on the selected path (including links within the root),
-    // not just a final link. Preserve the explicit filename in native messages.
-    let cursor = root;
-    for (const segment of path.relative(root, candidate).split(path.sep)) {
-      cursor = path.join(cursor, segment);
+    const [actual, realHome, realPrivate] = await Promise.all([
+      realpath(requested),
+      realpath(home).catch(() => home),
+      realpath(privateDir).catch(() => privateDir),
+    ]);
+    checkLocation(actual, realHome, realPrivate);
+    // A configured workspace may itself be an OS directory alias. Reject
+    // links below it, including a redirected default IM workspace.
+    let cursor =
+      workspace && sameOrInside(workspace, requested)
+        ? path.resolve(workspace)
+        : path.parse(requested).root;
+    if (sameOrInside(home, requested)) cursor = home;
+    for (const part of path.relative(cursor, requested).split(path.sep)) {
+      cursor = path.join(cursor, part);
       if ((await lstat(cursor)).isSymbolicLink())
-        throw Error("Symbolic links/junctions cannot be exported.");
+        throw Error("Symbolic links/junctions cannot be sent.");
     }
-    candidate = actual;
-    const before = await lstat(candidate);
+    const before = await lstat(actual);
     if (!before.isFile() || before.nlink > 1)
       throw Error(
         "Choose an ordinary file (not a directory, device, or hard link).",
       );
-    const cap = fileLimitMiB(cfg, channel);
-    if (image && !previewCandidate(path.basename(candidate), before.size))
+    if (image && !previewCandidate(path.basename(actual), before.size))
       throw Error(
         "Choose a static PNG or JPEG up to 20 MiB with a name up to 255 UTF-8 bytes.",
       );
-    if (
-      video &&
-      !videoCandidate(path.basename(candidate), before.size, channel)
-    )
+    if (video && !videoCandidate(path.basename(actual), before.size, channel))
       throw Error(
         channel === "qq"
           ? "Choose an MP4 video up to 30 MB or send the original file."
-          : "Choose an MP4 video within the export limit.",
+          : "Choose an MP4 video up to 200 MiB.",
       );
-    if (before.size > cap * MiB || before.size < 1)
-      throw Error(`File must contain 1 byte to ${cap} MiB for this channel.`);
+    if (before.size > MAX_FILE_MIB * MiB || before.size < 1)
+      throw Error(
+        `File must contain 1 byte to ${MAX_FILE_MIB} MiB for this channel.`,
+      );
     const handle = await open(
-      candidate,
+      actual,
       constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
     );
     try {
@@ -308,18 +250,17 @@ async function selectExport(cfg, channel, request, image, video) {
         after.size !== now.size ||
         after.mtimeMs !== now.mtimeMs ||
         after.ctimeMs !== now.ctimeMs ||
-        (await realpath(candidate)) !== actual
+        (await realpath(requested)) !== actual
       )
         throw Error("File changed during reading. Select the finalized file.");
       if (video && !isMP4Video(data))
         throw Error("Choose an MP4 containing a video track and media data.");
-      return { name: path.basename(candidate), bytes: data };
+      return { name: path.basename(actual), bytes: data };
     } finally {
       await handle.close();
     }
   } catch (e) {
-    if (e.code)
-      throw Error("File cannot be opened from the approved export directory.");
+    if (e.code) throw Error("Could not open the selected local file.");
     throw e;
   }
 }

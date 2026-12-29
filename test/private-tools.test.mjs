@@ -101,7 +101,7 @@ test("/tools is owner-only, reads MCP on demand and never attributes local tools
   await send("/engine dot");
   const remote = await send("/tools");
   assert.match(remote, /Dot 主会话/);
-  assert.match(remote, /\/jobs/);
+  assert.match(remote, /定时请求由 Dot 处理/);
   assert.doesNotMatch(remote, /im_send|calendar|im_status/);
   assert.equal(codex.mcpTools.mock.callCount(), 2);
 });
@@ -124,7 +124,7 @@ test("private chat explains provider errors without forwarding the response", as
   }
 });
 
-test("MCP lookup failure and disabled exports do not leak local data", async (t) => {
+test("MCP lookup failure and an unavailable file transport do not leak local data", async (t) => {
   const { codex, send, prepared } = setup(t, {
     prepareFile: undefined,
     permission: "danger-full-access",
@@ -135,10 +135,10 @@ test("MCP lookup failure and disabled exports do not leak local data", async (t)
   const text = await send("/tools");
   assert.match(text, /完全权限/);
   assert.match(text, /可读写工作区外文件并联网/);
-  assert.match(text, /文件导出已关闭/);
+  assert.match(text, /无法发送文件/);
   assert.match(text, /暂时无法查询 MCP/);
   assert.doesNotMatch(text, /private|token|im_send_file/);
-  assert.match(await send("请把周报发我"), /开启文件导出/);
+  assert.match(await send("请把周报发我"), /无法发送文件/);
   assert.equal(prepared.length, 0);
 });
 

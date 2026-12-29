@@ -6,9 +6,9 @@ The optional per-user Windows companion provides standalone access. It runs with
 
 > **Using 0.4.0 or earlier?** [Migrate your settings and bindings](../README.en.md#migration) and remove the old shortcuts before installing. The new desktop manager uses a separate installation path and private directory.
 
-1. Download `Codex-IM-Desktop-<version>-Windows.zip` from [Releases](https://github.com/dawn2766/codex-im/releases). Its `.sha256` is provided as a separate asset.
+1. Download [`Codex-IM-Desktop-0.17.0-Windows.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.0/Codex-IM-Desktop-0.17.0-Windows.zip). The [0.17.0 release page](https://github.com/dawn2766/codex-im/releases/tag/v0.17.0) includes its `.sha256` checksum.
 2. Extract **the whole ZIP** before double-clicking **Install Codex IM.vbs**. Confirm the per-user install. It fetches the exact locked dependencies from the public npm registry with integrity validation and installation scripts disabled.
-3. Open **Codex IM** from Start or the desktop. Check your workspace, private permissions and separate [QQ group permissions](../README.en.md#qq-groups). Pair with your phone and start the desired listener. You may close the browser afterward. Your Windows session must stay logged in, awake and connected.
+3. Open **Codex IM** from Start or the desktop. Check your workspace, [private chat permissions](../README.en.md#commands) and separate [QQ group permissions](../README.en.md#qq-groups). **Owner DMs default to full access**, which permits local commands, network access and changes outside the workspace. Updates keep explicitly saved permissions. Pair with your phone and start the desired listener. You may close the browser afterward. Your Windows session must stay logged in, awake and connected.
 4. If you already use `listen qq` or `listen weixin` in a terminal, stop that listener yourself before switching its channel to the desktop manager. The installer never terminates unrelated processes. To send from Codex conversations, install or update the native Codex plugin as described in the [README](../README.en.md).
 
 **Installing or updating without shortcuts** is available starting in 0.15.0. Run `node .\setup\install.mjs --no-shortcuts` in the extracted folder instead of launching the graphical installer. This leaves existing shortcuts untouched. Open settings from Codex or run the installed `app\plugins\codex-im\desktop\windows\Launch.vbs` directly.
@@ -23,7 +23,7 @@ Open **Service & logs → Startup** to select one of three modes. Closing the se
 | **Start at Windows sign-in** | Restore accounts at sign-in, even with Codex closed. Choose this for unattended reminders, message reception or Dot. |
 | **Start manually** | Start each listener in **Connections** when needed. Switching to this mode leaves current listeners running. |
 
-In both automatic modes, start each account manually once in **Connections**. It joins the recovery list when ready. Selecting an automatic mode records the listeners currently running under this manager. Updates keep the saved sign-in or manual preference. Recovery includes previously approved full access.
+In both automatic modes, start each account manually once in **Connections**. It joins the recovery list when ready. Selecting an automatic mode records the listeners currently running under this manager. Updates keep the saved sign-in or manual preference. Recovery restores the account’s permissions, including full access.
 
 - Stop an account or quit the manager to pause reception until the next trigger.
 - After changing a binding, workspace, model or permission, review the new settings and manually restart the affected listener. Retries and automatic restarts during a settings save cannot update the saved authorization.
@@ -45,4 +45,4 @@ In Codex mode, a small helper waits for desktop window events and process exits.
 
 **Troubleshooting.** If Node cannot be found, install a supported Node.js with npm and rerun the installer. For dependency errors, check access to `registry.npmjs.org`. A network failure leaves any existing installation in place. Where Windows Script Host is disabled by policy, follow the organization's policy and use the documented CLI workflow instead. A machine that is off or asleep cannot receive messages via its local listener.
 
-**Release reproduction (maintainers).** Run `python scripts/package-desktop.py` from a clean checkout. The archive uses a reviewed input list, normalized text, deterministic ZIP metadata and an internal SHA-256 file manifest. On Windows, `node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.16.0-Windows.zip` exercises GUI bootstrap discovery, original-registry dependency setup, native shortcuts, updating an active test manager, independent restart and normal stop in temporary directories.
+**Release reproduction (maintainers).** Run `python scripts/package-desktop.py` from a clean checkout. The archive uses a reviewed input list, normalized text, deterministic ZIP metadata and an internal SHA-256 file manifest. On Windows, `node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.0-Windows.zip` exercises GUI bootstrap discovery, original-registry dependency setup, native shortcuts, updating an active test manager, independent restart and normal stop in temporary directories.

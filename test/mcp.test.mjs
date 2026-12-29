@@ -5,11 +5,12 @@ import { handle } from "../plugins/codex-im/src/mcp.mjs";
 import { FILE_TRANSFER_MS } from "../plugins/codex-im/src/files.mjs";
 import { ApiError } from "../plugins/codex-im/src/net.mjs";
 
-test("MCP leaves time for snapshot selection and final delivery around a large upload", async () => {
+test("MCP allows the longest local task to wait for the owner and covers large uploads", async () => {
   const manifest = JSON.parse(
     await readFile(new URL("../plugins/codex-im/.mcp.json", import.meta.url)),
   );
   const timeout = manifest.mcpServers["codex-im"].tool_timeout_sec;
+  assert.ok(timeout >= 180 * 60);
   assert.ok(timeout * 1000 >= FILE_TRANSFER_MS + 60_000);
 });
 

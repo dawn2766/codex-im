@@ -128,6 +128,7 @@ test("SDK uses second message argument, permits only fresh human C2C and no othe
           { ...m, senderIsBot: true },
           { ...m, timestamp: "2000-12-01T00:00:00Z" },
           m,
+          { ...m, messageId: "2", raw: { forwarded: true } },
         ])
           await cb({ data: "middleware" }, z);
       },
@@ -142,6 +143,16 @@ test("SDK uses second message argument, permits only fresh human C2C and no othe
       id: "1",
       text: "hey",
       reply: "1",
+      receivedAt: Date.parse(m.timestamp),
+      replyUntil: Date.parse(m.timestamp) + 55 * 60000,
+    },
+    {
+      sender: "owner",
+      id: "2",
+      text: "hey",
+      reply: "2",
+      forwarded: true,
+      receivedAt: Date.parse(m.timestamp),
       replyUntil: Date.parse(m.timestamp) + 55 * 60000,
     },
   ]);
@@ -263,6 +274,7 @@ test("iLink preserves int64 message ID, rejects groups/strangers/stale and attac
                 { ...m, group_id: "g" },
                 { ...m, create_time_ms: 1 },
                 m,
+                { ...m, message_id: 124, forwarded: true },
               ],
               get_updates_buf: "next",
             }).replaceAll(
@@ -284,6 +296,14 @@ test("iLink preserves int64 message ID, rejects groups/strangers/stale and attac
       text: "你好",
       reply: "ctx",
       receivedAt: now,
+    },
+    {
+      id: "124",
+      sender: "owner",
+      text: "你好",
+      reply: "ctx",
+      receivedAt: now,
+      forwarded: true,
     },
   ]);
   await assert.rejects(svc.send("hello"), /No reply context/);

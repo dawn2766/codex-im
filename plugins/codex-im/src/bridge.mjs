@@ -1,14 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { readState, save, stateFile } from "./config.mjs";
-import {
-  assertReplyWindow,
-  createJobs,
-  isJobCommand,
-  scheduledPrompt,
-} from "./jobs.mjs";
+import { assertReplyWindow, createJobs, scheduledPrompt } from "./jobs.mjs";
 import { ReplyPages } from "./replies.mjs";
-import { Interactions, isInteractionCommand } from "./interaction.mjs";
+import { Interactions, interactionReply } from "./interaction.mjs";
 import { withQuote } from "./message-text.mjs";
 import { imToolSchema, mentionsInterval } from "./im-tools.mjs";
 import {
@@ -53,23 +48,21 @@ const help = [
   "/engine default 恢复默认",
   "/dot 消息 仅这条发给 Dot",
   "",
-  "本机定时 · Dot 模式也可用指令",
-  "/remind 10m 休息",
-  "/schedule every 1m 3 讲一个笑话",
-  "/schedule daily 09:00 整理计划",
-  "/jobs 查看 · /cancel 编号 取消",
-  "/edit 编号 时间 [新正文]",
+  "本机定时 · 直接说",
+  "一分钟后提醒我喝水",
+  "每周五 17:00 整理周报",
+  "查看任务 · 把周报改到 16:00 · 取消周报",
   "",
   "本机 Codex",
   "/new 新建对话（未固定时）",
   "/stop 中断任务",
-  "/pending 查看待答问题或审批",
-  "/answer 编号 选项序号或文字",
-  "/approve 编号 同意 · /deny 编号 拒绝或跳过",
+  "任务执行中可直接发文字补充或追问。",
+  "收到问题，直接回序号或文字，也可发“跳过”。",
+  "审批请核对后复制“同意”开头的整行，或回“拒绝”。发“查看请求”重看。",
   "/more 继续阅读长回复",
-  "/file 相对路径 获取已授权的文件",
-  "/image 相对路径 直接查看 JPG、PNG 图片",
-  "/video 相对路径 发送 MP4 视频",
+  "/file 路径 取回文件（绝对路径或工作区相对路径）",
+  "/image 路径 预览 JPG、PNG 图片",
+  "/video 路径 发送 MP4 视频",
   "",
   "私聊设置 · 不带参数可查看选项",
   "/model 模型 ID",
@@ -96,10 +89,19 @@ const validators = {
   permission: permissionName,
 };
 const fileSent = "文件已发送到当前私聊。";
-const fileFailed = "未确认文件送达。请先核对收件记录、导出目录和文件大小。";
+const fileFailed = "未确认文件送达。请先核对收件记录、文件路径和大小。";
 
-// Only the incoming text can authorize a transfer. Ignore quoted examples
-// and refuse ambiguous instructions. /file remains the exact-path alternative.
+function standaloneText(m) {
+  return (
+    m.reply &&
+    !m.transcript &&
+    !m.forwarded &&
+    m.quote === undefined &&
+    !m.loadAttachments
+  );
+}
+
+// Ignore quoted examples and ambiguous instructions when inferring a file request.
 function fileRequest(text) {
   const input = text
     .normalize("NFKC")
@@ -118,7 +120,7 @@ function fileRequest(text) {
   )
     return;
   // A text request like "send me another explanation" should keep its
-  // conversation history even when the owner has enabled file export.
+  // conversation history without triggering a transfer.
   const deliverable =
     /文件|附件|截图|图片|照片|原图|图表|视频|报告|[周月日年简]报|文档|表格|幻灯片|演示稿|压缩包|脚本|源码|(?:整理|生成|导出|打包)(?:完成|好|完)?后|(?:\b(?:attachments?|files?|screenshots?|images?|pictures?|photos?|videos?|reports?|slides?|documents?|spreadsheets?|archives?|pdf|xlsx?|docx?|pptx?|csv|zip)|\.[a-z0-9]{1,10})\b/iu.test(
       input,
@@ -350,7 +352,7 @@ export class Bridge {
         "Codex IM: 本机 · " + (this.busy ? "执行中" : "就绪"),
         "对话" + session + " · " + permissions[permission],
         ...(this.interactions?.pending
-          ? ["正在等你处理，发 /pending 查看。"]
+          ? ["正在等你回复，发“查看请求”重看。"]
           : []),
         ...(activity ? [activity] : []),
         this.taskController ? "/stop 中断任务" : "/config 查看设置",
@@ -361,7 +363,9 @@ export class Bridge {
       this.permissionSummary(),
       "私聊审批 " + (this.allowApprovals ? "已开启" : "未开启"),
       "身份提示词 " + (prompt ? "已设置" : "未设置"),
-      "文件导出 " + (this.prepareFile ? "已开启" : "已关闭"),
+      ...(this.prepareFile
+        ? ["文件发送 · 支持本机绝对路径和工作区相对路径"]
+        : []),
     ].join("\n");
   }
   dotIssue() {
@@ -376,7 +380,9 @@ export class Bridge {
       return [
         "Dot 主会话 · 仅文字",
         this.dotIssue() || "可与 Dot 对话。工具由 Dot 主会话管理。",
-        ...(this.jobs ? ["本机定时指令仍可用，发 /jobs 查看。"] : []),
+        ...(this.jobs
+          ? ["定时请求由 Dot 处理。发 /engine codex 后可查看本机任务。"]
+          : []),
         "/engine codex 切回本机后发 /tools 查看本机工具。",
       ].join("\n");
     const capability = {
@@ -387,16 +393,16 @@ export class Bridge {
     const lines = [
       "本机 Codex · " + permissions[this.permission],
       capability,
-      "交互追问 /answer · 私聊审批" +
+      "问题直接回复 · 私聊审批" +
         (this.allowApprovals ? "已开启" : "未开启") +
-        " · /pending 查看",
+        " · 发“查看请求”重看",
       ...(this.jobs
-        ? ["im_status 状态与时间", "im_schedule 本机定时 · /jobs 管理"]
+        ? ["im_status 状态与时间", "im_schedule 本机定时 · 发「查看任务」管理"]
         : []),
       this.prepareFile
         ? (this.jobs ? "im_send_file 需本条明确要求 · " : "") +
           "/file 文件 · /image 图片 · /video 视频"
-        : "文件导出已关闭",
+        : "当前连接无法发送文件",
     ];
     try {
       const servers = (await this.codex.mcpTools()).filter(
@@ -515,20 +521,15 @@ export class Bridge {
       if (video)
         return descriptor
           ? "未确认视频送达，请先核对聊天记录。"
-          : "请检查导出目录和大小上限。视频需为 MP4，QQ 最多 30 MB。要发送原件可用 /file。";
+          : "请检查文件路径和大小。视频需为 MP4，QQ 最多 30 MB。要发送原件可用 /file。";
       return descriptor
         ? "未确认图片送达，请先核对聊天记录。"
-        : "请检查导出目录和大小上限。预览支持 20 MiB 以内的静态 JPG、PNG，原文件可用 /file 发送。";
+        : "请检查文件路径和大小。预览支持 20 MiB 以内的静态 JPG、PNG，原文件可用 /file 发送。";
     }
   }
   turnTools(m, text, controller, signal, stopTyping) {
     const check = this.guard(m, signal, controller);
-    const allowed =
-      !m.loadAttachments &&
-      !m.transcript &&
-      m.quote === undefined &&
-      this.prepareFile &&
-      fileRequest(text);
+    const allowed = standaloneText(m) && this.prepareFile && fileRequest(text);
     return {
       fileRequest: !!allowed,
       schedule: async (args) => {
@@ -565,9 +566,9 @@ export class Bridge {
         ].join("\n");
       },
       sendFile: async (path, format = "file") => {
-        if (!this.prepareFile) return "请先在电脑上开启文件导出。";
+        if (!this.prepareFile) return "当前连接无法发送文件。";
         if (!allowed)
-          return "本条消息未明确要求发送文件。可用 /file 相对路径。";
+          return "本条消息未明确要求发送文件。可用 /file 文件路径。";
         if (format === "video" && !allowed.video)
           return "本条消息未明确要求发送视频。";
         if (format === "image" && !allowed.image)
@@ -742,7 +743,10 @@ export class Bridge {
     )
       return Promise.resolve();
     this.queueSize++;
-    const op = this.receipts.then(() => this.record(m));
+    // Bind the message to the question or running turn seen on arrival.
+    const pending = this.interactions?.pending;
+    const steer = this.interactions?.steer;
+    const op = this.receipts.then(() => this.record(m, pending, steer));
     this.receipts = op
       .catch(() => {})
       .finally(() => {
@@ -750,7 +754,7 @@ export class Bridge {
       });
     return this.receipts.then(() => op);
   }
-  async record(m) {
+  async record(m, pending, steer) {
     if (this.signal?.aborted || (this.store.data.seen || []).includes(m.id))
       return;
     await this.store.update((s) => {
@@ -780,38 +784,44 @@ export class Bridge {
     const [cmd] = text.split(/\s+/, 1);
     const arg = text.slice(cmd.length).trim();
     if (cmd !== "/permission") this.confirmUntil = 0;
-    if (isInteractionCommand(cmd)) {
-      if (
-        m.transcript ||
-        m.quote !== undefined ||
-        m.loadAttachments ||
-        !m.reply
-      )
+    const localJob =
+      this.engine === "codex" &&
+      this.jobs?.matches(m, text, { readOnly: !!pending });
+    const response = interactionReply(text, pending);
+    if (
+      response &&
+      (this.engine === "codex" || response.kind === "approve") &&
+      !(response.kind === "answer" && localJob)
+    ) {
+      if (!standaloneText(m))
         return this.reply(
-          "请在原私聊单独发送文字指令，不要附带引用、附件或语音。",
+          "请在原私聊单独发送文字，不要转发或附带引用、附件、语音。",
           m.reply,
         );
-      if (!this.interactions)
-        return this.reply("当前没有待回答或待审批的请求。", m.reply);
       const interactions = this.interactions;
-      const response = await interactions.command(m, cmd, arg).catch(() => {
+      if (!pending)
+        return this.reply("当前没有待回答或待审批的请求。", m.reply);
+      if (pending !== interactions?.pending)
+        return this.reply("此请求已失效。发“查看请求”核对。", m.reply);
+      const hint = await interactions.respond(m, response).catch(() => {
         interactions.close();
         return "请求已失效。";
       });
-      if (response) return this.reply(response, m.reply, 1, cmd === "/pending");
+      if (hint) return this.reply(hint, m.reply, 1, response.kind === "show");
       if (interactions.desktop)
         return this.reply(
-          cmd === "/deny"
-            ? "已收到拒绝。"
-            : cmd === "/approve"
+          response.kind === "decline"
+            ? pending.question
+              ? "已跳过问题。"
+              : "已拒绝本次操作。"
+            : response.kind === "approve"
               ? "已收到本次确认，不更改系统权限。"
               : "已收到回答。",
           m.reply,
         );
       return;
     }
-    if (this.collecting && !isJobCommand(text) && this.collecting.add(m))
-      return;
+    if (this.collecting && !localJob && this.collecting.add(m)) return;
     if (m.loadAttachments) {
       this.confirmUntil = 0;
       if (this.engine === "dot" || cmd === "/dot")
@@ -872,35 +882,50 @@ export class Bridge {
       }
       return;
     }
-    // Dot retains natural-language messages. Explicit local commands remain
-    // available while using Dot or waiting for a foreground Codex turn.
-    if (this.jobs && !m.loadAttachments && isJobCommand(text)) {
+    if (localJob) {
       const receipt = await this.jobs.command(m, text);
       if (receipt) await this.reply(receipt, m.reply);
       return;
     }
-    if (this.busy)
+    if (pending && pending !== this.interactions?.pending)
+      return this.reply("原请求已结束，这条消息未提交。", m.reply);
+    if (steer && !pending && !text.startsWith("/") && standaloneText(m)) {
+      try {
+        if (this.interactions?.steer === steer && (await steer(m, text)))
+          return;
+        return this.reply("这条补充未发出，请核对当前任务。", m.reply);
+      } catch {
+        return this.reply("未确认本轮收到补充，请先核对任务结果。", m.reply);
+      }
+    }
+    if (this.busy) {
+      const waiting = this.interactions?.pending;
       return this.reply(
-        this.interactions?.pending
-          ? "正在等你处理请求。发 /pending 查看，或发 /stop 中断任务。"
+        waiting
+          ? waiting.question
+            ? "直接回序号或文字，或发“跳过”。发“查看请求”重看。"
+            : "请核对操作，复制并发送“同意”开头的整行，或回“拒绝”。发“查看请求”重看。"
           : this.taskController
             ? "已有任务在执行，请稍候或发 /stop 中断。"
             : "已有任务在执行，请稍候。",
         m.reply,
       );
+    }
     if (
       (cmd === "/file" || cmd === "/image" || cmd === "/video") &&
       this.engine === "codex"
     ) {
       if (!this.prepareFile)
-        return this.reply("请先在电脑上开启文件导出。", m.reply);
+        return this.reply("当前连接无法发送文件。", m.reply);
+      if (m.forwarded || m.quote !== undefined || m.transcript)
+        return this.reply("请单独发送文件指令和路径。", m.reply);
       if (!arg)
         return this.reply(
           cmd === "/image"
-            ? "/image 相对路径\n例如 /image 图表.png"
+            ? "/image 文件路径\n例如 /image 图表.png"
             : cmd === "/video"
-              ? "/video 相对路径\n例如 /video 片段.mp4"
-              : "/file 相对路径\n/image 图片.png 预览 · /video 视频.mp4 原生发送",
+              ? "/video 文件路径\n例如 /video 片段.mp4"
+              : "/file 绝对路径或工作区相对路径\n例如 /file 周报.pdf",
           m.reply,
         );
       this.begin(async (controller, signal) => {
@@ -959,7 +984,7 @@ export class Bridge {
           : {};
         if (m.loadAttachments || m.quote !== undefined)
           tools.referenceOnly = true;
-        if (!tools.referenceOnly && !m.transcript && m.reply) {
+        if (standaloneText(m)) {
           const interactions = new Interactions({
             service: this.service,
             message: m,
@@ -971,6 +996,7 @@ export class Bridge {
           this.interactions = interactions;
           tools.interact = (request, cancel) =>
             interactions.request(request, cancel);
+          tools.onSteer = (send) => interactions.setSteer(send);
           tools.allowApprovals = this.allowApprovals;
         }
         output = await this.codex.run(
@@ -1015,8 +1041,6 @@ export class Bridge {
           this.service.identity &&
         (!this.verifyConfig || (await this.verifyConfig()))
       ) {
-        if (this.interactions?.expired)
-          output = "有交互请求已超时，未提交回答或批准。\n\n" + output;
         await this.reply(
           this.pages.start("dm", output, this.interactions?.remaining),
           this.interactions?.reply ?? m.reply,

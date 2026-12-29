@@ -66,7 +66,11 @@ test("Codex mode uses the approved list, checks changed scopes and stays separat
     watch: async (on) => watched.push(on),
   });
   await s.set({ mode: "codex" });
-  assert.deepEqual(watched, [], "No helper before any listener has been approved");
+  assert.deepEqual(
+    watched,
+    [],
+    "No helper before any listener has been approved",
+  );
   Object.assign(running, scopes);
   await s.set({ mode: "codex" });
   assert.deepEqual(watched, [true]);
@@ -89,7 +93,9 @@ test("Codex mode uses the approved list, checks changed scopes and stays separat
 });
 test("when the desktop helper is unavailable the manual session and old preference survive", async () => {
   const { s, links, saved, running } = sample({
-    watch: async () => { throw Error("compiler unavailable"); },
+    watch: async () => {
+      throw Error("compiler unavailable");
+    },
   });
   await s.set({ mode: "manual" });
   running.qq = "owner-a";
@@ -268,20 +274,39 @@ test("an explicit plugin upgrade only migrates a matching, unedited startup scri
   t.after(() => rm(dir, { recursive: true, force: true }));
   const script = path.join(dir, "Codex IM Listener.vbs");
   const target = (v, base = dir) =>
-    path.join(base, "plugins", "cache", "codex-im-labs", "codex-im", v, "desktop", "windows", "Launch.vbs");
-  const old = target("0.9.0"), next = target("0.10.0");
+    path.join(
+      base,
+      "plugins",
+      "cache",
+      "codex-im-labs",
+      "codex-im",
+      v,
+      "desktop",
+      "windows",
+      "Launch.vbs",
+    );
+  const old = target("0.9.0"),
+    next = target("0.10.0");
   let prepared = 0;
   const upgrade = () => loginShortcut(true, next, dir, async () => prepared++);
   await upgrade();
   await assert.rejects(readFile(script), { code: "ENOENT" });
   await loginShortcut(true, old, dir);
   const previous = await readFile(script);
-  await assert.rejects(loginShortcut(true, next, dir, async () => {
-    throw Error("SDK unavailable");
-  }), /SDK unavailable/);
+  await assert.rejects(
+    loginShortcut(true, next, dir, async () => {
+      throw Error("SDK unavailable");
+    }),
+    /SDK unavailable/,
+  );
   assert.deepEqual(await readFile(script), previous);
-  await assert.rejects(loginShortcut(true, target("0.11.0", dir + "-other"), dir));
-  await writeFile(script, Buffer.concat([previous, Buffer.from("' edits", "utf16le")]));
+  await assert.rejects(
+    loginShortcut(true, target("0.11.0", dir + "-other"), dir),
+  );
+  await writeFile(
+    script,
+    Buffer.concat([previous, Buffer.from("' edits", "utf16le")]),
+  );
   await assert.rejects(upgrade());
   assert.equal(prepared, 0);
   await writeFile(script, previous);
@@ -293,8 +318,9 @@ test("an explicit plugin upgrade only migrates a matching, unedited startup scri
   await loginShortcut(false, next, dir);
 });
 
-test("scopes exclude QQ address changes, pin privileges and bindings, and require a local credential", async (t) => {
-  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+test("0.16 startup fingerprints survive upgrades and QQ alias edits but pin permissions and credentials", async (t) => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, stat, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const path = (await import("node:path")).default;
   const dir = await mkdtemp(path.join(tmpdir(), "codex-im-scope-"));
@@ -305,15 +331,41 @@ test("scopes exclude QQ address changes, pin privileges and bindings, and requir
     else process.env.CODEX_IM_HOME = old;
     await rm(dir, { recursive: true, force: true });
   });
-  const settings = { workspace: dir, qq: { owner: "fixture" } };
+  // Keep the 0.16 profile and key order independent of current defaults.
+  const qq = {
+    appId: "bot",
+    owner: "fixture",
+    groupReplies: true,
+    groupPermission: "workspace-write",
+    groups: [],
+    threadId: "",
+    engine: "codex",
+    permission: "read-only",
+    model: "",
+    effort: "",
+    prompt: "",
+  };
+  const settings = { workspace: dir, qq };
   const save = () =>
     writeFile(path.join(dir, "config.json"), JSON.stringify(settings));
   const auth = path.join(dir, "qq.auth.json");
   await save();
   assert.equal(await listenerFootprint("qq"), null);
   await writeFile(auth, "not a usable credential");
+  const { size, mtimeMs } = await stat(auth);
+  const legacy = (enabled, root, limit) =>
+    createHash("sha256")
+      .update(
+        JSON.stringify([size, mtimeMs, dir, "", enabled, root, limit, 60, qq]),
+      )
+      .digest("hex");
+  assert.equal(await listenerFootprint("qq"), legacy(false, "", 100));
+  settings.filesEnabled = true;
+  settings.fileRoot = path.join(dir, "reports");
+  settings.fileMaxMiB = 32;
+  await save();
   const first = await listenerFootprint("qq");
-  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal(first, legacy(true, settings.fileRoot, 32));
   settings.qq.groups = [{ id: "g", alias: "release" }];
   await save();
   assert.equal(await listenerFootprint("qq"), first);

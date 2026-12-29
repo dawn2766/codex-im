@@ -14,7 +14,7 @@ const E = {
   settings: "Private chats",
   groupNav: "Groups",
   groups: "Groups",
-  runtime: "Workspace & files",
+  runtime: "Workspace",
   diagnostics: "Service & logs",
   yourChannels: "Connections",
   checkStatus: "Check status",
@@ -22,30 +22,21 @@ const E = {
   manualShort: "Use existing bot",
   engine: "Default chat",
   setDot: "Connect Dot →",
-  modelHelp: "You can also enter a model ID.",
-  promptHelp: "Sent to the model for this chat only. Keep secrets out.",
+  promptHelp: "Only for this DM. Keep secrets out.",
   groupPrompt: "QQ group identity prompt",
-  groupPromptHelp:
-    "Shared by all QQ groups from the next reply or scheduled task. Clear to remove. QQ DMs and WeChat keep their own settings.",
-  wxGroupIntro:
-    "WeChat currently supports DMs only. You can save a preset for WeChat groups here. It won’t be used yet.",
-  wxGroupPrompt: "WeChat group identity prompt",
-  wxGroupPromptHelp:
-    "Shared by all WeChat groups. Clear to remove. WeChat DMs and QQ keep their own settings.",
-  groupPromptPh:
-    "You are the team's technical assistant. Start with a recommendation, then list open questions.",
+  groupPromptHelp: "Shared by all QQ groups. DMs are unaffected.",
+  wxGroupIntro: "WeChat supports private chats with the owner only.",
+  groupPromptPh: "Start with a recommendation, then list open questions.",
   groupReplies: "Reply to group mentions",
   replyHint:
-    "Anyone can ask questions and schedule tasks. Replies and task results are visible to everyone in the group.",
+    "Anyone can ask or schedule tasks. Results are visible to the group.",
   groupPermission: "Group access",
   groupWrite: "Workspace read & write",
   groupJobs: "Scheduled tasks",
-  jobsHint:
-    "Mention the bot and ask it to summarize progress every Friday. Keep QQ listening and allow proactive group posts.",
+  jobsHint: "Mention the bot and ask for a report every Friday at 17:00.",
   jobsExamples: "Commands",
   recentHint: "Last 24 hours",
-  scope:
-    "Local runtime and file settings apply to both channels. Dot does not use your local workspace.",
+  scope: "WeChat and QQ share these local Codex settings.",
   dotTitle: "Dot main conversation",
   dotIntro:
     "WeChat and QQ share one Dot conversation. Replies go back to the originating chat.",
@@ -85,23 +76,20 @@ const E = {
   copyDot: "Copy instruction",
   eventTitle: "Recent events",
   shutdown: "Stop background service",
-  shutdownHint:
-    "Stops both listeners. Reopen settings to start listening again.",
+  shutdownHint: "Quitting stops listeners, tasks and reminders.",
   manage: "Manage",
   rebind: "Pair again",
   unbind: "Unbind",
   weixin: "WeChat",
   qq: "QQ",
   currentWork: "Workspace",
-  life: "Start listening under Connections. Closing this page keeps listeners running. Quitting the service interrupts tasks and reminders.",
+  life: "Closing this page keeps the service running.",
   quickStart: "Quick commands",
   newThread: "New chat",
   checkConfig: "View settings",
   help: "All commands",
-  environment: "Runtime",
   workspace: "Workspace",
-  workspaceHelp:
-    "Use the dedicated IM folder, choose an existing project or leave blank for notifications only.",
+  workspaceHelp: "Leave blank for notifications only.",
   restoreDefault: "Use default",
   sendOnly: "Leave blank for notifications only",
   codexPath: "Codex executable",
@@ -111,44 +99,34 @@ const E = {
   timeout: "Task timeout (minutes)",
   loadModels: "Choose model",
   profileHint:
-    "Changing the model, reasoning effort, permission limit or identity prompt resets this account’s private chat overrides.",
+    "Changing the model, effort, permissions or prompt resets DM overrides.",
   permissions: "Permission limit",
   allowApprovals: "Allow approvals for local actions in this chat",
   approvalHint:
-    "Off by default for each chat. In the original DM, approve a single command or file change, or grant extra network or file access for this turn only. Requests expire after 5 minutes. With full access, ordinary commands run without approval.",
+    "Questions always work. Full access runs ordinary commands without approval.",
   readonly: "Read only",
   writable: "Workspace write",
   full: "Full access",
   model: "Model",
-  modelPh: "Use Codex default",
+  modelPh: "Model ID or leave blank for default",
   effort: "Reasoning effort",
   prompt: "Identity prompt",
   promptPh:
     "Example: Start with a short summary, then list verification steps.",
-  groupIntro:
-    "Start QQ, invite the bot into the group, then select it in the @ menu to ask a question.",
+  groupIntro: "Start QQ reception and mention the bot in the group.",
   addGroup: "Add by OpenID",
   requests: "Recent activity",
   groupId: "Group OpenID",
   alias: "Group alias",
   aliasPh: "Optional, e.g. project-team",
   addressHint:
-    "Ask local Codex to send a message to one group by OpenID or saved alias. The group owner must allow proactive messages in QQ.",
+    "Use the group OpenID or alias. Proactive posts require the group owner’s permission.",
   remove: "Remove",
-  export: "File delivery",
-  allowFiles: "Allow files from a designated directory",
-  fileHint:
-    "Use a dedicated folder. Up to 200 MiB per file, subject to platform limits. Incoming files are unaffected.",
-  fileRoot: "Export directory",
-  rootPh: "Leave blank to use the workspace",
-  fileMax: "Size limit (MiB)",
   discard: "Discard changes",
   save: "Save changes",
   health: "Service & logs",
   settingsAddress: "Local settings address",
   signals: "Runtime status",
-  private:
-    "For local management only. Do not share QR codes, one-time phrases or verification codes.",
   pairing: "Pair your account",
   pin: "Verification code from your phone",
   submit: "Submit",
@@ -171,10 +149,10 @@ const E = {
   reference: "Help",
   commands: "Commands",
   accounts: "Chat accounts",
-  related: "Chat & files",
+  related: "Quick settings",
   readMore: "Continue",
   commandIntro:
-    "Click to copy for a DM. In QQ groups, mention the bot for scheduling or use /help to see group commands.",
+    "Click a message to copy it. In QQ groups, mention the bot first.",
   findCommand: "Search commands or descriptions",
   noMatches: "No matches. Try a different term.",
   showDot: "Manage connection",
@@ -186,7 +164,7 @@ const E = {
   dotScopeTitle: "Authorized chats",
   dotNotifyTitle: "Notifications",
   scheduled: "DM reminders",
-  window: "WeChat notifications are limited to 24 hours after your last DM.",
+  window: "WeChat notifications require a DM within 24 hours.",
   dotConnectTitle: "ChatGPT plugin and subscription",
   testDot: "Try in a private chat",
   askDot: "Ask Dot once",
@@ -224,8 +202,8 @@ const dynamic = {
   ],
   approvalEnabled: ["本机审批已开启", "Local approvals on"],
   approvalPair: [
-    "私聊审批默认关闭。请先绑定本人账号，换绑后需重新开启。",
-    "Approvals are off by default. Pair your own account first. Re-pairing turns approvals off.",
+    "绑定本人账号后可开启，换绑后需重新授权。",
+    "Pair your account first. Re-pairing turns approvals off.",
   ],
   permissionRead: [
     "沙箱内只能查看文件。",
@@ -380,7 +358,7 @@ const dynamic = {
     "Bookmark this address to open settings while the service is running.",
   ],
   temporaryAddress: [
-    "默认端口不可用，当前使用临时端口。重启后台后地址可能变化。",
+    "当前使用临时端口，重启后地址可能变化。",
     "The default port is unavailable. This temporary address may change when the service restarts.",
   ],
   badReply: [
@@ -465,12 +443,11 @@ const dynamic = {
     "This channel will stop receiving new tasks and an active task may be interrupted. Its pairing and settings will be kept.",
   ],
   sensitiveTitle: ["确认更新授权范围", "Review scope change"],
-  exportScope: ["文件可从以下目录发送：", "Files may be sent from: "],
   workScope: ["任务工作区：", "Task workspace: "],
   allowWrite: ["允许修改工作区文件", "may modify workspace files"],
   approvalRisk: [
-    "开启私聊审批。仅在本人控制的账号上开启。请核对编号和操作详情，批准后可执行一次命令或文件修改，也可按请求在本轮内授予额外的网络或文件访问权限。操作可能超出沙箱限制。",
-    "Enable approvals only for an account you control. Check the ID and details. Approval can allow a single command or file change, or grant extra network or file access for this turn only. This may exceed sandbox limits.",
+    "请核对编号和操作详情。可批准一次命令或文件修改，或授予本轮额外网络和文件权限，可能超出沙箱限制。",
+    "Review the number and action. Approval allows a single command or file change, or extra network or file access for this turn. It may exceed sandbox limits.",
   ],
   workspaceFallback: ["（未设置）", "(not set)"],
   discardTitle: ["放弃未保存的更改？", "Discard unsaved changes?"],
@@ -533,16 +510,20 @@ const dynamic = {
     "Every member of every group can run local commands, access the network and edit files outside the workspace without approval. Trusted groups only.",
   ],
   jobsReset: [
-    "工作区或权限变化会使受影响的本机定时任务失效。请在原聊天发送 /jobs 核对。",
-    "A workspace or permission change invalidates affected local jobs. Check /jobs in the original chat.",
+    "工作区或权限变化会使相关定时任务失效。请在原聊天发「查看任务」核对。",
+    "Changing workspace or permissions invalidates affected tasks. Send “List tasks” in the original chat to check.",
+  ],
+  replyGuide: [
+    "随时发文字追问。收到问题，直接回序号或文字。批准前核对操作，再发送「同意」开头的整行。",
+    "Send follow-ups directly. Reply directly with a number or text. Review the action and send the full 同意 line to approve.",
   ],
   jobsGuide: [
-    "可直接请本机 Codex 创建、查询、修改或取消任务。私聊选用 Dot 时，自然语言交给 Dot，以下斜杠指令仍管理本机任务。",
-    "Ask local Codex to create, list, edit or cancel a job. In a Dot chat, plain language goes to Dot. These slash commands still manage local jobs.",
+    "直接说时间和内容。Dot 私聊请先发 /engine codex。",
+    "Say when and what to do. If you’re using Dot, send /engine codex to manage local tasks.",
   ],
   jobsDelivery: [
-    "按电脑时间执行，只回原聊天。请保持接收开启，勿填写敏感信息。微信有 24 小时回复窗口。QQ 单次或限次任务与提醒共 1–3 次且最后一次在 55 分钟内到期时，可回复原消息，其余需允许主动通知。",
-    "Uses this computer’s clock and the original chat. Keep reception on and leave out sensitive details. WeChat has a 24-hour window. QQ can reply directly for 1–3 runs if the last is due within 55 minutes. Other schedules need proactive messaging.",
+    "按电脑时间执行，结果发回原聊天。微信限 24 小时内回复，QQ 定期任务需开启主动通知。",
+    "Keep listening on. Tasks use the computer’s clock and reply in the same chat. WeChat has a 24-hour window. Recurring QQ schedules need proactive messaging.",
   ],
   autoStartRisk: [
     "自动恢复接收时也会使用此权限。",
@@ -557,7 +538,7 @@ const dynamic = {
     "Check the Windows Startup folder and .NET Framework. Manual start remains available.",
   ],
   followWaiting: [
-    "先手动启动一次接收。以后打开 Codex 桌面应用时自动恢复，退出应用时停止。",
+    "手动启动一次接收后，随 Codex 桌面应用启停。",
     "Start a listener once. It will resume with the Codex desktop app and stop when the app exits.",
   ],
   followOn: [
@@ -610,7 +591,7 @@ const dynamic = {
   ],
   modelWait: ["正在读取 Codex 可用模型…", "Loading available models…"],
   modelMiss: [
-    "未能读取模型列表。可手动输入模型 ID 或检查工作区与文件中的 Codex 路径。",
+    "模型列表不可用。请填写模型 ID 或检查 Codex 路径。",
     "Could not load models. Enter an ID or check your saved Codex path.",
   ],
   modelReady: ["可选模型", "Available models"],
@@ -649,7 +630,6 @@ const dynamic = {
   useInput: ["手动输入", "Enter ID"],
   loadingChoice: ["读取中…", "Loading…"],
   sourceChat: ["发回原私聊", "Originating chat"],
-  enabled: ["已开启", "On"],
   invalidLocal: [
     "本机设置有误。切换到 Codex 修正后，再选择 Dot。",
     "Switch to Codex to correct the local settings, then select Dot again.",
@@ -765,86 +745,49 @@ try {
   appearance("system");
 }
 
-const tomorrow = new Date();
-tomorrow.setDate(tomorrow.getDate() + 1);
-const sampleDate = [
-  tomorrow.getFullYear(),
-  String(tomorrow.getMonth() + 1).padStart(2, "0"),
-  String(tomorrow.getDate()).padStart(2, "0"),
-].join("-");
+const replyCommands = [
+  "回答与审批",
+  "Answers and approvals",
+  [
+    ["跳过", "不回答这组问题", "Skip this set of questions", "Skip"],
+    ["拒绝", "拒绝当前操作", "Decline the requested action", "Deny"],
+    [
+      "查看请求",
+      "重看当前问题或审批",
+      "Show the current question or approval again",
+      "Show request",
+    ],
+  ],
+];
 const jobCommands = [
-  "定时任务与提醒 · 私聊和 QQ 群",
-  "Scheduled tasks & reminders · DMs and QQ groups",
+  "定时任务与提醒",
+  "Scheduled tasks and reminders",
   [
     [
       "一分钟后提醒我喝水",
-      "直接说出时间和提醒内容",
-      "Ask in your own words",
+      "到时发一条提醒",
+      "Send a reminder",
       "Remind me to drink water in one minute",
     ],
     [
-      "/remind 1m 喝水",
-      "1 分钟后发提醒，无需模型",
-      "Remind me in one minute without a model call",
-      "/remind 1m Drink water",
+      "每周五 17:00 整理周报",
+      "让 Codex 定期执行",
+      "Run a recurring Codex task",
+      "Every Friday at 17:00 prepare the weekly report",
     ],
     [
-      "/schedule 10m 总结进度",
-      "10 分钟后让 Codex 执行",
-      "Ask Codex to run a task in ten minutes",
-      "/schedule 10m Summarize progress",
+      "查看任务",
+      "查看这个聊天里的安排",
+      "See your schedule in this chat",
+      "List tasks",
     ],
     [
-      "/schedule every 1m 3 讲一个笑话",
-      "每分钟让 Codex 讲一个笑话，共 3 次",
-      "Ask Codex for one joke per minute, three times",
-      "/schedule every 1m 3 Tell a joke",
+      "把周报改到 16:00",
+      "按名称改时间",
+      "Reschedule by name",
+      "Move weekly report to 16:00",
     ],
-    [
-      "/remind every 1m 3 喝水",
-      "每分钟提醒一次，共 3 次。间隔至少 10 秒，可设 1–32 次",
-      "Remind every minute, three times. Use 1–32 runs at least 10 seconds apart.",
-      "/remind every 1m 3 Drink water",
-    ],
-    [
-      "/remind 18:00 下班打卡",
-      "下一个 18:00 提醒一次",
-      "Send once at the next 18:00",
-      "/remind 18:00 Clock out",
-    ],
-    [
-      `/remind ${sampleDate} 14:00 开会`,
-      "指定日期和时间，提醒一次",
-      "Send once on a specific date",
-      `/remind ${sampleDate} 14:00 Meeting`,
-    ],
-    [
-      "/schedule daily 09:00 制定计划",
-      "每天 09:00 执行",
-      "Run every day at 09:00",
-      "/schedule daily 09:00 Plan the day",
-    ],
-    [
-      "/schedule weekly 5 17:00 整理周报",
-      "每周五 17:00 执行",
-      "Run every Friday at 17:00",
-      "/schedule weekly 5 17:00 Write a weekly report",
-    ],
-    [
-      "/jobs",
-      "查看你在这里的任务和编号",
-      "List your jobs and IDs in this chat",
-    ],
-    [
-      "/edit 123456 18:00",
-      "替换编号后改时间，可在末尾加新正文",
-      "Replace the ID to change the time. Append new text if needed.",
-    ],
-    [
-      "/cancel 123456",
-      "替换为你的任务编号后取消",
-      "Replace the ID to cancel your job",
-    ],
+    ["取消周报", "按名称取消", "Cancel by name", "Cancel weekly report"],
   ],
 ];
 const commandGroups = [
@@ -865,33 +808,7 @@ const commandGroups = [
       ["/help", "查看全部私聊指令", "Show private chat commands"],
     ],
   ],
-  [
-    "本机 Codex 私聊 · 追问与审批",
-    "Local Codex DMs · Questions and approvals",
-    [
-      [
-        "/pending",
-        "查看待答问题或审批请求，5 分钟内有效",
-        "Check pending questions or approvals. Requests expire after 5 minutes.",
-      ],
-      [
-        "/answer 123456 内容",
-        "在原私聊中单独发送，替换问题编号和回答内容或选项序号",
-        "Send a separate message in the original DM with the question ID and your answer or option number",
-        "/answer 123456 Your answer",
-      ],
-      [
-        "/approve 123456",
-        "在电脑上为此私聊开启审批，核对编号和范围后批准单次操作或本轮额外权限",
-        "Enable approvals for this DM on your computer. Check the ID and scope before approving a single action or extra access for this turn.",
-      ],
-      [
-        "/deny 123456",
-        "替换编号后拒绝操作或跳过追问",
-        "Replace the ID to decline an action or skip a question",
-      ],
-    ],
-  ],
+  replyCommands,
   jobCommands,
   [
     "切换对话",
@@ -922,18 +839,18 @@ const commandGroups = [
       ["/prompt", "查看身份提示词设置", "Check identity prompt settings"],
       [
         "/image",
-        "加相对路径，直接预览静态 JPG 或 PNG",
-        "Append a relative path to preview a static JPG or PNG",
+        "加文件路径，直接预览静态 JPG 或 PNG",
+        "Append a path to preview a static JPG or PNG",
       ],
       [
         "/video",
-        "加相对路径，直接发送 MP4 视频。QQ 最多 30 MB",
-        "Append a relative MP4 path to send a video. QQ allows up to 30 MB.",
+        "加文件路径，直接发送 MP4 视频。QQ 最多 30 MB",
+        "Append an MP4 path to send a video. QQ allows up to 30 MB.",
       ],
       [
         "/file",
-        "在指令后加相对路径，取回文件",
-        "Append a relative path to request a file",
+        "加绝对路径或工作区相对路径，单文件最多 200 MiB",
+        "Use an absolute or workspace-relative file path, up to 200 MiB",
       ],
       [
         "/reset",
@@ -969,17 +886,20 @@ function commands() {
       rows.append(row);
     }
     section.append(title);
-    if (group === jobCommands) {
-      section.id = "jobCommands";
+    if (group === jobCommands || group === replyCommands) {
+      section.id = group === jobCommands ? "jobCommands" : "replyCommands";
       const guide = document.createElement("p");
       guide.className = "hint";
-      text(guide, tr("jobsGuide"));
-      section.append(guide, rows);
+      text(guide, tr(group === jobCommands ? "jobsGuide" : "replyGuide"));
+      section.append(guide);
+    }
+    section.append(rows);
+    if (group === jobCommands) {
       const delivery = document.createElement("p");
       delivery.className = "hint";
       text(delivery, tr("jobsDelivery"));
       section.append(delivery);
-    } else section.append(rows);
+    }
     return section;
   });
   list.replaceChildren(...groups);
@@ -995,9 +915,9 @@ function filterCommands() {
   const sections = $$("#commandList section");
   for (const section of sections) {
     const rows = $$("[data-command-row]", section);
-    const headingMatches = $("h3", section)
-      .textContent.toLowerCase()
-      .includes(query);
+    const headingMatches = $$("h3, .hint", section).some((node) =>
+      node.textContent.toLowerCase().includes(query),
+    );
     for (const row of rows)
       row.hidden =
         !headingMatches && !row.textContent.toLowerCase().includes(query);
@@ -1050,25 +970,18 @@ function toggleDirty(dirty) {
 }
 function setFields(snapshot) {
   const c = snapshot.config || {};
-  for (const n of [
-    "workspace",
-    "codexPath",
-    "fileRoot",
-    "fileMaxMiB",
-    "turnTimeoutMinutes",
-  ])
+  for (const n of ["workspace", "codexPath", "turnTimeoutMinutes"])
     field(n).value = c[n] ?? "";
-  field("filesEnabled").checked = c.filesEnabled === true;
   for (const ch of codes) {
-    field(ch + "-permission").value = c[ch]?.permission || "read-only";
+    field(ch + "-permission").value = c[ch]?.permission || "danger-full-access";
     field(ch + "-allowApprovals").checked = c[ch]?.allowApprovals === true;
     field(ch + "-engine").value = c[ch]?.engine || "codex";
     field(ch + "-model").value = c[ch]?.model || "";
     field(ch + "-prompt").value = c[ch]?.prompt || "";
-    field(ch + "-groupPrompt").value = c[ch]?.groupPrompt || "";
     showCatalog(ch, field(ch + "-model").hidden);
     updateEfforts(ch, c[ch]?.effort || "");
   }
+  field("qq-groupPrompt").value = c.qq.groupPrompt || "";
   field("groupReplies").checked = c.qq.groupReplies === true;
   field("groupPermission").value = c.qq.groupPermission ?? "workspace-write";
   $("#groupList").replaceChildren();
@@ -1081,11 +994,8 @@ function setFields(snapshot) {
 }
 function readFields() {
   const c = {};
-  for (const n of ["workspace", "codexPath", "fileRoot"])
-    c[n] = field(n).value.trim();
-  for (const n of ["fileMaxMiB", "turnTimeoutMinutes"])
-    c[n] = Number(field(n).value);
-  c.filesEnabled = field("filesEnabled").checked;
+  for (const n of ["workspace", "codexPath"]) c[n] = field(n).value.trim();
+  c.turnTimeoutMinutes = Number(field("turnTimeoutMinutes").value);
   for (const ch of codes)
     c[ch] = {
       permission: field(ch + "-permission").value,
@@ -1094,8 +1004,8 @@ function readFields() {
       model: field(ch + "-model").value.trim(),
       effort: field(ch + "-effort").value,
       prompt: field(ch + "-prompt").value.trim(),
-      groupPrompt: field(ch + "-groupPrompt").value.trim(),
     };
+  c.qq.groupPrompt = field("qq-groupPrompt").value.trim();
   c.qq.groupReplies = field("groupReplies").checked;
   c.qq.groupPermission = field("groupPermission").value;
   c.qq.groups = $$(".group").map(readGroup);
@@ -1128,7 +1038,6 @@ function paintPrompt(prompt) {
 function paintProfile(id, locked) {
   const p = profiles[id];
   paintPrompt(field(id + "-prompt"));
-  paintPrompt(field(id + "-groupPrompt"));
   const permission = field(id + "-permission").value;
   const risk = $("[data-permission-hint]", p);
   text(
@@ -1177,10 +1086,12 @@ function paintProfile(id, locked) {
       ? "modelReady"
       : modelError
         ? "modelMiss"
-        : "modelHelp";
+        : null;
+  const status = $("[data-model-status]", p);
+  status.hidden = !msg;
   text(
-    $("[data-model-status]", p),
-    tr(msg) + (msg === "modelReady" ? " · " + catalog.length : ""),
+    status,
+    msg ? tr(msg) + (msg === "modelReady" ? " · " + catalog.length : "") : "",
   );
 }
 const profileKeys = ["engine", "model", "permission", "effort", "prompt"];
@@ -1193,7 +1104,7 @@ function profileChanged(a, b) {
 function changeList(current, base) {
   const list = codes.filter((c) => profileChanged(current[c], base[c]));
   if (
-    codes.some((c) => current[c].groupPrompt !== (base[c].groupPrompt ?? "")) ||
+    current.qq.groupPrompt !== (base.qq.groupPrompt ?? "") ||
     current.qq.groupPermission !== base.qq.groupPermission ||
     current.qq.groupReplies !== base.qq.groupReplies ||
     JSON.stringify(current.qq.groups) !== JSON.stringify(base.qq.groups)
@@ -1224,15 +1135,10 @@ function paintSave(locked) {
   );
   for (const b of $$("[data-switch]"))
     b.classList.toggle("changed", state.changes.includes(b.dataset.switch));
-  for (const b of $$("[data-group-switch]")) {
-    const ch = b.dataset.groupSwitch;
-    b.classList.toggle(
-      "changed",
-      state.dirty &&
-        field(ch + "-groupPrompt").value.trim() !==
-          state.baseline[ch].groupPrompt,
-    );
-  }
+  $("[data-group-switch=qq]").classList.toggle(
+    "changed",
+    state.changes.includes("groups"),
+  );
   for (const b of $$("[data-view]"))
     b.classList.toggle(
       "changed",
@@ -1515,12 +1421,6 @@ function updateControls() {
   const locked = state.busy || state.online !== true || state.ended;
   for (const el of form.elements)
     if (!["FIELDSET", "OUTPUT"].includes(el.tagName)) el.disabled = locked;
-  const files = field("filesEnabled").checked;
-  $("#fileFields").hidden = !files;
-  if (!files) {
-    field("fileRoot").disabled = true;
-    field("fileMaxMiB").disabled = true;
-  }
   paintSave(locked);
   if (state.panel === "dot") paintDot(locked);
   const { snap, browse } = state;
@@ -1537,14 +1437,11 @@ function updateControls() {
     el.hidden =
       snap?.browseSupported === false ||
       (!!snap?.platform && snap.platform !== "win32");
-    el.disabled =
-      locked ||
-      el.hidden ||
-      (!!browse && !active) ||
-      (el.dataset.browse === "exports" && !files);
+    el.disabled = locked || el.hidden || (!!browse && !active);
   }
   $("#quit").disabled = locked;
 
+  paintPrompt(field("qq-groupPrompt"));
   $("#addGroup").disabled = locked;
   const gp = field("groupPermission").value;
   text(
@@ -2165,14 +2062,6 @@ function render() {
   for (const el of $$("[data-channel]")) paintChannel(el, el.dataset.channel);
   const [statusKey] = dotStatus[s?.dot?.status] || dotStatus.off;
   text($("#dotPreview"), s ? tr(statusKey) : "—");
-  text(
-    $("#filePreview"),
-    s
-      ? s.config.filesEnabled
-        ? tr("enabled") + " · " + s.config.fileMaxMiB + " MiB"
-        : tr("pushOff")
-      : "—",
-  );
   text($("#currentWork"), s?.config?.workspace || tr("unset"));
   text(
     $("#subtitle"),
@@ -2423,7 +2312,8 @@ for (const button of $$("[data-browse]"))
     updateControls();
     try {
       const { path } = await api("browse", { kind }, 130_000, signal);
-      if (!signal.aborted && typeof path === "string" && path) input.value = path;
+      if (!signal.aborted && typeof path === "string" && path)
+        input.value = path;
     } catch (e) {
       if (!signal.aborted) feedback(e.message, true);
     } finally {
@@ -2468,16 +2358,6 @@ form.addEventListener("submit", (e) => {
       );
       if (old.workspace) summary.push(tr("newThreads"));
     }
-    if (
-      config.filesEnabled &&
-      (!old.filesEnabled ||
-        config.fileRoot !== old.fileRoot ||
-        config.workspace !== old.workspace)
-    )
-      summary.push(
-        tr("exportScope") +
-          (config.fileRoot || config.workspace || tr("workspaceFallback")),
-      );
     const changes = changeList(config, old),
       shared = changes.includes("runtime");
     const restart = [];

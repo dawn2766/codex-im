@@ -1,6 +1,7 @@
 /* Local symbols and fonts only. */
 :root {
   color-scheme: light dark;
+  scrollbar-gutter: stable;
   --ink: light-dark(#18252c, #ecf2f3);
   --sub: light-dark(#596974, #acbac2);
   --muted: light-dark(#5d6e78, #a0aeb6);
@@ -51,7 +52,6 @@ h4,
 p,
 dl,
 dd,
-fieldset,
 ol,
 ul {
   margin: 0;
@@ -139,8 +139,7 @@ h2 {
   letter-spacing: -0.035em;
   font-weight: 680;
 }
-h3,
-legend {
+h3 {
   font-size: 16px;
   line-height: 1.45;
   font-weight: 630;
@@ -743,7 +742,7 @@ code,
   padding: 5px 0;
   overflow: hidden;
 }
-#jobCommands .hint {
+#commandList .hint {
   margin-block: 10px;
 }
 #jobCommands .cmdRow {
@@ -789,7 +788,13 @@ code,
   color: var(--deep);
 }
 .segmented button {
+  position: relative;
   min-width: 91px;
+}
+.segmented button.changed::after {
+  position: absolute;
+  top: 4px;
+  right: 4px;
 }
 .engine {
   width: 260px;
@@ -925,27 +930,6 @@ select:enabled,
 }
 .input-btn button {
   padding-inline: 13px;
-}
-#fileFields {
-  margin-top: 18px;
-  grid-template-columns: minmax(0, 1fr) minmax(155px, 28%);
-}
-fieldset.surface {
-  position: relative;
-  padding-top: calc(var(--pad) + 39px);
-  min-inline-size: 0;
-}
-legend {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 0;
-  position: absolute;
-  top: var(--pad);
-  left: var(--pad);
-}
-legend .icon {
-  color: var(--accent);
 }
 .formgrid {
   display: grid;
@@ -1558,7 +1542,6 @@ dialog .hint {
   .channels,
   .model-grid,
   .formgrid,
-  #fileFields,
   .dot-grid {
     grid-template-columns: minmax(0, 1fr);
   }

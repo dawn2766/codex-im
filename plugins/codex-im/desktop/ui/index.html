@@ -80,10 +80,6 @@
           <circle cx="12" cy="12" r="9" />
           <path d="M12 11v6m0-10v1" />
         </symbol>
-        <symbol id="i-shield" viewBox="0 0 24 24">
-          <path d="m12 3 8 3v5c0 5-5 8.8-8 10-3-1.2-8-5-8-10V6z" />
-          <path d="m8.7 11.6 2.1 2.1 4.4-4.4" />
-        </symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24">
           <path d="M4 12h14m-6-6 6 6-6 6" />
         </symbol>
@@ -183,7 +179,7 @@
         <span data-i="systemSection">本机</span>
         <button type="button" data-view="runtime">
           <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg
-          ><span data-i="runtime">工作区与文件</span>
+          ><span data-i="runtime">工作区</span>
         </button>
         <button type="button" data-view="diagnostics">
           <svg class="icon" aria-hidden="true"><use href="#i-pulse"></use></svg
@@ -468,7 +464,7 @@
             </div>
           </article>
         </div>
-        <div class="line subhead"><h3 data-i="related">对话与文件</h3></div>
+        <div class="line subhead"><h3 data-i="related">快捷设置</h3></div>
         <div class="surface shortcuts">
           <button class="jump" type="button" data-go="dot">
             <span class="mini-icon"
@@ -491,20 +487,6 @@
                 <use href="#i-folder"></use></svg></span
             ><span data-i="currentWork">工作区</span
             ><bdi id="currentWork">…</bdi
-            ><svg class="icon" aria-hidden="true">
-              <use href="#i-right"></use>
-            </svg>
-          </button>
-          <button
-            class="jump"
-            type="button"
-            data-go="runtime"
-            data-target="filesEnabled"
-          >
-            <span class="mini-icon"
-              ><svg class="icon" aria-hidden="true">
-                <use href="#i-arrow"></use></svg></span
-            ><span data-i="export">文件发送</span><bdi id="filePreview">…</bdi
             ><svg class="icon" aria-hidden="true">
               <use href="#i-right"></use>
             </svg>
@@ -548,8 +530,7 @@
       <section data-panel="commands" hidden>
         <div class="section-title"><h2 data-i="commands">指令速查</h2></div>
         <p class="intro" data-i="commandIntro">
-          点击复制，发到微信或 QQ 私聊。QQ 群内请先 @ 机器人安排任务，或发送
-          /help 查看群指令。
+          点击示例即可复制到私聊。发到 QQ 群时，请先 @ 机器人。
         </p>
         <div class="search">
           <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg
@@ -590,7 +571,7 @@
             </div>
           </div>
           <p class="intro" data-i="profileHint">
-            更改模型、推理强度、权限上限或身份提示词，会重置该账号的私聊指令设置。
+            更改模型、推理强度、权限或提示词会重置私聊指令设置。
           </p>
           <template id="profileTemplate"
             ><section class="profile">
@@ -643,7 +624,7 @@
                         data-field="model"
                         maxlength="128"
                         data-ph="modelPh"
-                        placeholder="使用 Codex 默认模型"
+                        placeholder="填模型 ID，留空用默认模型"
                         autocomplete="off"
                         spellcheck="false"
                       />
@@ -656,14 +637,7 @@
                         选择模型
                       </button>
                     </div>
-                    <p
-                      class="hint"
-                      data-model-status
-                      role="status"
-                      data-i="modelHelp"
-                    >
-                      也可直接输入模型 ID。
-                    </p>
+                    <p class="hint" data-model-status role="status" hidden></p>
                   </div>
                   <div>
                     <label data-for="effort" data-i="effort">推理强度</label
@@ -690,10 +664,12 @@
                 <div data-approvals class="permission">
                   <label class="checkline">
                     <input type="checkbox" data-field="allowApprovals" />
-                    <span data-i="allowApprovals">允许在此私聊审批本机操作</span>
+                    <span data-i="allowApprovals"
+                      >允许在此私聊审批本机操作</span
+                    >
                   </label>
                   <p class="hint" data-i="approvalHint">
-                    各渠道默认关闭。本人可在原私聊批准一次命令或文件修改，也可授予仅在本轮有效的额外网络或文件访问权限。5 分钟内未批准会自动拒绝。完全权限下，普通命令无需审批。
+                    回答问题无需开启。完全权限下，普通命令无需审批。
                   </p>
                 </div>
               </div>
@@ -703,7 +679,7 @@
                   ><small data-counter></small>
                 </div>
                 <p class="hint" data-i="promptHelp">
-                  仅用于此私聊。内容会发给模型，请勿填写密钥。
+                  仅此私聊生效，请勿填写密钥。
                 </p>
                 <textarea
                   data-field="prompt"
@@ -758,34 +734,11 @@
             </div>
           </div>
           <section data-group-panel="weixin" hidden>
-            <p class="intro" data-i="wxGroupIntro">
-              微信目前仅支持私聊。这里可以预设微信群的身份，暂不用于收发消息。
-            </p>
-            <div class="surface prompt">
-              <div class="line">
-                <label for="weixin-groupPrompt" data-i="wxGroupPrompt"
-                  >微信群身份提示词</label
-                >
-                <small data-counter></small>
-              </div>
-              <p class="hint" id="wxGroupPromptHelp" data-i="wxGroupPromptHelp">
-                所有微信群共用。留空清除，不影响微信私聊和 QQ。
-              </p>
-              <textarea
-                id="weixin-groupPrompt"
-                name="weixin-groupPrompt"
-                aria-describedby="wxGroupPromptHelp"
-                rows="4"
-                data-ph="groupPromptPh"
-                placeholder="你是项目组的技术助理。讨论方案时先给建议，再列出需要大家确认的问题。"
-                maxlength="4000"
-                dir="auto"
-              ></textarea>
-            </div>
+            <p class="intro" data-i="wxGroupIntro">微信仅支持本人私聊。</p>
           </section>
           <section data-group-panel="qq">
             <p class="intro" data-i="groupIntro">
-              启动 QQ 接收，邀请机器人进群，@ 它即可提问。
+              开启 QQ 接收后，在群里 @ 机器人提问。
             </p>
             <div class="surface prompt">
               <div class="line">
@@ -795,8 +748,7 @@
                 <small data-counter></small>
               </div>
               <p class="hint" id="groupPromptHelp" data-i="groupPromptHelp">
-                所有 QQ 群共用，从下一次群回复或群定时任务生效。留空清除，不影响
-                QQ 私聊和微信。
+                所有 QQ 群共用，不影响私聊。
               </p>
               <textarea
                 id="qq-groupPrompt"
@@ -804,7 +756,7 @@
                 aria-describedby="groupPromptHelp"
                 rows="4"
                 data-ph="groupPromptPh"
-                placeholder="你是项目组的技术助理。讨论方案时先给建议，再列出需要大家确认的问题。"
+                placeholder="例如，先给建议，再列出待确认的问题。"
                 maxlength="4000"
                 dir="auto"
               ></textarea>
@@ -826,7 +778,7 @@
                 ></button>
               </div>
               <p class="hint" data-i="replyHint">
-                所有群成员都可以提问和安排定时任务。回复和任务结果全群可见。
+                全员可提问和安排任务，结果全群可见。
               </p>
               <div class="row permission">
                 <div>
@@ -853,8 +805,7 @@
                 <div>
                   <h3 data-i="groupJobs">定时任务</h3>
                   <p class="hint" data-i="jobsHint">
-                    @ 机器人说「每周五下午五点整理周报」。请保持 QQ
-                    接收开启，并允许机器人在群里主动发言。
+                    例如，@ 机器人说「每周五 17:00 整理周报」。
                   </p>
                 </div>
                 <button
@@ -886,8 +837,7 @@
               </button>
             </div>
             <p class="hint" data-i="addressHint">
-              请本机 Codex 给群发消息时，指定一个群 OpenID
-              或已保存的别名即可。群主需在 QQ 里允许机器人主动发言。
+              用群 OpenID 或别名指定收件群。主动发言需群主允许。
             </p>
             <div id="groupList"></div>
             <template id="groupTemplate">
@@ -925,17 +875,10 @@
         </section>
         <section data-panel="runtime" hidden>
           <div class="section-title">
-            <h2 data-i="runtime">工作区与文件</h2>
+            <h2 data-i="runtime">工作区</h2>
           </div>
-          <p class="intro" data-i="scope">
-            微信与 QQ 共用这些设置，仅本机 Codex 生效。
-          </p>
-          <fieldset class="surface">
-            <legend>
-              <svg class="icon" aria-hidden="true">
-                <use href="#i-folder"></use></svg
-              ><span data-i="environment">运行环境</span>
-            </legend>
+          <p class="intro" data-i="scope">微信和 QQ 共用本机 Codex 设置。</p>
+          <div class="surface">
             <div class="formgrid">
               <div class="path-field wide">
                 <label for="workspace" data-i="workspace">工作区</label
@@ -961,9 +904,7 @@
                   >
                     恢复默认
                   </button></span
-                ><small data-i="workspaceHelp"
-                  >默认使用专用 IM 目录。留空仅发送通知。</small
-                >
+                ><small data-i="workspaceHelp">留空仅发送通知。</small>
               </div>
               <div class="path-field wide">
                 <label for="codexPath" data-i="codexPath"
@@ -995,53 +936,7 @@
                   required
               /></label>
             </div>
-          </fieldset>
-          <fieldset class="surface">
-            <legend>
-              <svg class="icon" aria-hidden="true">
-                <use href="#i-arrow"></use></svg
-              ><span data-i="export">文件发送</span>
-            </legend>
-            <label class="checkline"
-              ><input
-                type="checkbox"
-                id="filesEnabled"
-                name="filesEnabled"
-              /><span data-i="allowFiles">允许向本人私聊发送文件</span></label
-            >
-            <p class="hint" data-i="fileHint">
-              建议使用专用目录。单文件最高 200
-              MiB，平台可能另有限制。接收附件无需开启。
-            </p>
-            <div class="formgrid" id="fileFields" hidden>
-              <div class="path-field">
-                <label for="fileRoot" data-i="fileRoot">允许的导出目录</label
-                ><span class="input-btn"
-                  ><input
-                    id="fileRoot"
-                    name="fileRoot"
-                    type="text"
-                    maxlength="2048"
-                    data-ph="rootPh"
-                    placeholder="留空则使用工作区"
-                    dir="auto"
-                  /><button type="button" data-browse="exports" data-i="browse">
-                    浏览…
-                  </button></span
-                >
-              </div>
-              <label
-                ><span data-i="fileMax">单文件上限（MiB）</span
-                ><input
-                  name="fileMaxMiB"
-                  type="number"
-                  min="1"
-                  max="200"
-                  step="1"
-                  required
-              /></label>
-            </div>
-          </fieldset>
+          </div>
         </section>
         <div class="formfoot" id="saveBar" hidden>
           <span id="dirtyBadge" role="status"></span
@@ -1092,7 +987,7 @@
             </div>
           </div>
           <p class="hint" id="dotWindow" data-i="window">
-            微信通知仅限你上次给机器人发消息后的 24 小时内。
+            微信通知限上次私聊后 24 小时内。
           </p>
         </div>
         <div id="dotNext" class="notice">
@@ -1360,9 +1255,7 @@
         <div class="section-title">
           <div><h2 data-i="health">后台与诊断</h2></div>
         </div>
-        <p class="intro" data-i="life">
-          在「消息连接」启动接收。关闭设置页不影响接收，退出后台会中断任务和定时提醒。
-        </p>
+        <p class="intro" data-i="life">关闭设置页后，后台继续运行。</p>
         <div class="surface line">
           <div>
             <h3 data-i="settingsAddress">本机设置地址</h3>
@@ -1406,7 +1299,7 @@
             <div>
               <h3 data-i="shutdown">停止后台服务</h3>
               <p class="hint" data-i="shutdownHint">
-                两个账号都将停止接收。可重新打开设置，手动启动接收。
+                退出后停止接收，任务和提醒将中断。
               </p>
             </div>
             <button
@@ -1418,14 +1311,6 @@
               退出后台
             </button>
           </div>
-        </div>
-        <div class="notice">
-          <svg class="icon" aria-hidden="true">
-            <use href="#i-shield"></use>
-          </svg>
-          <p data-i="private">
-            仅限本机管理。请勿分享二维码、配对短语或验证码。
-          </p>
         </div>
       </section>
     </main>

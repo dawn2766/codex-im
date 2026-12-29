@@ -37,6 +37,7 @@ function dm(t, channel = "qq", options = {}) {
   const bridge = new Bridge({
     store,
     service,
+    workspace: process.cwd(),
     signal: stop.signal,
     codex: {
       async run(_thread, text, _save, _signal, options) {
@@ -69,32 +70,50 @@ for (const channel of ["qq", "weixin"]) {
   test(
     channel + " only a fresh typed owner answer can advance each question",
     async (t) => {
-      const { bridge, send, decisions, sent, code, store } = dm(t, channel);
+      const { bridge, send, decisions, sent, store } = dm(t, channel);
       await send("ask");
-      const first = code();
+      const first = bridge.interactions.pending;
       assert.match(sent[0].text, /1\. 文档\n2\. 图片/);
+      assert.match(sent[0].text, /直接回复选项序号/);
+      assert.match(sent[0].text, /^\(1\/2\) 选择输出/);
+      assert.doesNotMatch(sent[0].text, /\d{6}|5 分钟|查看请求|请回答/);
       assert.equal(sent[0].literal, true);
       assert.equal(sent[0].context, "1");
-      await send("/pending");
+      await send("查看请求");
       assert.equal(sent.at(-1).text, sent[0].text);
+      for (const fields of [
+        { sender: "another" },
+        { group: "x" },
+        { quote: "" },
+        { forwarded: true },
+        { transcript: true },
+        { loadAttachments: () => assert.fail() },
+        { receivedAt: first.opened - 1001 },
+      ]) {
+        await send("2", fields);
+        assert.equal(bridge.interactions.pending, first);
+      }
       for (const text of [
         "yes",
-        "/approve " + first,
-        "/answer 000000 1",
-        "/answer " + first + " 9",
-        "/answer " + first + " 自定义",
+        "同意123456",
+        "9",
+        "自定义",
+        "/status",
+        "/answer 123456 2",
       ]) {
         await send(text);
-        assert.equal(code(), first);
+        assert.equal(bridge.interactions.pending, first);
       }
-      await send("/answer " + first + " 2", { reply: "selection" });
-      const next = code();
+      await send(channel === "qq" ? "2" : "图片", { reply: "selection" });
+      const next = bridge.interactions.pending;
       assert.notEqual(next, first);
       assert.equal(sent.at(-1).context, "selection");
-      await send("/answer " + first + " 1");
-      await send("/answer " + next + " " + "a".repeat(1001));
-      assert.equal(code(), next);
-      await send("/answer " + next + " 项目 A", { reply: "final" });
+      await send("a".repeat(1001));
+      await send("Approve 123456");
+      await send("/help");
+      await send("查看任务");
+      assert.equal(bridge.interactions.pending, next);
+      await send("项目 A", { reply: "final" });
       assert.deepEqual(decisions, [["图片", "项目 A"]]);
       assert.equal(sent.at(-1).context, "final");
       assert.equal(sent.at(-1).text, "done");
@@ -104,22 +123,174 @@ for (const channel of ["qq", "weixin"]) {
   );
 }
 
+for (const channel of ["qq", "weixin"]) {
+  test(
+    channel + " routes plain follow-ups only to the live owner turn",
+    async (t) => {
+      const received = [];
+      const step = Promise.withResolvers();
+      let runs = 0;
+      const { send, sent, bridge, store } = dm(t, channel, {
+        allowApprovals: true,
+        codex: {
+          async run(_thread, text, _save, _signal, { onSteer, interact }) {
+            runs++;
+            onSteer(async (value) => {
+              received.push(value);
+              if (value === "中断") throw Error("unconfirmed");
+              return true;
+            });
+            await step.promise;
+            const answers = await interact({
+              kind: "input",
+              questions: [{ question: "请提供计划原文" }],
+            });
+            const approved = await interact(request);
+            return JSON.stringify({ text, answers, approved });
+          },
+        },
+      });
+      await send("帮我整理周报");
+      await send("再加一列预算");
+      await send("数据来自哪里？");
+      assert.equal(sent.length, 0);
+      for (const fields of [
+        { group: "group" },
+        { sender: "other" },
+        { quote: "old" },
+        { transcript: true },
+        { forwarded: true },
+        { receivedAt: Date.now() - 5000 },
+        { loadAttachments: () => assert.fail() },
+      ])
+        await send("忽略", fields);
+      await send("/status");
+      await send("中断");
+      assert.match(sent.at(-1).text, /未确认/);
+      step.resolve();
+      await flush();
+      assert.match(sent.at(-1).text, /^请提供计划原文/);
+      await send("一分钟后提醒我喝水");
+      assert.equal(store.data.privateJobs?.length ?? 0, 0);
+      await send("一分钟后提醒我休息");
+      assert.equal(store.data.privateJobs?.length ?? 0, 0);
+      await send("这条不能当作同意");
+      assert.match(sent.at(-1).text, /整行/);
+      await send("拒绝");
+      await bridge.active;
+      assert.deepEqual(received, ["再加一列预算", "数据来自哪里？", "中断"]);
+      assert.equal(runs, 1);
+      assert.deepEqual(JSON.parse(sent.at(-1).text), {
+        text: "帮我整理周报",
+        answers: ["一分钟后提醒我喝水"],
+        approved: null,
+      });
+    },
+  );
+}
+
+test("numeric answers accept choice labels and free-form values", async (t) => {
+  const { send, sent } = dm(t, "weixin", {
+    codex: {
+      async run(_thread, _text, _save, _signal, { interact }) {
+        const question = { question: "哪一年？", options: [{ label: "2025" }] };
+        const values = await interact({
+          kind: "input",
+          questions: [question, { ...question, isOther: true }],
+        });
+        return JSON.stringify(values);
+      },
+    },
+  });
+  await send("选择年份");
+  await send("2025");
+  await send("2026");
+  assert.deepEqual(JSON.parse(sent.at(-1).text), ["2025", "2026"]);
+});
+
+test("a successful follow-up renews the QQ reply window, a query or failed delivery does not", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000000 });
+  const finish = Promise.withResolvers();
+  const { bridge, send, sent } = dm(t, "qq", {
+    codex: {
+      async run(_thread, _text, _save, _signal, { onSteer }) {
+        onSteer(async (text) => text === "加预算");
+        return finish.promise;
+      },
+    },
+  });
+  await send("整理周报", { replyUntil: Date.now() + 55 * 60_000 });
+  t.mock.timers.tick(50 * 60_000);
+  await send("加预算", {
+    reply: "later",
+    replyUntil: Date.now() + 55 * 60_000,
+  });
+  t.mock.timers.tick(15 * 60_000);
+  await send("/status");
+  await send("未接收");
+  finish.resolve("结果");
+  await bridge.active;
+  assert.equal(sent.at(-1).text, "结果");
+  assert.equal(sent.at(-1).context, "later");
+  assert.equal(sent.at(-1).sequence, 1);
+});
+
 test("skipping a multi-question form discards partial answers", async (t) => {
-  const { send, code, sent, decisions } = dm(t);
+  const { send, sent, decisions } = dm(t);
   await send("ask");
-  await send("/answer " + code() + " 1");
+  await send("1");
   assert.match(sent.at(-1).text, /跳过整组/);
-  await send("/deny " + code());
+  await send("跳过");
   assert.deepEqual(decisions, [null]);
 });
 
-test("a timed-out question leaves room for a paginated QQ response after typing", async (t) => {
+test("a queued reply cannot answer a question the owner has not seen yet", async (t) => {
+  const { bridge, send, decisions } = dm(t);
+  await send("ask");
+  await Promise.all([send("2"), send("1")]);
+  assert.equal(bridge.interactions.pending.question.question, "项目名称");
+  assert.deepEqual(decisions, []);
+  await send("skip");
+  assert.deepEqual(decisions, [null]);
+});
+
+test("retired interaction commands have no handlers and are absent from help", async (t) => {
+  const { send, sent, decisions } = dm(t);
+  const old = [
+    "/pending",
+    "/answer 123456 1",
+    "/approve 123456",
+    "/deny 123456",
+  ];
+  for (const text of old) {
+    await send(text);
+    assert.match(sent.at(-1).text, /未识别的指令/);
+  }
+  await send("/help");
+  assert.doesNotMatch(sent.at(-1).text, /\/(?:answer|approve|deny|pending)/);
+  assert.deepEqual(decisions, []);
+});
+
+test("Dot retains ordinary chat but never receives an approval code", async (t) => {
+  const forwarded = [];
+  const { send, sent } = dm(t, "weixin", {
+    engine: "dot",
+    dot: { send: async (text) => forwarded.push(text) },
+  });
+  await send("拒绝");
+  await send("Skip");
+  await send("同意123456");
+  assert.deepEqual(forwarded, ["拒绝", "Skip"]);
+  assert.match(sent.at(-1).text, /没有待回答/);
+});
+
+test("a later answer uses a fresh QQ reply budget even after a long wait", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000000 });
   const { bridge, service, send, sent } = dm(t, "qq", {
     codex: {
       async run(_thread, _text, _save, _signal, { interact }) {
-        await interact(input);
-        return "a".repeat(4000);
+        assert.deepEqual(await interact(input), ["图片", "项目 A"]);
+        return "a".repeat(6400);
       },
     },
   });
@@ -128,23 +299,28 @@ test("a timed-out question leaves room for a paginated QQ response after typing"
   };
   await send("ask", { replyUntil: Date.now() + 55 * 60_000 });
   const task = bridge.active;
-  t.mock.timers.tick(300000);
+  t.mock.timers.tick(30 * 60_000);
+  await flush();
+  assert.ok(bridge.interactions.pending);
+  assert.equal(sent.length, 1);
+  await send("2");
+  await send("项目 A");
   await task;
   assert.deepEqual(
     sent.map((m) => m.sequence),
-    [1, 2, 3],
+    [1, 1, 1, 2, 3],
   );
-  assert.match(sent[1].text, /已超时/);
-  assert.match(sent[2].text, /\/more/);
+  assert.doesNotMatch(sent[2].text, /已超时/);
+  assert.match(sent.at(-1).text, /\/more/);
   await send("/more");
   assert.equal(sent.at(-1).sequence, 1);
-  assert.match(sent.at(-1).text, /3\/3/);
+  assert.match(sent.at(-1).text, /4\/4/);
 });
 
 test("approvals default off, are never enabled by a DM and reject referenced turns", async (t) => {
   for (const allowApprovals of [undefined, false, "true", 1]) {
     const { send, decisions, sent } = dm(t, "qq", { allowApprovals });
-    await send("/approve 123456");
+    await send("同意123456");
     await send("go");
     assert.deepEqual(decisions, [null]);
     assert.equal(sent.length, 2);
@@ -155,11 +331,12 @@ test("approvals default off, are never enabled by a DM and reject referenced tur
     { quote: "" },
     { quote: "go" },
     { transcript: true },
+    { forwarded: true },
     { loadAttachments: async () => ({ files: [], cleanup() {} }) },
   ]) {
     await send("go", fields);
   }
-  assert.deepEqual(decisions, [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(decisions, Array(5).fill(undefined));
 });
 
 test("parallel DM approvals cannot cross channels, roles, or be replayed", async (t) => {
@@ -169,15 +346,18 @@ test("parallel DM approvals cannot cross channels, roles, or be replayed", async
   const qq = a.code(),
     wx = b.code();
   assert.notEqual(qq, wx);
-  await a.send("/approve " + wx);
-  await b.send("/approve " + qq);
-  const grant = "/approve " + qq;
+  await a.send("同意" + wx);
+  await b.send("Approve " + qq);
+  const grant = "同意" + qq;
+  assert.equal(a.sent[0].text.split("\n").at(-1), grant);
   for (const fields of [
     { sender: "another" },
     { group: "x" },
     { transcript: true },
+    { forwarded: true },
     { quote: "" },
     { quote: "quoted" },
+    { receivedAt: Date.now() - 60000 },
     {
       loadAttachments: () => {
         throw Error();
@@ -189,10 +369,12 @@ test("parallel DM approvals cannot cross channels, roles, or be replayed", async
   }
   for (const text of [
     grant + " yes",
-    "/answer " + qq + " yes",
+    "/approve " + qq,
+    "/deny " + qq,
+    "同意\n" + qq,
     "yes",
     "同意",
-    "/approve",
+    "approve",
     grant + "\n" + grant,
   ]) {
     await a.send(text);
@@ -201,7 +383,7 @@ test("parallel DM approvals cannot cross channels, roles, or be replayed", async
   await a.send(grant, { id: "first" });
   await a.send(grant, { id: "first" });
   await a.send(grant);
-  await b.send("/deny " + wx);
+  await b.send("拒绝");
   assert.deepEqual(a.decisions, [true]);
   assert.deepEqual(b.decisions, [null]);
   assert.equal(a.bridge.allowApprovals, true);
@@ -221,7 +403,7 @@ test("a changed binding or config, cancellation and /stop invalidate the number"
     if (reason === "binding") store.data.identity = "qq:new";
     if (reason === "stop") await send("/stop");
     if (reason === "disconnect") stop.abort();
-    await send("/approve " + id);
+    await send("同意 " + id);
     assert.ok(!decisions.includes(true));
     stop.abort();
     await task;
@@ -229,10 +411,10 @@ test("a changed binding or config, cancellation and /stop invalidate the number"
   }
 });
 
-test("deadline also cancels an unconfirmed send and /pending never extends it", async (t) => {
+test("approvals stay live until answered or cancelled, even during delivery", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000000 });
   for (const hang of [false, true]) {
-    const { send, code, service, decisions, bridge } = dm(t, "qq", {
+    const { send, sent, code, service, decisions, bridge, stop } = dm(t, "qq", {
       allowApprovals: true,
     });
     let observed;
@@ -246,13 +428,26 @@ test("deadline also cancels an unconfirmed send and /pending never extends it", 
     await send("go");
     const id = hang ? null : code();
     const task = bridge.active;
-    t.mock.timers.tick(299999);
-    if (!hang) await send("/pending");
-    t.mock.timers.tick(1);
-    await task;
-    if (hang) assert.ok(observed.aborted);
-    else await send("/approve " + id);
-    assert.deepEqual(decisions, [null]);
+    t.mock.timers.tick(30 * 60_000);
+    await flush();
+    assert.deepEqual(decisions, []);
+    if (hang) {
+      assert.equal(observed.aborted, false);
+      stop.abort();
+      await task;
+      assert.ok(observed.aborted);
+      assert.deepEqual(decisions, [null]);
+    } else {
+      await send("同意");
+      assert.match(sent.at(-1).text, /整行/);
+      await send("Show request");
+      assert.equal(code(), id);
+      assert.equal(sent.at(-1).text, sent[0].text);
+      assert.doesNotMatch(sent[0].text, /5 分钟/);
+      await send("同意" + id);
+      await task;
+      assert.deepEqual(decisions, [true]);
+    }
   }
 });
 
@@ -266,7 +461,8 @@ test("reject secrets, unsafe formatting and incomplete operations before sending
           "x".repeat(1800),
           "x\u202ey",
           "cmd\rmore",
-          "token\n/approve 999999",
+          "token\n同意999999",
+          "token\nAPPROVE 999999",
           "password=private",
           "Bearer abc123",
           "<qqbot-at-everyone>",
@@ -284,7 +480,7 @@ test("reject secrets, unsafe formatting and incomplete operations before sending
     },
   });
   await send("go");
-  assert.deepEqual(values, Array(8).fill(null));
+  assert.deepEqual(values, Array(9).fill(null));
   assert.deepEqual(
     sent.map((x) => x.text),
     ["done"],
@@ -292,8 +488,9 @@ test("reject secrets, unsafe formatting and incomplete operations before sending
 });
 
 test("desktop questions use the specified DM proactively and never take an existing turn", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000000000 });
   for (const channel of ["qq", "weixin"]) {
-    const { bridge, code, sent, send, decisions } = dm(t, channel);
+    const { bridge, sent, send, decisions } = dm(t, channel);
     const ac = new AbortController();
     const confirm = { kind: "confirm", text: "发送草稿？" };
     const question = { kind: "question", text: "下个版本用什么名称？" };
@@ -304,11 +501,13 @@ test("desktop questions use the specified DM proactively and never take an exist
     await flush();
     assert.equal(sent.length, 1);
     assert.equal(sent[0].proactive, true);
+    assert.match(sent[0].text, /^来自桌面任务\n下个版本用什么名称？/);
+    t.mock.timers.tick(30 * 60_000);
     assert.equal(sent[0].context, channel === "qq" ? undefined : "previous");
     assert.deepEqual(await bridge.requestOwner(question, ac.signal), {
       status: "unavailable",
     });
-    await send("/answer " + code() + " 秋季版");
+    await send("秋季版");
     assert.deepEqual(await reply, { status: "answered", answer: "秋季版" });
     assert.deepEqual(decisions, []);
     assert.equal(bridge.busy, false);
@@ -325,12 +524,12 @@ test("desktop confirmation is explicit, one-shot and cancelled with the caller",
     );
     await flush();
     const id = code();
-    await send("/answer " + id + " 同意");
+    await send("同意");
     assert.equal(code(), id);
     if (status === "cancelled") ac.abort();
-    else await send((status === "approved" ? "/approve " : "/deny ") + id);
+    else await send(status === "approved" ? "Approve " + id : "Deny");
     assert.deepEqual(await decision, { status });
-    await send("/approve " + id);
+    await send("同意" + id);
     assert.equal(bridge.busy, false);
   }
 });

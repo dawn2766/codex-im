@@ -28,10 +28,10 @@ const file = { name: "片段.MP4", bytes };
 const auth = { bot: "bot", owner: "owner", token: "fixture" };
 const url = "https://multimedia.nt.qq.com.cn/download?token=opaque";
 
-test("native export checks MP4, platform and owner limits without changing ordinary files", async (t) => {
+test("native export checks MP4 and platform limits without changing ordinary files", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "codex-im-video-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const cfg = { filesEnabled: true, fileRoot: root };
+  const cfg = { workspace: root };
   const path = join(root, file.name);
   const preview = (channel) =>
     readExport(cfg, channel, file.name, { video: true });
@@ -48,8 +48,8 @@ test("native export checks MP4, platform and owner limits without changing ordin
   assert.equal(videoCandidate("clip.mp4", 30_000_000, "qq"), true);
   assert.equal(videoCandidate("clip.mp4", 30_000_001, "weixin"), true);
   await assert.rejects(preview("qq"), /30 MB/);
-  cfg.fileMaxMiB = 1;
-  await assert.rejects(preview("weixin"), /1 MiB/);
+  await truncate(path, 200 * 1024 * 1024 + 1);
+  await assert.rejects(preview("weixin"), /200 MiB/);
   await assert.rejects(
     readExport(cfg, "qq", file.name, { video: true, image: true }),
     /either/,

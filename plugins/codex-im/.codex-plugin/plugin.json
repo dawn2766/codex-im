@@ -1,6 +1,6 @@
 {
   "name": "codex-im",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "用 QQ 和微信私聊给本机 Codex 派任务，收发附件并接收通知。可连接同一个 Dot 主会话，或单独启用 QQ 群聊。",
   "author": {
     "name": "dawn2766"
@@ -26,7 +26,7 @@
     "supportURL": "https://github.com/dawn2766/codex-im/issues",
     "defaultPrompt": [
       "打开 Codex IM 设置，连接 QQ 或微信",
-      "检查我的 QQ 私聊、文件导出和 Dot 通知设置",
+      "检查我的 QQ 私聊权限和 Dot 通知设置",
       "帮我设置 QQ 和微信都能联系 Dot，并分别接收提醒"
     ],
     "composerIcon": "./assets/codex-im-69ceac2d.png",

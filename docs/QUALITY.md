@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.16.0
+# Verification · Codex IM 0.17.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -9,11 +9,18 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dot | Synthetic HTTP MCP traffic, signed callback verification, restricted DNS fallback, channel filters, key rotation, expiry, cancellation, restart recovery, reply context isolation, write-ahead duplicate suppression and ambiguous delivery |
 | Background service | Disposable profiles exercise direct local access, configuration, permission changes, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
 | Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
-| File transfers | Offline fixtures exercise 200 MiB QQ multipart uploads, 200 MiB WeChat streaming uploads and encrypted downloads, native image previews, group attachment limits, cancellation and temporary file cleanup. Saved export limits survive upgrades |
+| File transfers | Offline fixtures exercise 200 MiB QQ multipart uploads, 200 MiB WeChat streaming uploads and encrypted downloads, native image previews, group attachment limits, cancellation and temporary file cleanup. Owner DMs accept ordinary local files outside the workspace and ignore retired export settings |
 | Windows installer | ZIP extraction, pinned npm packages, generated shortcuts, Unicode and short paths, upgrading a running disposable manager and preserving unrelated files |
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The browser test closes and reopens the settings tab without stopping the manager. On Windows, `node scripts/smoke-codex-follow.mjs` uses disposable desktop processes and the Windows event helper to check startup and shutdown. It leaves the user's Codex app running. The fixture does not simulate a Windows reboot.
+
+## 0.17.0 · Direct replies, scheduling and local files
+
+- On Windows with Node 24.16.0, all 434 tests passed. The real Codex app-server (CLI 0.180.0-alpha.5.1) and local model fixture accepted a follow-up in the running turn before any question. QQ and WeChat fixtures also exercised plain replies, one-time approvals, denials and desktop questions. No live message was sent.
+- Simulated clocks covered replies and approvals after 30 minutes, delayed task selection, caller cancellation and expiry of the configured task budget. Tests checked that a reply describing a reminder did not create a job and a stale approval could not authorize a different request.
+- File tests covered absolute paths outside the workspace, quoted paths, relative paths, retired limits and protected files. The startup check reproduced the previous version’s fingerprint for existing users with saved permissions.
+- Edge exercised Chinese and English layouts from 340 to 1,300 pixels. Repeated QQ and WeChat group switches preserved header positions and QQ drafts. WeChat showed no group input. Both ZIPs built twice with identical hashes. A clean marketplace install exposed all six tools, and the Windows installer upgraded a running manager in a disposable profile.
 
 ## 0.16.0 · Private questions and approvals
 
@@ -163,7 +170,7 @@ node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
 node scripts/smoke-im-interaction.mjs
 node scripts/smoke-provider-switch.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.16.0
+node scripts/smoke-codex-plugin.mjs codex 0.17.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -173,7 +180,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 node scripts/smoke-codex-follow.mjs
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.16.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

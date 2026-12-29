@@ -82,9 +82,9 @@ function harness({
     },
   };
 }
-test("quick WeChat setup: scan once, local PIN hidden, no default file sending or listener autostart", async () => {
+test("quick WeChat setup: scan once, local PIN hidden, full DM access and no listener autostart", async () => {
   const h = harness({
-    answers: ["1", "/project/sample", "", "1", [/验证数字/, "8743", true], ""],
+    answers: ["1", "/project/sample", "", [/验证数字/, "8743", true], ""],
     overrides: {
       weixin: async ({ qrDisplay, readPin }) => {
         qrDisplay("https://provider.invalid/fixture");
@@ -98,14 +98,15 @@ test("quick WeChat setup: scan once, local PIN hidden, no default file sending o
   assert.deepEqual(h.locks, ["weixin", "released"]);
   const { next, auth } = h.writes[0];
   assert.equal(next.workspace, "/project/sample");
-  assert.equal(next.weixin.permission, "read-only");
+  assert.equal(next.weixin.permission, "danger-full-access");
   assert.equal(next.weixin.prompt, "");
-  assert.equal(next.filesEnabled, false);
+  assert.ok(!("filesEnabled" in next));
+  assert.ok(!("groupPrompt" in next.weixin));
   assert.equal(auth.owner, "fixture");
   assert.ok(!h.logs.join("").includes("private-fixture"));
   assert.ok(!h.logs.join("").includes("8743"));
 });
-test("QQ official scanner with verified owner skips nonce; explicit consent to save account, write and file roots", async () => {
+test("QQ official scanner with verified owner skips nonce; save account, permission and QQ group identity", async () => {
   const h = harness({
     answers: [
       "2",
@@ -114,8 +115,6 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
       "2",
       [/身份提示词/, "  Help with code  "],
       [/QQ 群聊身份/, "  Team helper  "],
-      "2",
-      "/out/reports",
       "1",
       [/本人/, "y"],
       "y",
@@ -135,14 +134,8 @@ test("QQ official scanner with verified owner skips nonce; explicit consent to s
   assert.deepEqual(await h.run(), { channel: "qq", startListener: true });
   const { next, auth } = h.writes[0];
   assert.deepEqual(
-    [
-      next.qq.owner,
-      next.qq.permission,
-      next.qq.prompt,
-      next.fileRoot,
-      next.filesEnabled,
-    ],
-    ["verified", "workspace-write", "Help with code", "/out/reports", true],
+    [next.qq.owner, next.qq.permission, next.qq.prompt],
+    ["verified", "workspace-write", "Help with code"],
   );
   assert.equal(auth.secret, "demo-not-real");
   assert.equal(next.qq.groupPrompt, "Team helper");
@@ -155,7 +148,6 @@ test("QR failure requires explicit manual fallback; unknown owner must prove DM 
       "2",
       "",
       "",
-      "1",
       "1",
       "y",
       "app",
@@ -178,7 +170,7 @@ test("QR failure requires explicit manual fallback; unknown owner must prove DM 
   assert.ok(!h.logs.join("").includes("NEVER_LEAK_FIXTURE"));
   assert.ok(!h.logs.join("").includes("manually-entered-fake"));
 });
-test("previous binding and unknown settings survive; permission changes do not require re-pairing; file permission stays off", async () => {
+test("previous binding and unknown settings survive; permission changes do not require re-pairing", async () => {
   const prev = {
     ...fakeConfig(),
     unrelated: { x: 1 },
@@ -194,7 +186,7 @@ test("previous binding and unknown settings survive; permission changes do not r
   const h = harness({
     prev,
     bound: true,
-    answers: ["2", "", "y", "1", "Review carefully", "", "1", "", ""],
+    answers: ["2", "", "y", "1", "Review carefully", "", "", ""],
     overrides: { qqQR: () => assert.fail(), qqOwner: () => assert.fail() },
   });
   await h.run();
@@ -218,17 +210,15 @@ test("wizard keeps or removes the private prompt on request, without printing it
     const h = harness({
       prev,
       bound: true,
-      answers: ["1", "", "y", "1", answer, answer, "1", "", ""],
+      answers: ["1", "", "y", "1", answer, "", ""],
     });
     await h.run();
     assert.equal(
       h.writes[0].next.weixin.prompt,
       answer === "-" ? "" : prev.weixin.prompt,
     );
-    assert.equal(
-      h.writes[0].next.weixin.groupPrompt,
-      answer === "-" ? "" : prev.weixin.groupPrompt,
-    );
+    assert.equal(h.writes[0].next.weixin.groupPrompt, prev.weixin.groupPrompt);
+    assert.doesNotMatch(h.logs.join("\n"), /群聊身份|群身份|文件发送目录/);
     assert.doesNotMatch(
       h.logs.join("\n"),
       /private local instructions|group instructions/,
@@ -238,7 +228,7 @@ test("wizard keeps or removes the private prompt on request, without printing it
 test("aborted replacement does not persist an identity, secret or permission change", async () => {
   const h = harness({
     bound: true,
-    answers: ["2", "", "", "1", "y", "1", ""],
+    answers: ["2", "", "", "y", "1", ""],
     overrides: {
       qqQR: async () => ({ appId: "app", secret: "secret", owner: "other" }),
     },
@@ -247,15 +237,15 @@ test("aborted replacement does not persist an identity, secret or permission cha
   assert.equal(h.writes.length, 0);
   assert.deepEqual(h.locks, ["qq", "released"]);
 });
-test("send-only file setup demands an explicit valid export directory; no listener is proposed", async () => {
+test("notification-only setup needs no export directory or listener", async () => {
   const h = harness({
-    answers: ["1", "-", "", "2", "/", "/out", ""],
+    answers: ["1", "-", "", ""],
     bound: true,
     overrides: { detect: () => assert.fail() },
   });
   assert.deepEqual(await h.run(), { channel: "weixin", startListener: false });
   assert.equal(h.writes[0].next.workspace, "");
-  assert.equal(h.writes[0].next.fileRoot, "/out");
+  assert.ok(!("fileRoot" in h.writes[0].next));
 });
 test("Windows discovery prefers a working explicit binary; ignores GUI, .cmd shims, relative PATH entries", async () => {
   const cli = "C:\\Program Files\\Codex\\resources\\codex.exe";
@@ -293,7 +283,7 @@ test("integration: real config + fixture credential in private test home; no pro
   });
   const folder = path.join(tmp, "work");
   await mkdir(folder);
-  const answers = ["1", folder, "", "1", ""];
+  const answers = ["1", folder, "", ""];
   const ui = {
     print() {},
     qr() {},
@@ -320,7 +310,7 @@ test("integration: real config + fixture credential in private test home; no pro
     await (await import("node:fs/promises")).realpath(folder),
   );
   assert.equal(saved.weixin.prompt, "");
-  assert.equal(saved.filesEnabled, false);
+  assert.equal(saved.weixin.permission, "danger-full-access");
   assert.equal((await credential("weixin")).token, "fake-setup");
 });
 

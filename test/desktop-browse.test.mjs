@@ -14,10 +14,9 @@ test("Windows pickers show a topmost owner and preserve Unicode paths", async ()
       return { stdout: path + "\r\n" };
     },
   });
-  for (const kind of ["workspace", "exports", "codex"])
+  for (const kind of ["workspace", "codex"])
     assert.deepEqual(await pick({ kind }), { path });
-  const [workspace, exports, codex] = scripts;
-  assert.equal(workspace, exports);
+  const [workspace, codex] = scripts;
   assert.notEqual(workspace, codex);
   for (const code of [workspace, codex])
     assert.match(
@@ -41,7 +40,7 @@ test("cancel, disconnect and shutdown release the active Windows picker", async 
   });
   const workspace = { kind: "workspace" };
   const first = pick(workspace, tab.signal);
-  await assert.rejects(pick({ kind: "exports" }), /Picker active/);
+  await assert.rejects(pick({ kind: "codex" }), /Picker active/);
   tab.abort();
   await assert.rejects(first, { name: "AbortError" });
   const next = pick(workspace, new AbortController().signal);

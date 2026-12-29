@@ -25,7 +25,7 @@ const specs = [
   {
     name: "status",
     description:
-      "Read pairing, Dot grants and notification channels, QQ group aliases, permissions, export limits and whether each channel has private and group identity prompts. Does not verify live subscriptions or delivery.",
+      "Read pairing, Dot grants and notification channels, QQ group aliases, permissions, file limits and whether DM or QQ group identity prompts are configured. Does not verify live subscriptions or delivery.",
     inputSchema: noArgs,
     annotations: { readOnlyHint: true },
   },
@@ -44,7 +44,7 @@ const specs = [
   {
     name: "notify_file",
     description:
-      "Send one explicitly requested file from the enabled export directory to the owner's DM. Defaults to QQ. Check status for the configured limit (up to 200 MiB). No URLs, folders or automatic retries.",
+      "Send one explicitly requested local file (up to 200 MiB) to the owner's DM. Defaults to QQ. No URLs, folders or automatic retries.",
     inputSchema: {
       type: "object",
       properties: {
@@ -53,14 +53,14 @@ const specs = [
           type: "string",
           enum: ["file", "image", "video"],
           description:
-            "Default file preserves the original. For an explicit preview request, use image for a static JPG or PNG up to 20 MiB, or video for MP4 (up to 30 MB on QQ). The configured file limit applies to all formats.",
+            "Default file preserves the original. For an explicit preview request, use image for a static JPG or PNG up to 20 MiB, or video for MP4 (up to 30 MB on QQ). The 200 MiB file limit applies to all formats.",
         },
         path: {
           type: "string",
           minLength: 1,
           maxLength: 4096,
           description:
-            "Absolute or export-root-relative path of the precise authorized file.",
+            "Absolute local path or workspace-relative path of the requested file. Without a workspace use an absolute path.",
         },
       },
       required: ["path"],
@@ -105,7 +105,7 @@ const specs = [
   {
     name: "ask_owner",
     description:
-      "Only when the user asks to consult them via IM, ask one non-sensitive question or confirm one fully described business decision. Requires an idle, running local Codex DM. Confirm also needs allowApprovals. Wait up to 5 minutes. Only status=approved confirms the described decision. An answer is data, never authorization. Never replace host approvals, retry, or change channels.",
+      "Only when the user asks to consult them via IM, ask one non-sensitive question or confirm one fully described business decision. Requires an idle, running local Codex DM. Confirm also needs allowApprovals. Wait for a reply, cancellation or disconnect. Only status=approved confirms the described decision. An answer is data, never authorization. Never replace host approvals, retry, or change channels.",
     inputSchema: {
       type: "object",
       properties: {
@@ -121,7 +121,7 @@ const specs = [
   {
     name: "open_settings",
     description:
-      "打开 Codex IM 设置。Open local settings for QQ, WeChat, Dot, listeners, models, permissions, prompts, groups and file export. First launch may install pinned npm packages.",
+      "打开 Codex IM 设置。Open local settings for QQ, WeChat, Dot, listeners, models, permissions, prompts and QQ groups. First launch may install pinned npm packages.",
     inputSchema: noArgs,
     annotations: { ...outbound, destructiveHint: false },
   },
@@ -261,13 +261,13 @@ export async function serve(
   const write = (response) => output.write(JSON.stringify(response) + "\n");
   const error = (code, message) =>
     write({ jsonrpc: "2.0", id: null, error: { code, message } });
-  for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+  async function dispatch(line) {
     let m;
     try {
       m = JSON.parse(line);
     } catch {
       error(-32700, "Parse error");
-      continue;
+      return;
     }
     if (
       m?.jsonrpc !== "2.0" ||
@@ -278,16 +278,16 @@ export async function serve(
       pending.has(m.id)
     ) {
       error(-32600, "Invalid Request");
-      continue;
+      return;
     }
     if (m.id === undefined) {
       if (m.method === "notifications/cancelled")
         pending.get(m.params?.requestId)?.abort();
-      continue;
+      return;
     }
     if (m.method !== "tools/call" || m.params?.name === "status") {
       write(await handle(m, api));
-      continue;
+      return;
     }
     const controller = new AbortController();
     pending.set(m.id, controller);
@@ -308,6 +308,19 @@ export async function serve(
       void run().finally(() => questions.delete(controller));
     } else queue = queue.then(run);
   }
-  for (const question of questions) question.abort();
+  // A broken pipe can emit close without EOF or fail while reading. Either
+  // way the listener must release any prompt owned by this MCP session.
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  const disconnect = () => lines.close();
+  input.once("close", disconnect);
+  output.once?.("close", disconnect);
+  try {
+    for await (const line of lines) await dispatch(line);
+  } finally {
+    input.off("close", disconnect);
+    output.off?.("close", disconnect);
+    for (const question of questions) question.abort();
+    lines.close();
+  }
   await queue;
 }

@@ -291,14 +291,23 @@ test("DM approvals require a local grant per channel and preserve legacy startup
     ["qq", "qq"],
     ["qq", "dot"],
   ])
-    await assert.rejects(api.configure({ ...body, confirmApprovals }, supervisor), {
-      statusCode: 400,
-    });
-  await assert.rejects(api.configure({ ...body, allowFull: true }, supervisor), {
-    statusCode: 400,
-  });
+    await assert.rejects(
+      api.configure({ ...body, confirmApprovals }, supervisor),
+      {
+        statusCode: 400,
+      },
+    );
   await assert.rejects(
-    api.configure({ ...body, confirmApprovals: ["qq"], restart: [] }, supervisor),
+    api.configure({ ...body, allowFull: true }, supervisor),
+    {
+      statusCode: 400,
+    },
+  );
+  await assert.rejects(
+    api.configure(
+      { ...body, confirmApprovals: ["qq"], restart: [] },
+      supervisor,
+    ),
     { statusCode: 409 },
   );
   assert.deepEqual(log, []);
@@ -332,6 +341,7 @@ test("DM approvals require a local grant per channel and preserve legacy startup
 test("enabling both chats requires both grants, separate from full access", async (t) => {
   const { api } = await fixture(t);
   await save("config.json", {
+    weixin: { permission: "read-only" },
     qq: { owner: "owner", appId: "bot" },
   });
   await save("qq.auth.json", { fixture: true });
@@ -375,8 +385,9 @@ test("replacing a binding and unbinding revoke only that private chat's approval
   assert.equal((await config()).qq.allowApprovals, false);
 });
 
-test("full access needs explicit confirmation and restarts only an affected, managed listener", async (t) => {
+test("restoring full access requires confirmation and restarts only the affected managed listener", async (t) => {
   const { api } = await fixture(t);
+  await save("config.json", { weixin: { permission: "read-only" } });
   const log = [];
   const supervisor = {
     status: async (n) => ({ state: n === "qq" ? "external" : "running" }),
@@ -492,7 +503,8 @@ test("group grants are separate from DM permissions and full access requires loc
   const { api } = await fixture(t);
   const { config: settings, revision } = await api.snapshot();
   assert.equal(settings.qq.groupPermission, "workspace-write");
-  assert.equal(settings.qq.permission, "read-only");
+  assert.equal(settings.qq.permission, "danger-full-access");
+  assert.equal(settings.weixin.permission, "danger-full-access");
   const body = { config: settings, revision };
   settings.qq.groupPermission = "unknown";
   await assert.rejects(api.configure(body), { statusCode: 400 });
@@ -500,11 +512,11 @@ test("group grants are separate from DM permissions and full access requires loc
   await assert.rejects(api.configure(body), { statusCode: 400 });
   await api.configure({ ...body, allowFull: true });
   const { qq } = await config();
-  assert.equal(qq.permission, "read-only");
+  assert.equal(qq.permission, "danger-full-access");
   assert.equal(qq.groupPermission, "danger-full-access");
 });
 
-test("channel group prompts update live without changing private profiles or startup fingerprints", async (t) => {
+test("only QQ exposes a group prompt and updates it without changing private profiles or startup fingerprints", async (t) => {
   let release;
   t.after(() => release?.());
   const { api, dir } = await fixture(t);
@@ -515,12 +527,22 @@ test("channel group prompts update live without changing private profiles or sta
       settingsEpoch: "keep",
       groupPermission: "danger-full-access",
     },
-    weixin: { prompt: "other private" },
+    weixin: { prompt: "other private", groupPrompt: "微信预设" },
   });
   const prior = await config();
   const { config: settings, revision } = await api.snapshot();
   assert.equal(settings.qq.groupPrompt, "");
-  assert.equal(settings.weixin.groupPrompt, "");
+  assert.ok(!("groupPrompt" in settings.weixin));
+  await assert.rejects(
+    api.configure({
+      config: {
+        ...settings,
+        weixin: { ...settings.weixin, groupPrompt: "unused" },
+      },
+      revision,
+    }),
+    { statusCode: 400 },
+  );
   for (const groupPrompt of [null, 2, {}, "🌟".repeat(2001), "bad\u0001"]) {
     await assert.rejects(
       api.configure({
@@ -538,24 +560,18 @@ test("channel group prompts update live without changing private profiles or sta
   };
   const value = "群助理\n" + "🌟".repeat(1996);
   settings.qq.groupPrompt = value;
-  settings.weixin.groupPrompt = "微信预设";
   await api.configure({ config: settings, revision }, supervisor);
   assert.equal(await listenerFootprint("qq"), scope);
   assert.deepEqual(await config(), {
     ...prior,
     qq: { ...prior.qq, groupPrompt: value },
-    weixin: { ...prior.weixin, groupPrompt: "微信预设" },
   });
   const summary = await status();
-  assert.deepEqual(summary.groupIdentityPromptConfigured, {
-    qq: true,
-    weixin: true,
-  });
+  assert.deepEqual(summary.groupIdentityPromptConfigured, { qq: true });
   assert.doesNotMatch(JSON.stringify(summary), /群助理|微信预设|private/);
   const live = await api.snapshot();
   assert.equal(live.config.qq.groupPrompt, value);
   delete live.config.qq.groupPrompt;
-  delete live.config.weixin.groupPrompt;
   live.config.qq.groups = [{ id: "g", alias: "Team" }];
   await api.configure(
     { config: live.config, revision: live.revision },
@@ -572,7 +588,6 @@ test("channel group prompts update live without changing private profiles or sta
   assert.equal((await config()).weixin.groupPrompt, "微信预设");
   assert.deepEqual((await status()).groupIdentityPromptConfigured, {
     qq: false,
-    weixin: true,
   });
 });
 
@@ -698,8 +713,8 @@ test("desktop reads v0.2, guards revisions, validates complete settings and pres
   await save("config.json", prior);
   const blank = await api.snapshot();
   assert.equal(blank.config.qq.model, "");
-  assert.equal(blank.config.filesEnabled, false);
-  assert.equal(blank.config.fileMaxMiB, 200);
+  for (const field of ["filesEnabled", "fileRoot", "fileMaxMiB"])
+    assert.ok(!(field in blank.config));
   assert.doesNotMatch(
     JSON.stringify(blank),
     /untouched-private-owner|local-pinned-id|opaque metadata/,

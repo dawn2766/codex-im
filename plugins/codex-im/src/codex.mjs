@@ -333,7 +333,7 @@ function needsTools(text, options) {
   )
     return false;
   if (request || mentionsInterval(text)) return true;
-  return /提醒|闹钟|定时|倒计时|日程|计划任务|排程|每[日天周晚早]|每星期|(?:哪些|取消|修改|查看|删除|推迟|提前|调整).{0,24}任务|取消\s*\d{6}\b|(?:改到|改成|改为|延后|挪到).{0,12}(?:\d|点|时|分钟|明天|周)|(?:\d|[一二两三四五六七八九十])(?:分钟|秒|小时|天)后|(?:哪些|什么|可用)工具|当前权限|本机时间|当前配置|\b(?:remind\w*|schedul\w*|timers?|recurring|available tools)\b/iu.test(
+  return /提醒|闹钟|定时|倒计时|日程|计划任务|排程|每[日天周晚早]|每星期|(?:哪些|取消|修改|查看|删除|推迟|提前|调整).{0,24}任务|(?:改到|改成|改为|延后|挪到).{0,12}(?:\d|点|时|分钟|明天|周)|(?:\d|[一二两三四五六七八九十])(?:分钟|秒|小时|天)后|(?:哪些|什么|可用)工具|当前权限|本机时间|当前配置|\b(?:remind\w*|schedul\w*|timers?|recurring|available tools)\b/iu.test(
     text,
   );
 }
@@ -1079,14 +1079,6 @@ export class Codex {
         turn = undefined;
         ended = false;
         answer = "";
-        if (canAsk)
-          prompts = new TurnPrompts(options, (input) =>
-            rpc.request("turn/steer", {
-              threadId: id,
-              expectedTurnId: turn,
-              input,
-            }),
-          );
         const started = await rpc.request("turn/start", {
           threadId: id,
           ...(model ? { model } : {}),
@@ -1115,7 +1107,33 @@ export class Codex {
         turn = started.turn?.id;
         if (!turn) throw Error("Codex did not return a turn ID.");
         if (done || signal?.aborted) return interrupt();
+        const expectedTurnId = turn;
+        if (canAsk)
+          prompts = new TurnPrompts(options, (input) =>
+            rpc.request("turn/steer", { threadId: id, expectedTurnId, input }),
+          );
         for (const args of pending.splice(0)) onEvent(...args);
+        if (canAsk) {
+          // A late answer to an async question can start another turn on
+          // this thread. Never let a queued message follow it there.
+          const current = prompts;
+          options.onSteer?.(async (text) => {
+            if (
+              done ||
+              signal?.aborted ||
+              rpc.closed ||
+              turn !== expectedTurnId ||
+              current.ended ||
+              current.active ||
+              tools.receipt ||
+              typeof text !== "string" ||
+              !text.trim()
+            )
+              return false;
+            await current.steer([{ type: "text", text, text_elements: [] }]);
+            return true;
+          });
+        }
         timer ??= setTimeout(() => {
           interrupt();
           fail(Error("Codex turn timed out; check its state locally."));
@@ -1127,7 +1145,7 @@ export class Codex {
     } catch (e) {
       if (e.code === "EPROVIDERAUTH") rpc.close();
       if (tools.receipt) return await tools.receipt;
-      if (tools.lastList) return tools.lastList;
+      if (tools.lastList) return "未能整理任务列表。请发「查看任务」直接核对。";
       throw e;
     } finally {
       done = true;

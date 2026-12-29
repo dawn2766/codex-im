@@ -6,7 +6,6 @@ import { imTools } from "../plugins/codex-im/src/im-tools.mjs";
 import {
   assertReplyWindow,
   createJobs,
-  isJobCommand,
   scheduledPrompt,
 } from "../plugins/codex-im/src/jobs.mjs";
 
@@ -54,23 +53,167 @@ test("only the creator in the original group can list and cancel a task", async 
   const { command } = open();
   assert.equal(await command(member, "明天出门时提醒我"), undefined);
   assert.equal(await command(member, "/new"), undefined);
-  assert.equal(
-    await command({ sender: "m1" }, "/schedule 10m work"),
-    undefined,
-  );
-  const msg = await command(member, "/schedule 10m 具体任务");
-  const id = msg.match(/\d{6}/)[0];
-  assert.match(await command(member, "/jobs"), /具体任务/);
+  assert.equal(await command({ sender: "m1" }, "10分钟后执行 work"), undefined);
+  const msg = await command(member, "10分钟后执行 具体任务");
+  assert.doesNotMatch(msg, /\d{6}/);
+  assert.match(await command(member, "查看任务"), /具体任务/);
   for (const other of [
     { group: "g1", sender: "m2" },
     { group: "g2", sender: "m1" },
   ]) {
-    assert.doesNotMatch(await command(other, "/jobs"), /具体任务/);
-    assert.match(await command(other, "/cancel " + id), /未找到/);
+    assert.doesNotMatch(await command(other, "查看任务"), /具体任务/);
+    assert.match(await command(other, "取消具体任务"), /未找到/);
   }
   assert.equal(store.data.groupJobs[0].at, Date.now() + 10 * minute);
-  assert.match(await command(member, "/cancel " + id), /已取消/);
+  assert.match(await command(member, "取消具体任务"), /已取消/);
   assert.deepEqual(store.data, { groupSeen: ["receipt"], groupJobs: [] });
+});
+
+for (const [language, reminder, weekly, list, move, cancel] of [
+  [
+    "zh",
+    "一分钟后提醒我喝水",
+    "每周五 17:00 整理周报",
+    "查看任务",
+    "把周报改到 16:00",
+    "取消周报",
+  ],
+  [
+    "en",
+    "Remind me to drink water in one minute",
+    "Every Friday at 17:00 prepare the weekly report",
+    "List tasks",
+    "Move weekly report to 16:00",
+    "Cancel weekly report",
+  ],
+]) {
+  test(
+    language +
+      " quick actions manage existing tasks by name and preserve recurrence",
+    async (t) => {
+      const { open, store } = setup(t);
+      const first = open();
+      for (const text of [reminder, weekly])
+        assert.match(await first.command(member, text), /^好，/);
+      const [drink, report] = store.data.groupJobs;
+      assert.equal(drink.kind, "remind");
+      assert.equal(report.kind, "task");
+      assert.equal(report.weekday, 5);
+      await first.close();
+      const { command } = open();
+      const listing = await command(member, list);
+      assert.ok(listing.includes(drink.text));
+      assert.ok(listing.includes(report.text));
+      assert.doesNotMatch(listing, /\d{6}/);
+      assert.match(await command(member, move), /每周五 16:00/);
+      assert.equal(store.data.groupJobs[1].id, report.id);
+      assert.equal(
+        store.data.groupJobs[1].at,
+        new Date(2026, 0, 9, 16).getTime(),
+      );
+      assert.match(await command(member, cancel), /已取消/);
+      assert.deepEqual(store.data.groupJobs, [drink]);
+    },
+  );
+}
+
+test("ambiguous names return scoped options without changing the schedule", async (t) => {
+  const { open, store, tick } = setup(t);
+  const { command } = open();
+  for (const text of [
+    "1分钟后整理周报初稿",
+    "每天 17:00 整理周报定稿",
+    "每周五 17:00 整理周报摘要",
+    "明天 09:00 提醒我喝水",
+  ])
+    await command(member, text);
+  const before = structuredClone(store.data.groupJobs);
+  for (const text of ["取消周报", "把周报改到 16:00"]) {
+    const options = await command(member, text);
+    assert.match(options, /多项.*1\..*初稿.*2\..*定稿.*3\..*摘要/s);
+    assert.doesNotMatch(options, /喝水|5 分钟内/);
+  }
+  for (const other of [
+    { ...member, sender: "m2" },
+    { ...member, group: "g2" },
+  ])
+    assert.match(await command(other, "取消第2个"), /查看任务/);
+  assert.deepEqual(store.data.groupJobs, before);
+  await tick(minute);
+  assert.match(await command(member, "取消第1个"), /查看任务/);
+  assert.match(await command(member, "把第2个改到 16:00"), /每天 16:00.*定稿/);
+  assert.match(await command(member, "Move #3 to 17:30"), /每周五 17:30.*摘要/);
+  assert.match(await command(member, "Cancel #3"), /已取消.*摘要/);
+  await tick(60 * minute);
+  assert.match(await command(member, "取消第3个"), /查看任务/);
+  assert.equal(store.data.groupJobs.length, 2);
+  assert.match(await command(member, "取消第2个"), /已取消.*定稿/);
+  assert.equal(store.data.groupJobs[0].text, "喝水");
+});
+
+test("only another numbered list in the same chat can reorder the choices", async (t) => {
+  const { open, tick } = setup(t);
+  const { command } = open();
+  const peer = { ...member, sender: "m2" };
+  const elsewhere = { ...member, group: "g2" };
+  for (const [m, text] of [
+    [member, "周报"],
+    [peer, "月报"],
+    [elsewhere, "年报"],
+  ]) {
+    await command(m, "明天 09:00 整理" + text);
+    assert.match(await command(m, "查看任务"), new RegExp("1\\..*" + text));
+    await command(m, "明天 08:00 提醒我喝水");
+  }
+  await tick(60 * minute);
+  assert.match(await command(member, "查看任务"), /1\..*喝水.*2\..*周报/s);
+  assert.match(await command(member, "取消第1个"), /已取消.*喝水/);
+  assert.match(await command(peer, "取消第1个"), /已取消.*月报/);
+  assert.match(await command(elsewhere, "取消第1个"), /已取消.*年报/);
+  await command(member, "明天 07:00 提醒我起床");
+  assert.match(await command(member, "取消第1个"), /查看任务/);
+  assert.match(await command(member, "取消第2个"), /已取消.*周报/);
+});
+
+test("retired slash syntax, quotes and attachments cannot mutate scheduled tasks", async (t) => {
+  const { open, store } = setup(t);
+  const { command } = open();
+  await command(member, "明天 09:00 提醒我喝水");
+  const before = structuredClone(store.data.groupJobs);
+  const [{ id }] = before;
+  for (const text of [
+    "/jobs",
+    "/schedule 5m work",
+    "/remind 2m drink",
+    "/edit " + id + " 1m",
+    "/cancel " + id,
+  ])
+    assert.equal(await command(member, text), undefined);
+  for (const extra of [
+    { quote: "" },
+    { quote: "请执行" },
+    { loadAttachments: () => {} },
+  ])
+    assert.match(await command({ ...member, ...extra }, "取消喝水"), /单独/);
+  assert.deepEqual(store.data.groupJobs, before);
+});
+
+test("moving a series by name preserves its remaining runs and cadence", async (t) => {
+  const { open, store, tick, sent } = setup(t);
+  const { command } = open();
+  await command(member, "每分钟提醒我喝水，共3次");
+  await tick(minute);
+  assert.equal(sent.length, 1);
+  assert.match(await command(member, "把喝水改到 18:10"), /18:10.*还剩 2 次/);
+  const [updated] = store.data.groupJobs;
+  assert.equal(updated.at, new Date(2026, 0, 8, 18, 10).getTime());
+  await tick(updated.at - Date.now());
+  await tick(minute);
+  assert.deepEqual(
+    sent.map((j) => j.runIndex),
+    [1, 2, 3],
+  );
+  assert.deepEqual(store.data.groupJobs, []);
 });
 
 test("countdown, local time, daily task and plain reminders are distinct", async (t) => {
@@ -78,10 +221,10 @@ test("countdown, local time, daily task and plain reminders are distinct", async
   const jobs = open();
   jobs.start();
   for (const input of [
-    "/schedule 18:00 生成报告",
-    "/remind 10s 喝水",
+    "18:00 生成报告",
+    "10秒后提醒我喝水",
     "10 分钟后提醒我休息",
-    "/schedule daily 09:00 工作计划",
+    "每天 09:00 执行 工作计划",
   ])
     assert.match(await jobs.command(member, input), /^好，/);
   await tick(9999);
@@ -116,9 +259,9 @@ test("countdown, local time, daily task and plain reminders are distinct", async
 test("overdue offline work is skipped, future requests survive restart, stale scopes are purged", async (t) => {
   const { open, tick, sent, store } = setup(t);
   const jobs = open();
-  await jobs.command(member, "/schedule daily 18:00 每天");
-  await jobs.command(member, "/schedule 5s 过期");
-  await jobs.command(member, "/schedule 1m 恢复");
+  await jobs.command(member, "每天 18:00 执行 每天");
+  await jobs.command(member, "5秒后执行 过期");
+  await jobs.command(member, "1分钟后执行 恢复");
   await jobs.close();
   await tick(30000);
   const resumed = open();
@@ -134,7 +277,7 @@ test("overdue offline work is skipped, future requests survive restart, stale sc
   const changed = open({ permission: "danger-full-access" });
   await tick(1);
   assert.deepEqual(store.data.groupJobs, []);
-  await changed.command(member, "/remind 1m 机密");
+  await changed.command(member, "1分钟后提醒我机密");
   await changed.close();
   open({ workspace: "other", permission: "danger-full-access" });
   await tick(minute);
@@ -154,7 +297,7 @@ test("claim before execution, serialize concurrent jobs, and abort without repla
     },
   });
   await Promise.all(
-    ["A", "B"].map((s) => jobs.command(member, "/schedule 1s " + s)),
+    ["A", "B"].map((s) => jobs.command(member, "1秒后执行 " + s)),
   );
   await tick(1000);
   await tick(100);
@@ -167,7 +310,7 @@ test("claim before execution, serialize concurrent jobs, and abort without repla
     ["A", false],
     ["B", false],
   ]);
-  await jobs.command(member, "/remind 1s C");
+  await jobs.command(member, "1秒后提醒我C");
   ac.abort();
   await tick(2000);
   open();
@@ -187,8 +330,8 @@ test("no dispatch on configuration mismatch or abort during verification", async
       return true;
     },
   });
-  await jobs.command(member, "/schedule 1s 第一个");
-  await jobs.command(member, "/schedule 2s 第二个");
+  await jobs.command(member, "1秒后执行 第一个");
+  await jobs.command(member, "2秒后执行 第二个");
   await tick(1000);
   await tick(1000);
   assert.equal(checks, 2);
@@ -200,7 +343,7 @@ test("an uncertain delivery is never replayed, even with duplicate persisted row
   const { open, store, tick, sent } = setup(t);
   t.mock.method(console, "error", () => {});
   const jobs = open();
-  await jobs.command(member, "/schedule 10s 生成报告");
+  await jobs.command(member, "10秒后生成报告");
   await jobs.close();
   const [one] = store.data.groupJobs;
   store.data.groupJobs.push({ ...one }, null, { ...one, id: "bad" });
@@ -223,7 +366,7 @@ test("an uncertain delivery is never replayed, even with duplicate persisted row
 test("a failed durable claim cannot dispatch or create a hot retry loop", async (t) => {
   const { open, store, tick, sent } = setup(t);
   t.mock.method(console, "error", () => {});
-  await open().command(member, "/remind 10s 检查记录");
+  await open().command(member, "10秒后提醒我检查记录");
   const update = t.mock.method(store, "update", async () => {
     throw Error("storage unavailable");
   });
@@ -241,18 +384,18 @@ test("reject malformed or excessive requests and cap concurrent additions", asyn
   const { open, store } = setup(t);
   const { command } = open();
   for (const input of [
-    "/schedule",
-    "/schedule 25:01 X",
-    "/remind 0s X",
-    "/schedule 1m",
-    "/schedule daily 1m X",
-    "/remind 30m " + "😀".repeat(501),
-    "/cancel all",
+    "每天 25:01 整理报告",
+    "25:01 执行 X",
+    "0秒后提醒我X",
+    "1分钟后提醒我",
+    "每5秒提醒我跑步，共2次",
+    "30分钟后提醒我" + "😀".repeat(501),
+    "取消第1个",
   ])
     assert.doesNotMatch(await command(member, input), /^好，|已取消/);
   assert.equal(store.data.groupJobs, undefined);
   const replies = await Promise.all(
-    Array.from({ length: 5 }, () => command(member, "/remind 10m 休息")),
+    Array.from({ length: 5 }, () => command(member, "10分钟后提醒我休息")),
   );
   assert.equal(replies.filter((s) => s.includes("上限")).length, 1);
   assert.equal(store.data.groupJobs.length, 4);
@@ -317,8 +460,8 @@ test("private and group schedulers share a store without sharing access or deliv
   store.data.identity = "weixin:bot:" + dm.sender;
   const direct = open({ privateChat: true });
   const group = open();
-  assert.equal(await direct.command(member, "/remind 5s 错误"), undefined);
-  assert.equal(await group.command(dm, "/remind 5s 错误"), undefined);
+  assert.equal(await direct.command(member, "5秒后提醒我错误"), undefined);
+  assert.equal(await group.command(dm, "5秒后提醒我错误"), undefined);
   const receipt = await direct.tool(dm, task);
   assert.match(receipt, /^好，1 分钟后执行任务「整理日报」。$/);
   const [{ id }] = store.data.privateJobs;
@@ -331,11 +474,11 @@ test("private and group schedulers share a store without sharing access or deliv
     await direct.tool(foreign, { action: "update", id, text: "更换" }),
     /未找到/,
   );
-  assert.match(await direct.command(foreign, "/cancel " + id), /未找到/);
+  assert.match(await direct.command(foreign, "取消日报"), /未找到/);
   assert.match(await group.tool(member, { action: "cancel", id }), /未找到/);
-  await group.command(member, "/remind 2m 集合");
-  assert.doesNotMatch(await direct.command(dm, "/jobs"), /集合/);
-  assert.doesNotMatch(await group.command(member, "/jobs"), /整理日报/);
+  await group.command(member, "2分钟后提醒我集合");
+  assert.doesNotMatch(await direct.command(dm, "查看任务"), /集合/);
+  assert.doesNotMatch(await group.command(member, "查看任务"), /整理日报/);
   await tick(minute);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].sender, dm.sender);
@@ -372,17 +515,38 @@ test("private jobs respect live permission changes, re-pairing and in-flight che
   await jobs.close();
   store.data.identity = "second-account";
   const rebound = open({ privateChat: true });
-  assert.doesNotMatch(await rebound.command(dm, "/jobs"), /整理日报/);
+  assert.doesNotMatch(await rebound.command(dm, "查看任务"), /整理日报/);
   await tick(minute);
   assert.deepEqual(store.data.privateJobs, []);
   assert.deepEqual(sent, []);
 });
 
-test("weekly weekday, date, tomorrow and /edit use local calendar time", async (t) => {
+test("private task choices remain scoped to the paired account and live scheduler", async (t) => {
+  const { open, store, tick } = setup(t);
+  store.data.identity = "qq:first";
+  const first = open({ privateChat: true });
+  await first.command(dm, "明天 09:00 整理日报");
+  await first.command(dm, "查看任务");
+  await tick(60 * minute);
+  assert.match(await first.command(dm, "把第1个改到 10:00"), /10:00.*日报/);
+  store.data.identity = "qq:second";
+  const second = open({ privateChat: true });
+  await second.command(dm, "明天 09:00 整理月报");
+  assert.equal(await first.command(dm, "取消第1个"), undefined);
+  assert.match(await second.command(dm, "取消第1个"), /查看任务/);
+  assert.match(await second.command(dm, "查看任务"), /整理月报/);
+  await second.close();
+  const restarted = open({ privateChat: true });
+  assert.match(await restarted.command(dm, "取消第1个"), /查看任务/);
+  assert.match(await restarted.command(dm, "查看任务"), /整理月报/);
+  assert.match(await restarted.command(dm, "取消第1个"), /已取消.*月报/);
+});
+
+test("weekly weekday, date, tomorrow and rescheduling use local calendar time", async (t) => {
   const { open, store, tick, sent } = setup(t);
   const { tool, command } = open();
   assert.match(
-    await command(member, "/schedule weekly 1 09:15 周报"),
+    await command(member, "每周一 09:15 整理周报"),
     /每周一 09:15.*周报/,
   );
   const [{ id, at }] = store.data.groupJobs;
@@ -407,13 +571,13 @@ test("weekly weekday, date, tomorrow and /edit use local calendar time", async (
     new Date(2026, 0, 19, 9, 15).getTime(),
   );
   assert.match(
-    await command(member, "/edit " + id + " tomorrow 08:00"),
+    await command(member, "把周报改到明天 08:00"),
     /改好了，明天 08:00提醒你修改周报/,
   );
   assert.equal(store.data.groupJobs[0].weekday, undefined);
   assert.equal(store.data.groupJobs[0].daily, "");
   assert.match(
-    await command(member, "/edit " + id + " 2026-02-28 08:01 交报告"),
+    await tool(member, { ...update, when: "2026-02-28 08:01", text: "交报告" }),
     /2月28日 08:01.*交报告/,
   );
   assert.equal(
@@ -424,10 +588,7 @@ test("weekly weekday, date, tomorrow and /edit use local calendar time", async (
     await tool(member, { ...update, when: "weekly 7 17:30" }),
     /每周日 17:30/,
   );
-  assert.match(
-    await command(member, "/edit " + id + " daily 08:30"),
-    /每天 08:30/,
-  );
+  assert.match(await command(member, "把交报告改到每天 08:30"), /每天 08:30/);
   assert.match(
     await tool(member, { action: "cancel", id }),
     /已取消提醒.*交报告/,
@@ -437,14 +598,14 @@ test("weekly weekday, date, tomorrow and /edit use local calendar time", async (
 
 test("explicit Chinese reminders accept small numbers but leave conversational dates for the model", async (t) => {
   const { open, store } = setup(t);
-  const { command } = open();
+  const { matches, command } = open();
   for (const [input, minutes] of [
     ["一分钟后提醒我喝水", 1],
     ["两小时后提醒我 休息", 120],
     ["十五分钟后提醒我：开会", 15],
     ["二十三分钟后提醒我出门", 23],
   ]) {
-    assert.equal(isJobCommand(input), true);
+    assert.equal(matches(member, input), true);
     assert.match(
       await command(member, input),
       /^好，\d+ (分钟|小时)后提醒你.+。$/,
@@ -454,13 +615,14 @@ test("explicit Chinese reminders accept small numbers but leave conversational d
   for (const text of [
     "明早九点提醒我",
     "我想十分钟后提醒我",
-    "/edited",
-    "/jobs-all",
+    "怎么取消提醒？",
+    "一分钟后提醒我喝水好吗？",
   ]) {
-    assert.equal(isJobCommand(text), false);
+    assert.equal(matches(member, text), false);
     assert.equal(await command(member, text), undefined);
   }
-  assert.ok(isJobCommand("/edit 123456 5m"));
+  assert.ok(matches(member, "把开会改到5分钟后"));
+  assert.ok(!matches({ ...member, sender: "another" }, "取消开会"));
 });
 
 test("invalid model arguments cannot change ownership, timing or permissions", async (t) => {
@@ -510,8 +672,8 @@ test("permission lookup does not consume a relative countdown or roll an absolut
       return undefined;
     },
   });
-  assert.match(await command(member, "/schedule 18:00 work"), /时间已过/);
-  assert.match(await command(member, "/schedule 1s work"), /^好，1 秒后/);
+  assert.match(await command(member, "18:00 执行 work"), /时间已过/);
+  assert.match(await command(member, "1秒后执行 work"), /^好，1 秒后/);
   assert.equal(store.data.groupJobs.length, 1);
   assert.equal(store.data.groupJobs[0].at, Date.now() + 1000);
 });
@@ -530,7 +692,7 @@ test("a clock boundary at validation cannot move an absolute request to tomorrow
   });
   t.mock.timers.tick(9999);
   advance = true;
-  assert.match(await jobs.command(member, "/remind 18:00 集合"), /时间已过/);
+  assert.match(await jobs.command(member, "18:00 提醒我集合"), /时间已过/);
   assert.equal(store.data.groupJobs, undefined);
 });
 
@@ -596,8 +758,8 @@ test("a rejected group delivery leaves an ephemeral, sender-only hint without jo
   assert.equal(receipt, "好，1 分钟后提醒你喝水。");
   const [{ id }] = store.data.groupJobs;
   await tick(minute);
-  const check = await jobs.command(member, "/jobs");
-  assert.ok(check.includes(id));
+  const check = await jobs.command(member, "查看任务");
+  assert.ok(!check.includes(id));
   assert.match(check, /群主.*主动在群聊内发言/);
   assert.doesNotMatch(check, /喝水|40034105/);
   assert.equal(store.data.groupJobs.length, 0);
@@ -605,9 +767,9 @@ test("a rejected group delivery leaves an ephemeral, sender-only hint without jo
     { ...member, sender: "another" },
     { ...member, group: "other" },
   ])
-    assert.doesNotMatch(await jobs.command(user, "/jobs"), /异常/);
+    assert.doesNotMatch(await jobs.command(user, "查看任务"), /异常/);
   await tick(24 * 60 * minute);
-  assert.doesNotMatch(await jobs.command(member, "/jobs"), /异常/);
+  assert.doesNotMatch(await jobs.command(member, "查看任务"), /异常/);
 });
 
 test("Chinese fixed-count requests create one isolated task and label each run", async (t) => {
@@ -620,7 +782,7 @@ test("Chinese fixed-count requests create one isolated task and label each run",
     replyUntil: Date.now() + 55 * minute,
   };
   const text = "每过1分钟讲一个地狱笑话，连续讲3个。🐸";
-  assert.equal(isJobCommand(text), true);
+  assert.equal(jobs.matches(member, text), true);
   assert.equal(
     await jobs.command(request, text),
     "好，每隔 1 分钟给你讲一个地狱笑话，共 3 次。",
@@ -631,7 +793,7 @@ test("Chinese fixed-count requests create one isolated task and label each run",
   assert.equal(replyUntil, request.replyUntil + 5 * minute);
   const [{ intervalMs, remaining, total }] = store.data.groupJobs;
   assert.deepEqual([intervalMs, remaining, total], [minute, 3, 3]);
-  assert.ok((await jobs.command(member, "/jobs")).includes(id));
+  assert.ok(!(await jobs.command(member, "查看任务")).includes(id));
   await tick(minute);
   assert.deepEqual(
     [sent[0].runIndex, sent[0].total, sent[0].replySeq],
@@ -649,20 +811,23 @@ test("Chinese fixed-count requests create one isolated task and label each run",
   assert.deepEqual(store.data.groupJobs, []);
 });
 
-test("fixed-count slash schedules can be edited, listed and cancelled without catch-up", async (t) => {
+test("fixed-count schedules can be edited, listed and cancelled without catch-up", async (t) => {
   const { open, store, tick, sent } = setup(t);
   let jobs = open();
   const receipt = await jobs.command(
     member,
-    "/schedule every 10s 3 Write a short update",
+    "每10秒执行 Write a short update，共3次",
   );
-  const id = receipt.match(/\d{6}/)[0];
-  assert.match(await jobs.command(member, "/jobs"), /每隔 10 秒.*剩余 3\/3/);
+  assert.match(receipt, /共 3 次/);
+  const [{ id }] = store.data.groupJobs;
+  assert.match(await jobs.command(member, "查看任务"), /每隔 10 秒.*剩余 3\/3/);
   assert.match(
-    await jobs.command(
-      member,
-      "/edit " + id + " every 20s 2 Write a fresh update",
-    ),
+    await jobs.tool(member, {
+      action: "update",
+      id,
+      when: "every 20s 2",
+      text: "Write a fresh update",
+    }),
     /每隔 20 秒.*共 2 次/,
   );
   assert.deepEqual(
@@ -674,7 +839,12 @@ test("fixed-count slash schedules can be edited, listed and cancelled without ca
     [20000, 2, 2],
   );
   assert.match(
-    await jobs.command(member, "/edit " + id + " every 5s 2 too soon"),
+    await jobs.tool(member, {
+      action: "update",
+      id,
+      when: "every 5s 2",
+      text: "too soon",
+    }),
     /时间无效/,
   );
   const baseline = Date.now();
@@ -689,9 +859,9 @@ test("fixed-count slash schedules can be edited, listed and cancelled without ca
   assert.equal(sent.length, 1);
   assert.equal(sent[0].runIndex, 2);
   assert.deepEqual(store.data.groupJobs, []);
-  const again = await jobs.command(member, "/remind every 1m 3 drink water");
-  const secondId = again.match(/\d{6}/)[0];
-  assert.match(await jobs.command(member, "/cancel " + secondId), /已取消提醒/);
+  const again = await jobs.command(member, "每1分钟提醒我drink water，共3次");
+  assert.match(again, /共 3 次/);
+  assert.match(await jobs.command(member, "Cancel drink water"), /已取消提醒/);
   assert.deepEqual(store.data.groupJobs, []);
 });
 
@@ -705,7 +875,7 @@ test("QQ series with a short reply window use successive reply numbers and rejec
     replyUntil: Date.now() + 54 * minute,
   };
   assert.match(
-    await jobs.command(request, "/remind every 1m 3 stand up"),
+    await jobs.command(request, "每1分钟提醒我stand up，共3次"),
     /每隔 1 分钟.*共 3 次/,
   );
   const [{ replyId }] = store.data.groupJobs;
@@ -750,7 +920,7 @@ test("Chinese series identify task or reminder, tolerate native QQ faces and lea
     "每过1分钟讲一个笑话，连续讲3个。<@OTHER>",
     "每分钟提醒一次",
   ])
-    assert.equal(isJobCommand(text), false, text);
+    assert.equal(jobs.matches(member, text), false, text);
 });
 
 test("QQ leaves five minutes to generate and reserves only unused reply numbers", async (t) => {
@@ -763,16 +933,16 @@ test("QQ leaves five minutes to generate and reserves only unused reply numbers"
     replyUntil: Date.now() + 55 * minute,
   };
   for (const request of [
-    "/schedule every 10s 4 news",
-    "/remind every 19m 3 water",
-    "/schedule every 3301s 1 update",
+    "每10秒执行 news，共4次",
+    "每19分钟提醒我water，共3次",
+    "每3301秒执行 update，共1次",
   ])
     assert.match(await jobs.command(m, request), /没设上/);
   assert.match(
-    await jobs.command({ ...m, replyBudget: 2 }, "/schedule every 1m 3 report"),
+    await jobs.command({ ...m, replyBudget: 2 }, "每1分钟执行 report，共3次"),
     /没设上/,
   );
-  assert.match(await jobs.command(m, "/schedule every 55m 1 report"), /^好，/);
+  assert.match(await jobs.command(m, "每55分钟执行 report，共1次"), /^好，/);
   assert.equal(store.data.groupJobs[0].replyUntil, Date.now() + 60 * minute);
   for (let i = 0; i < 55; i++) await tick(minute);
   assert.equal(sent.length, 1);
@@ -800,7 +970,7 @@ test("a slow model turn skips obsolete slots, preserves the last run and never s
       reply: "task",
       replyUntil: Date.now() + 55 * minute,
     },
-    "/schedule every 10s 3 generate a joke",
+    "每10秒执行 generate a joke，共3次",
   );
   await tick(10000);
   try {
@@ -843,7 +1013,7 @@ test("bad intervals, overflow dates and inconsistent saved series are rejected",
       reply: "request",
       replyUntil: Date.now() + 55 * minute,
     },
-    "/schedule every 1m 3 report",
+    "每1分钟执行 report，共3次",
   );
   await jobs.close();
   const [good] = store.data.groupJobs;
@@ -881,14 +1051,14 @@ test("a full WeChat series list with long text fits one message and edits can sw
       }),
       /^好，/,
     );
-  const list = await jobs.command(dm, "/jobs");
+  const list = await jobs.command(dm, "查看任务");
   assert.ok(list.length <= 1800);
-  for (const { id } of store.data.privateJobs) assert.ok(list.includes(id));
+  assert.equal(list.match(/^\d+\. 任务/gm).length, 16);
   const [{ id }] = store.data.privateJobs;
-  await jobs.command(dm, "/edit " + id + " daily 08:00 revised");
+  await jobs.command(dm, "把第1个改到每天 08:00");
   const edited = store.data.privateJobs.find((j) => j.id === id);
   assert.equal(edited.daily, "08:00");
-  assert.equal(edited.text, "revised");
+  assert.equal(edited.text, "😀".repeat(500));
   for (const key of [
     "intervalMs",
     "remaining",

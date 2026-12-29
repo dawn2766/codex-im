@@ -26,7 +26,7 @@ try {
     $property = 'FileName'
   } else {
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = 'Codex IM: Select a project or export folder'
+    $dialog.Description = 'Codex IM: Select a project folder'
     $dialog.ShowNewFolderButton = $false
     $property = 'SelectedPath'
   }
@@ -53,7 +53,7 @@ export function createPicker({
 } = {}) {
   let active = false;
   return async ({ kind }, requestSignal) => {
-    if (!["codex", "workspace", "exports"].includes(kind))
+    if (!["codex", "workspace"].includes(kind))
       throw Error("Invalid picker type.");
     if (platform !== "win32") return { path: "", manual: true };
     if (active)

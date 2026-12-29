@@ -257,7 +257,7 @@ test("SDK mentions reach unlisted groups through the gateway and never enter pai
     await push(at, "下一个问题");
     await push(at, "解释原文", {
       message_type: 103,
-      msg_elements: [{ content: "/remind 10m 修改配置" }],
+      msg_elements: [{ content: "10分钟后提醒我修改配置" }],
     });
     await push(at, "", { attachments: [{ content_type: "voice" }] });
   };
@@ -305,7 +305,7 @@ test("SDK mentions reach unlisted groups through the gateway and never enter pai
     assert.match(replies[6].text, /语音转写/);
     assert.equal(questions.length, 4);
     assert.equal(questions[3].id, "session-3");
-    assert.match(questions[3].text, /^解释原文[\s\S]*> \/remind 10m 修改配置/);
+    assert.match(questions[3].text, /^解释原文[\s\S]*> 10分钟后提醒我修改配置/);
     assert.deepEqual(questions.slice(0, 3), [
       { id: undefined, text: "请解释 <@OTHER> 的提问" },
       { id: "session-1", text: "<@OTHER> /new" },

@@ -3,9 +3,12 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
+import tls from "node:tls";
 import { promisify } from "node:util";
 import { file, readJSON, save } from "../plugins/codex-im/src/config.mjs";
+import { serve } from "../plugins/codex-im/src/mcp.mjs";
 import {
   askOwner,
   listenOwner,
@@ -93,7 +96,72 @@ test("desktop process can ask and confirm only through the selected owner listen
 });
 
 test(
-  "client cancellation, deadline and listener shutdown stop pending questions",
+  "questions and confirmations wait for a person without a deadline",
+  {
+    timeout: 20_000,
+  },
+  async (t) => {
+    const { start } = await setup(t);
+    let ready, reply;
+    await start("qq", (_, signal) => {
+      ready.resolve(signal);
+      return reply.promise;
+    });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const [prompt, response] of [
+      [question, { status: "answered", answer: "工作区" }],
+      [confirm, { status: "approved" }],
+    ]) {
+      ready = Promise.withResolvers();
+      reply = Promise.withResolvers();
+      const result = askOwner("qq", prompt);
+      const signal = await ready.promise;
+      t.mock.timers.tick(24 * 60 * 60_000);
+      assert.equal(signal.aborted, false);
+      reply.resolve(response);
+      assert.deepEqual(await result, response);
+    }
+  },
+);
+
+test(
+  "an empty or incomplete request cannot hold an owner connection open",
+  {
+    timeout: 20_000,
+  },
+  async (t) => {
+    const { start } = await setup(t);
+    const handler = t.mock.fn();
+    await start("weixin", handler);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const connect = tls.connect;
+    let ready, fragment;
+    t.mock.method(tls, "connect", (opts) => {
+      const socket = connect(opts);
+      const write = socket.write.bind(socket);
+      socket.write = () => {
+        if (fragment) write(fragment);
+        ready.resolve();
+        return true;
+      };
+      return socket;
+    });
+    for (fragment of ["", "{"]) {
+      ready = Promise.withResolvers();
+      const rejected = assert.rejects(
+        askOwner("weixin", question),
+        /disconnected/,
+      );
+      await ready.promise;
+      t.mock.timers.tick(11_000);
+      await rejected;
+    }
+    assert.equal(handler.mock.callCount(), 0);
+  },
+);
+
+test(
+  "client cancellation and listener shutdown stop pending questions",
   { timeout: 20_000 },
   async (t) => {
     const { start, stop, dir } = await setup(t);
@@ -108,7 +176,7 @@ test(
       });
     });
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    for (const source of ["client", "timeout", "listener"]) {
+    for (const source of ["client", "listener"]) {
       active = { ...Promise.withResolvers(), done: Promise.withResolvers() };
       const client = new AbortController();
       const rejection = assert.rejects(
@@ -116,13 +184,66 @@ test(
         source === "client" ? { name: "AbortError" } : /disconnected/,
       );
       await active.promise;
+      t.mock.timers.tick(6 * 60_000);
       if (source === "client") client.abort();
-      else if (source === "timeout") t.mock.timers.tick(6 * 60_000);
       else stop.abort();
       await Promise.all([rejection, active.done.promise]);
     }
     await close();
     assert.deepEqual(await readdir(dir), []);
+  },
+);
+
+test(
+  "MCP cancellation and broken pipes release the owner request",
+  {
+    timeout: 20_000,
+  },
+  async (t) => {
+    const { start } = await setup(t);
+    let ready;
+    await start("qq", (_, signal) => {
+      const ended = Promise.withResolvers();
+      signal.addEventListener("abort", () => ended.resolve(), { once: true });
+      ready.resolve({ ended: ended.promise });
+      return ended.promise.then(() => ({ status: "cancelled" }));
+    });
+    for (const source of ["cancel", "input", "output", "error"]) {
+      ready = Promise.withResolvers();
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const done = serve(input, output);
+      input.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "ask_owner", arguments: question },
+        }) + "\n",
+      );
+      const { ended } = await ready.promise;
+      if (source === "cancel") {
+        input.write(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId: 1 },
+          }) + "\n",
+        );
+        await ended;
+        input.end();
+      }
+      if (source === "input") input.destroy();
+      if (source === "output") output.destroy();
+      if (source === "error") input.destroy(Error("broken pipe"));
+      await Promise.all([
+        ended,
+        source === "error" ? assert.rejects(done, /broken pipe/) : done,
+      ]);
+      assert.equal(output.readableLength, 0);
+      input.destroy();
+      output.destroy();
+    }
   },
 );
 

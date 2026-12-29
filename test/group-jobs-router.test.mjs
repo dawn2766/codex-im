@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { isJobCommand } from "../plugins/codex-im/src/jobs.mjs";
 import { createGroupRouter } from "../plugins/codex-im/src/qq-groups.mjs";
 import { qqChannel } from "../plugins/codex-im/src/qq.mjs";
 
@@ -114,7 +113,7 @@ test("group identity is read at execution time for every group and scheduled tas
   await receive("status", "/status");
   assert.match(posts.at(-1).body.content, /身份提示词已设置/);
   await receive("attempt", "/prompt replace");
-  await receive("job", "/schedule 10s 总结");
+  await receive("job", "10秒后总结");
   cfg.qq.groupPrompt = "updated identity";
   await tick(10000);
   cfg.qq.groupPrompt = "";
@@ -131,24 +130,33 @@ test("group identity is read at execution time for every group and scheduled tas
   );
 });
 
-test("job commands match complete words and explicit Chinese reminders", () => {
+test("the group handles only local scheduling requests and passes ordinary work to Codex", async (t) => {
+  const { receive, posts, turns, store } = fixture(t);
+  await receive("weekly", "每周五 17:00 整理周报");
+  await receive("list", "查看任务");
+  const { content, markdown } = posts.at(-1).body;
+  assert.match(content ?? markdown.content, /每周五 17:00.*整理周报/);
+  await receive("cancel", "取消周报", "another");
+  await receive("work", "取消编译");
+  await receive("move", "把会议改到16:00");
+  assert.deepEqual(
+    turns.map((t) => t.text),
+    ["取消周报", "取消编译", "把会议改到16:00"],
+  );
+  assert.equal(store.data.groupJobs.length, 1);
   for (const text of [
-    "/schedule",
-    "/remind 10s 休息",
+    "/schedule 5m summarize",
+    "/remind 1m drink",
     "/jobs",
+    "/edit 123456 3m",
     "/cancel 123456",
-    "10分钟后提醒我喝水",
-    "一分钟后提醒我喝水",
   ])
-    assert.equal(isJobCommand(text), true);
-  for (const text of [
-    "/scheduler",
-    "/jobs-old",
-    "/cancelled",
-    "讨论10分钟后提醒我",
-    "/new",
-  ])
-    assert.equal(isJobCommand(text), false);
+    await receive(text, text);
+  assert.equal(store.data.groupJobs.length, 1);
+  assert.equal(turns.length, 3);
+  await receive("cancel-source", "取消周报");
+  assert.equal(store.data.groupJobs.length, 0);
+  assert.equal(turns.length, 3);
 });
 
 test("group tasks keep the local group permission, start fresh and post only to the source group", async (t) => {
@@ -159,8 +167,8 @@ test("group tasks keep the local group permission, start fresh and post only to 
   assert.equal(qq.permission, "read-only");
   assert.equal(qq.groupPermission, "workspace-write");
   await receive("prior", "对话");
-  await receive("request", "/schedule 10s 生成报告");
-  await receive("request", "/schedule 10s 生成报告");
+  await receive("request", "10秒后生成报告");
+  await receive("request", "10秒后生成报告");
   assert.deepEqual(
     posts.map(({ body }) => body.msg_id),
     ["permission", "prior", "request"],
@@ -194,7 +202,7 @@ test("group tasks keep the local group permission, start fresh and post only to 
 
 test("plain and Chinese reminders bypass the engine and keep separate targets", async (t) => {
   const { receive, tick, push, posts, models } = fixture(t);
-  await receive("first", "/remind 10s 喝水");
+  await receive("first", "10秒后提醒我喝水");
   await receive("second", "20秒后提醒我休息", "another");
   await tick(10000);
   await tick(10000);
@@ -216,7 +224,7 @@ test("a scheduled turn leaves all 16 active group conversations intact", async (
   const { receive, tick, turns, forgotten } = fixture(t);
   for (let i = 0; i < 16; i++)
     await receive("message-" + i, "开始讨论", "room-" + i);
-  await receive("job", "/schedule 10s 出一份周报", "room-0");
+  await receive("job", "10秒后写一份周报", "room-0");
   await tick(10000);
   assert.deepEqual(forgotten, ["thread-17"]);
   await receive("next", "继续讨论", "room-0");
@@ -257,11 +265,11 @@ test("an expired result is not retried proactively after slow group generation",
       return "late";
     },
   });
-  await receive("request", "/schedule 55m 生成报告");
+  await receive("request", "55分钟后生成报告");
   await tick(55 * 60000);
   assert.equal(posts.length, 1);
   assert.equal(push.mock.callCount(), 0);
-  await receive("list", "/jobs");
+  await receive("list", "查看任务");
   assert.match(posts[1].body.content, /异常/);
 });
 
@@ -275,7 +283,7 @@ test("group jobs expiring in the model queue skip generation and record the reas
       return busy.promise;
     },
   });
-  await receive("request", "/schedule 55m 生成报告");
+  await receive("request", "55分钟后生成报告");
   t.mock.timers.tick(54 * 60000);
   const question = receive("busy", "普通提问");
   await started.promise;
@@ -289,7 +297,7 @@ test("group jobs expiring in the model queue skip generation and record the reas
     turns.map((turn) => turn.text),
     ["普通提问"],
   );
-  await receive("list", "/jobs");
+  await receive("list", "查看任务");
   assert.match(posts.at(-1).body.content, /超过 60 分钟回复时限/);
 });
 
@@ -318,30 +326,28 @@ test("one-minute QQ reminder replies to its own request even with proactive mess
 test("a known denial blocks only jobs requiring proactive QQ delivery, including edits", async (t) => {
   const { receive, posts, store } = fixture(t, { allowed: false });
   for (const [i, request] of [
-    "/remind 56m 喝水",
-    "/schedule 56m 计划",
-    "/schedule every 1m 4 讲一个笑话",
-    "/schedule every 20m 3 讲一个笑话",
-    "/remind daily 08:00 起床",
+    "56分钟后提醒我喝水",
+    "56分钟后生成计划",
+    "每1分钟讲一个笑话，共4次",
+    "每20分钟讲一个笑话，共3次",
+    "每天 08:00 提醒我起床",
   ].entries()) {
     await receive("blocked" + i, request);
     assert.match(posts.at(-1).body.content, /没设上.*请群主/);
     assert.equal(store.data.groupJobs, undefined);
   }
-  await receive("short", "/remind 55m 出发");
-  const [job] = store.data.groupJobs;
-  await receive("edit", "/edit " + job.id + " 2h");
+  await receive("short", "55分钟后提醒我出发");
+  await receive("edit", "把出发改到2小时后");
   assert.match(posts.at(-1).body.content, /没改成/);
   assert.equal(store.data.groupJobs[0].replyId, "short");
-  await receive("edit-2", "/edit " + job.id + " 10m");
+  await receive("edit-2", "把出发改到10分钟后");
   assert.equal(store.data.groupJobs[0].replyId, "edit-2");
 });
 
 test("a reminder changed to a recurring one releases the original QQ reply ID", async (t) => {
   const { receive, store } = fixture(t);
-  await receive("initial", "/remind 1m 休息");
-  const [job] = store.data.groupJobs;
-  await receive("edit", "/edit " + job.id + " daily 10:00");
+  await receive("initial", "1分钟后提醒我休息");
+  await receive("edit", "把休息改到每天 10:00");
   assert.equal(store.data.groupJobs[0].replyId, undefined);
   assert.equal(store.data.groupJobs[0].daily, "10:00");
 });
@@ -349,9 +355,9 @@ test("a reminder changed to a recurring one releases the original QQ reply ID", 
 test("an unconfirmed scheduled post gets no automatic retry or private fallback", async (t) => {
   t.mock.method(console, "error", () => {});
   const { receive, tick, push, posts, store } = fixture(t, { confirm: false });
-  await receive("task", "/schedule 56m 生成计划");
+  await receive("task", "56分钟后生成计划");
   await tick(56 * 60000);
-  await receive("task", "/schedule 56m 生成计划");
+  await receive("task", "56分钟后生成计划");
   await tick(60000);
   assert.deepEqual(store.data.groupJobs, []);
   assert.equal(push.mock.callCount(), 1);

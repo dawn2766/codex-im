@@ -293,39 +293,26 @@ async function checkCommands(b) {
       const capabilities = await filter("mcp");
       buttons()[0]?.click();
       await new Promise(requestAnimationFrame);
-      const weekly = await filter("weekly 5");
+      const english = document.documentElement.lang === "en";
+      const replies = await filter(english ? "Answers and approvals" : "回答与审批");
       buttons()[0]?.click();
       await new Promise(requestAnimationFrame);
-      const edit = await filter("/edit");
+      const replyGuide = page.querySelector("#replyCommands").innerText;
+      const jobs = await filter(english ? "scheduled tasks" : "定时任务");
       buttons()[0]?.click();
       await new Promise(requestAnimationFrame);
-      const answer = await filter("/answer");
-      buttons()[0]?.click();
-      await new Promise(requestAnimationFrame);
-      const jobs = await filter(document.documentElement.lang === "en" ? "scheduled tasks" : "定时任务");
       const guide = page.querySelector("#jobCommands").innerText;
       const clipped = buttons().some(button => button.scrollWidth > button.clientWidth + 1);
       const empty = await filter("/no-such-fixture-command");
       const noMatches = page.querySelector("#noMatches").getClientRects().length > 0;
       const restored = await filter("");
-      return { all, matches, capabilities, weekly, edit, answer, jobs, guide, clipped, empty, noMatches, restored, writes, copied };
+      return { all, matches, capabilities, english, replies, replyGuide, jobs, guide, clipped, empty, noMatches, restored, writes, copied };
     } finally {
       delete navigator.clipboard;
       feedback("");
     }
   })()`);
-  for (const name of [
-    "/new",
-    "/status",
-    "/tools",
-    "/engine dot",
-    "/pending",
-    "/approve 123456",
-    "/deny 123456",
-    "/jobs",
-    "/edit 123456 18:00",
-    "/cancel 123456",
-  ])
+  for (const name of ["/new", "/status", "/tools", "/engine dot"])
     assert.ok(result.all.includes(name), "Missing copy button for " + name);
   assert.ok(result.matches.includes("/engine dot"));
   assert.ok(!result.matches.includes("/new"));
@@ -334,37 +321,75 @@ async function checkCommands(b) {
   assert.ok(result.copied, "Missing copy confirmation");
   assert.deepEqual(result.restored, result.all);
   assert.deepEqual(result.capabilities, ["/tools"]);
-  assert.equal(result.weekly.length, 1);
-  assert.match(result.weekly[0], /^\/schedule weekly 5 17:00 /);
-  assert.deepEqual(result.edit, ["/edit 123456 18:00"]);
-  assert.deepEqual(result.answer, [
-    (await b.js("document.documentElement.lang")) === "en"
-      ? "/answer 123456 Your answer"
-      : "/answer 123456 内容",
-  ]);
-  assert.ok(result.jobs.includes("/jobs"));
-  assert.ok(!result.jobs.includes("/engine dot"));
-  for (const format of [
-    /^\/remind 1m /,
-    /^\/remind 18:00 /,
-    /^\/remind \d{4}-\d{2}-\d{2} 14:00 /,
-    /^\/schedule daily 09:00 /,
-    /^(一分钟后提醒我喝水|Remind me to drink water in one minute)$/,
-  ])
-    assert.ok(
-      result.jobs.some((command) => format.test(command)),
-      String(format),
-    );
+  assert.deepEqual(
+    result.replies,
+    result.english
+      ? ["Skip", "Deny", "Show request"]
+      : ["跳过", "拒绝", "查看请求"],
+  );
+  assert.doesNotMatch(result.replyGuide, /5 分钟|5 minutes/);
+  assert.match(result.replyGuide, /直接回序号或文字|Reply directly/);
+  assert.match(result.replyGuide, /同意|Approve/);
+  assert.deepEqual(
+    result.jobs,
+    result.english
+      ? [
+          "Remind me to drink water in one minute",
+          "Every Friday at 17:00 prepare the weekly report",
+          "List tasks",
+          "Move weekly report to 16:00",
+          "Cancel weekly report",
+        ]
+      : [
+          "一分钟后提醒我喝水",
+          "每周五 17:00 整理周报",
+          "查看任务",
+          "把周报改到 16:00",
+          "取消周报",
+        ],
+  );
   assert.match(result.guide, /Dot/);
   assert.match(result.guide, /24/);
   assert.equal(result.clipped, false, "A schedule example overflows its row");
   assert.deepEqual(result.writes, [
     "/engine dot",
     "/tools",
-    result.weekly[0],
-    result.edit[0],
-    result.answer[0],
+    result.replies[0],
+    result.jobs[0],
   ]);
+}
+
+async function checkGroupSwitch(b, label) {
+  const layouts = await b.js(`(async () => {
+    const page = document.querySelector('[data-panel="groups"]');
+    const positions = [];
+    if (page.querySelector("[data-group-panel=weixin] :is(input, textarea, select, [data-counter])"))
+      return "unexpected WeChat group controls";
+    for (const channel of ["qq", "weixin", "qq"]) {
+      page.querySelector('[data-group-switch=' + channel + ']').click();
+      await new Promise(requestAnimationFrame);
+      const active = page.querySelector('[data-group-switch][aria-pressed=true]');
+      const visible = [...page.querySelectorAll('[data-group-panel]')].filter(n => n.getClientRects().length);
+      if (active.dataset.groupSwitch !== channel || visible.length !== 1 || visible[0].dataset.groupPanel !== channel)
+        return "wrong group panel";
+      positions.push([...page.querySelectorAll("h2, [data-group-switch]"), visible[0].querySelector(".intro")].map(n => {
+        const { left, top, width } = n.getBoundingClientRect();
+        return [left, top, width];
+      }));
+    }
+    return positions;
+  })()`);
+  assert.ok(Array.isArray(layouts), label + " · " + layouts);
+  assert.deepEqual(
+    layouts[1],
+    layouts[0],
+    "WeChat group layout shifted at " + label,
+  );
+  assert.deepEqual(
+    layouts[2],
+    layouts[0],
+    "QQ group layout shifted at " + label,
+  );
 }
 
 async function checkGroupDirectory(b, label) {
@@ -421,7 +446,9 @@ async function checkDraft(b, label) {
     })()`);
   await select("qq");
   assert.ok(
-    await b.js("field('qq-allowApprovals').disabled && !field('qq-allowApprovals').checked"),
+    await b.js(
+      "field('qq-allowApprovals').disabled && !field('qq-allowApprovals').checked",
+    ),
     "An unpaired chat must not accept approvals",
   );
   await edit("QQ 私聊草稿");
@@ -486,7 +513,9 @@ async function checkApprovals(b, origin) {
   assert.deepEqual(await flags(), [true, false]);
   assert.ok(await b.js("field('weixin-allowApprovals').checked"));
   assert.match(
-    await b.js("document.querySelector('[data-channel=weixin] [data-detail]').textContent"),
+    await b.js(
+      "document.querySelector('[data-channel=weixin] [data-detail]').textContent",
+    ),
     /本机审批已开启|Local approvals on/,
   );
   await b.js("field('weixin-allowApprovals').click();$('#save').click();true");
@@ -505,14 +534,12 @@ async function checkShortcuts(b, label) {
     })()`),
     "Group schedule shortcut missed the command examples at " + label,
   );
-  for (const name of ["filesEnabled", "workspace"]) {
-    await openView(b, "overview", label);
-    assert.equal(
-      await b.js(`document.querySelector('[data-target="${name}"]').click();
+  await openView(b, "overview", label);
+  assert.equal(
+    await b.js(`document.querySelector('[data-target="workspace"]').click();
       document.activeElement.id`),
-      name,
-    );
-  }
+    "workspace",
+  );
   await openView(b, "overview", label);
   assert.ok(
     await b.js(`document.querySelector('[data-profile="weixin"]').click();
@@ -680,6 +707,7 @@ async function checkLayouts(b) {
       assert.equal(await b.js("document.documentElement.lang"), language);
       for (const view of views) {
         await openView(b, view, label);
+        if (view === "groups") await checkGroupSwitch(b, label);
         if (view === "dot")
           assert.ok(
             await b.js(`document.querySelector("#dotEmpty [data-go=overview]").getClientRects().length > 0 &&
@@ -768,6 +796,12 @@ try {
   assert.equal(state.version, expected);
   assert.equal(state.temporaryPort, port !== "3913");
   assert.equal(state.config.turnTimeoutMinutes, 60);
+  for (const ch of ["qq", "weixin"])
+    assert.equal(state.config[ch].permission, "danger-full-access");
+  assert.equal(state.config.qq.groupPermission, "workspace-write");
+  assert.ok(!("groupPrompt" in state.config.weixin));
+  for (const field of ["filesEnabled", "fileRoot", "fileMaxMiB"])
+    assert.ok(!(field in state.config));
   assert.equal(state.channels.qq.bound, false);
   assert.equal(state.channels.weixin.bound, false);
   assert.equal(state.channels.qq.state, "stopped");
@@ -813,9 +847,14 @@ try {
   }
   if (browserBin) {
     const oldCLI = path.join(
-      root, "old", process.platform === "win32" ? "codex.exe" : "codex",
+      root,
+      "old",
+      process.platform === "win32" ? "codex.exe" : "codex",
     );
-    await save("config.json", { ...(await config()), codexPath: oldCLI });
+    const fixture = await config();
+    fixture.weixin.permission = "read-only";
+    fixture.weixin.groupPrompt = "旧预设";
+    await save("config.json", { ...fixture, codexPath: oldCLI });
     const profile = path.join(root, "browser");
     b = await browser(browserBin, profile);
     await b.color("light");
@@ -854,7 +893,9 @@ try {
     );
     if (process.platform === "win32") {
       await checkBrowse(b);
-      await b.js(`document.querySelector("[data-view=diagnostics]").click();true`);
+      await b.js(
+        `document.querySelector("[data-view=diagnostics]").click();true`,
+      );
       for (const mode of ["login", "manual", "codex"]) {
         await b.js(`(() => {
           const select = document.querySelector("#startupMode");
@@ -864,7 +905,11 @@ try {
         })()`);
         await until(() => b.js("document.querySelector('#askDialog').open"));
         await b.js("document.querySelector('#askYes').click();true");
-        await until(() => b.js(`!state.busy && document.querySelector("#startupMode").value === "${mode}"`));
+        await until(() =>
+          b.js(
+            `!state.busy && document.querySelector("#startupMode").value === "${mode}"`,
+          ),
+        );
         const { startup } = (await api(origin, "state", {})).data;
         assert.equal(startup.enabled, mode !== "manual");
         assert.equal(startup.mode, mode === "codex" ? "codex" : undefined);
@@ -1017,10 +1062,9 @@ try {
         };
         const checks = [change("🌟".repeat(2001)), change("🌟".repeat(2000)), change("群助理")];
         $("[data-group-switch=weixin]").click();
-        const wx = field("weixin-groupPrompt");
-        if (prompt.getClientRects().length || !wx.getClientRects().length || wx.value) return "wrong group profile";
-        wx.value = "微信预设";
-        wx.dispatchEvent(new Event("input", {bubbles:true}));
+        if (prompt.getClientRects().length || field("weixin-groupPrompt") ||
+            "groupPrompt" in readFields().weixin || !$("[data-group-switch=qq]").classList.contains("changed"))
+          return "wrong group profile";
         $("[data-group-switch=qq]").click();
         return [...checks, state.changes, field("qq-prompt").value, prompt.value];
       })()`),
@@ -1057,10 +1101,9 @@ try {
         "document.querySelector('#save').disabled && !document.querySelector('#addGroup').disabled",
       ),
     );
-    assert.deepEqual(
-      (await api(origin, "state", {})).data.config.qq.groups,
-      [{ id: "group-test", alias: "fixture" }],
-    );
+    assert.deepEqual((await api(origin, "state", {})).data.config.qq.groups, [
+      { id: "group-test", alias: "fixture" },
+    ]);
     assert.equal((await config()).codexPath, oldCLI);
     await b.js(`document.querySelector('[data-view="settings"]').click();
 const permission=document.querySelector('[name="weixin-permission"]');
@@ -1085,19 +1128,23 @@ document.querySelector('[data-view="runtime"]').click();
 const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTimeout.value='47';smokeTimeout.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#save').click();true;`);
     await until(
       async () =>
-        (await api(origin, "state", {})).data.config
-          .turnTimeoutMinutes === 47,
+        (await api(origin, "state", {})).data.config.turnTimeoutMinutes === 47,
     );
     const saved = (await api(origin, "state", {})).data.config;
     assert.equal(saved.weixin.prompt, "示例身份");
     assert.equal(saved.qq.groupPrompt, "群助理");
-    assert.equal(saved.weixin.groupPrompt, "微信预设");
+    assert.ok(!("groupPrompt" in saved.weixin));
+    assert.equal((await config()).weixin.groupPrompt, "旧预设");
     assert.equal(saved.weixin.effort, "low");
     // Prepare a synthetic local binding and enable the real listener from the GUI.
     // All child fetches are intercepted by the offline preloader above.
     const workspace = path.join(root, "project");
     await mkdir(workspace);
-    await save("config.json", { ...(await config()), workspace, codexPath: "" });
+    await save("config.json", {
+      ...(await config()),
+      workspace,
+      codexPath: "",
+    });
     await saveCredential("weixin", {
       owner: "fixture-owner",
       token: "synthetic",
@@ -1142,10 +1189,7 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     assert.doesNotMatch(draft.text, /message\.created|notify\(/);
     await b.js("document.querySelector('#resetDot').click();true");
     assert.equal(await b.js("dotFields.key.value"), "");
-    assert.equal(
-      (await api(origin, "state", {})).data.dot.configured,
-      false,
-    );
+    assert.equal((await api(origin, "state", {})).data.dot.configured, false);
     await b.js("document.querySelector('[data-view=overview]').click();true");
     await b.js(
       "document.querySelector('[data-channel=weixin] [data-main]').click();true",

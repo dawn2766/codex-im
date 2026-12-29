@@ -25,11 +25,7 @@ import {
   scopedDirectory,
   sameOrInside,
 } from "../src/permissions.mjs";
-import {
-  validFilenameRequest,
-  fileLimitMiB,
-  exportDirectory,
-} from "../src/files.mjs";
+import { validFilenameRequest } from "../src/files.mjs";
 import { listModels, turnBudget } from "../src/codex.mjs";
 import { groupList, recentGroups } from "../src/qq-groups.mjs";
 import { changeBinding, detectCodex, persistSetup } from "../src/setup.mjs";
@@ -70,15 +66,7 @@ function safeString(s, limit = 4096) {
     bad("Invalid text or path.");
   return s.trim();
 }
-const fields = [
-  "workspace",
-  "codexPath",
-  "filesEnabled",
-  "fileRoot",
-  "fileMaxMiB",
-  "turnTimeoutMinutes",
-  ...channels,
-];
+const fields = ["workspace", "codexPath", "turnTimeoutMinutes", ...channels];
 function publicConfig(c) {
   const channel = (n) => ({
     permission: c[n].permission,
@@ -87,9 +75,9 @@ function publicConfig(c) {
     model: c[n].model || "",
     effort: c[n].effort || "",
     prompt: c[n].prompt || "",
-    groupPrompt: c[n].groupPrompt || "",
     ...(n === "qq"
       ? {
+          groupPrompt: c.qq.groupPrompt || "",
           groups: groupList(c.qq.groups),
           groupReplies: c.qq.groupReplies,
           groupPermission: c.qq.groupPermission,
@@ -99,9 +87,6 @@ function publicConfig(c) {
   return {
     workspace: c.workspace,
     codexPath: c.codexPath,
-    filesEnabled: c.filesEnabled === true,
-    fileRoot: c.fileRoot,
-    fileMaxMiB: c.fileMaxMiB,
     turnTimeoutMinutes: c.turnTimeoutMinutes,
     qq: channel("qq"),
     weixin: channel("weixin"),
@@ -129,12 +114,12 @@ async function boundChannels(c) {
     weixin,
   };
 }
-async function directory(s, workspace = false) {
+async function workspaceDirectory(s) {
   const v = safeString(s);
   if (!v) return "";
   try {
     validFilenameRequest(v);
-    if (workspace) await ensureWorkspace(v);
+    await ensureWorkspace(v);
     return await scopedDirectory(v);
   } catch {
     bad(
@@ -151,16 +136,14 @@ async function validate(input, prior, detect) {
       [
         "allowApprovals",
         "prompt",
-        "groupPrompt",
         "effort",
         "engine",
-        ...(n === "qq" ? ["groups", "groupReplies", "groupPermission"] : []),
+        ...(n === "qq"
+          ? ["groupPrompt", "groups", "groupReplies", "groupPermission"]
+          : []),
       ],
     );
-  if (typeof input.filesEnabled !== "boolean")
-    bad("Choose whether file export is enabled.");
-  const workspace = await directory(input.workspace, true),
-    fileRoot = await directory(input.fileRoot);
+  const workspace = await workspaceDirectory(input.workspace);
   if (workspace) {
     const privateDir = path.dirname(file("config.json"));
     const home = await realpath(privateDir).catch(() =>
@@ -171,8 +154,6 @@ async function validate(input, prior, detect) {
         "工作区与本机凭据目录必须分开。Keep the workspace separate from IM credentials.",
       );
   }
-  if (input.filesEnabled && !workspace && !fileRoot)
-    bad("请先选择导出目录。Select an export directory first.");
   const codexPath = safeString(input.codexPath);
   if (codexPath) {
     const win = process.platform === "win32",
@@ -202,24 +183,8 @@ async function validate(input, prior, detect) {
         ? input.workspace
         : workspace,
     codexPath,
-    filesEnabled: input.filesEnabled,
-    fileRoot: input.fileRoot === prior.fileRoot ? prior.fileRoot : fileRoot,
-    fileMaxMiB: input.fileMaxMiB,
     turnTimeoutMinutes: input.turnTimeoutMinutes,
   };
-  if (next.filesEnabled) {
-    try {
-      await exportDirectory({
-        ...next,
-        fileRoot: input.fileRoot.trim(),
-        workspace: input.workspace.trim(),
-      });
-    } catch {
-      bad(
-        "导出目录不能位于凭据或私有配置目录。Choose an export folder outside credential and private-state directories.",
-      );
-    }
-  }
   // Changing a project releases only this bridge's thread reference. The native
   // Codex conversations, provider reply cursor and receipt deduplication survive.
   const previous = prior.workspace
@@ -229,7 +194,6 @@ async function validate(input, prior, detect) {
     !!previous && (!workspace || path.relative(previous, workspace) !== "");
   const epoch = moved ? randomUUID() : "";
   try {
-    fileLimitMiB(next, "weixin");
     turnBudget(next);
     for (const n of channels) {
       for (const k of ["permission", "model"])
@@ -260,13 +224,13 @@ async function validate(input, prior, detect) {
         ...prior[n],
         // Don't reset a lower permission selected over IM when toggling this.
         allowApprovals,
-        groupPrompt: promptText(
-          input[n].groupPrompt === undefined
-            ? prior[n].groupPrompt
-            : input[n].groupPrompt,
-        ),
         ...(n === "qq"
           ? {
+              groupPrompt: promptText(
+                input.qq.groupPrompt === undefined
+                  ? prior.qq.groupPrompt
+                  : input.qq.groupPrompt,
+              ),
               groupPermission:
                 input.qq.groupPermission ?? prior.qq.groupPermission,
             }
@@ -281,7 +245,7 @@ async function validate(input, prior, detect) {
     }
   } catch {
     bad(
-      "请检查权限、模型、推理强度、提示词（最多 2000 字）、文件大小和超时。Check model, effort, permissions, prompt and limits.",
+      "请检查权限、模型、推理强度、提示词（最多 2000 字）和超时。Check model, effort, permissions, prompt and limits.",
     );
   }
   try {
@@ -695,11 +659,11 @@ export function createSettings(overrides = {}) {
       });
     },
     async configure(body, supervisor) {
-      record(body, ["config", "revision"], [
-        "restart",
-        "allowFull",
-        "confirmApprovals",
-      ]);
+      record(
+        body,
+        ["config", "revision"],
+        ["restart", "allowFull", "confirmApprovals"],
+      );
       const { restart = [], confirmApprovals = [] } = body;
       if (
         !validChannelList(restart) ||
@@ -744,8 +708,12 @@ export function createSettings(overrides = {}) {
           if (affected.includes(n)) continue;
           next[n] = {
             ...prior[n],
-            groupPrompt: updated[n].groupPrompt,
-            ...(n === "qq" ? { groups: updated.qq.groups } : {}),
+            ...(n === "qq"
+              ? {
+                  groups: updated.qq.groups,
+                  groupPrompt: updated.qq.groupPrompt,
+                }
+              : {}),
           };
         }
         if (
@@ -761,7 +729,9 @@ export function createSettings(overrides = {}) {
         if (confirmApprovals.length) {
           const bound = await boundChannels(prior);
           if (confirmApprovals.some((n) => !bound[n]))
-            bad("请先绑定本人账号。Pair your own account before enabling approvals.");
+            bad(
+              "请先绑定本人账号。Pair your own account before enabling approvals.",
+            );
         }
         if (
           !body.allowFull &&
@@ -799,7 +769,7 @@ export function createSettings(overrides = {}) {
             stopped.push(n);
           }
         }
-        // Group aliases and channel group prompts are read live.
+        // QQ group aliases and the group prompt are read live.
         if (!affected.length && !isDeepStrictEqual(updated, old)) return null;
         return affected.length === 1 ? affected[0] : undefined;
       };

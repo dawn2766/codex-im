@@ -48,7 +48,7 @@ test("default workspace follows CODEX_HOME without probing the project or changi
   const dir = await local(t);
   const c = await config();
   assert.equal(c.workspace, path.join(dir, ".codex", "im"));
-  assert.equal((await status()).nativeFilesEnabled, false);
+  assert.equal((await status()).fileLimitMiB.qq, 200);
   await assert.rejects(access(c.workspace), { code: "ENOENT" });
   await ensureWorkspace(c.workspace);
   await access(c.workspace);
@@ -60,10 +60,10 @@ test("default workspace follows CODEX_HOME without probing the project or changi
     });
   }
 });
-test("export opt-in allows IM artifacts but cannot reach CODEX_HOME credentials, nested secrets or aliases", async (t) => {
+test("owner DMs can send IM artifacts but cannot reach CODEX_HOME credentials, nested secrets or aliases", async (t) => {
   const dir = await local(t);
   const workspace = await ensureWorkspace(defaultWorkspace());
-  const cfg = { workspace, filesEnabled: true };
+  const cfg = { workspace };
   await writeFile(path.join(workspace, "note.txt"), "ok");
   const auth = path.join(dir, ".codex", "auth.json");
   await writeFile(auth, "fixture");
@@ -91,9 +91,7 @@ test("export opt-in allows IM artifacts but cannot reach CODEX_HOME credentials,
     alias,
     process.platform === "win32" ? "junction" : "dir",
   );
-  await assert.rejects(
-    readExport({ ...cfg, fileRoot: alias }, "qq", "auth.json"),
-  );
+  await assert.rejects(readExport(cfg, "qq", path.join(alias, "auth.json")));
   assert.equal(await realpath(path.dirname(workspace)), await realpath(alias));
 });
 test("a junction cannot become the implicit workspace", async (t) => {
@@ -110,7 +108,6 @@ test("WeChat sends only the latest matching context when available and may omit 
   await local(t);
   const cfg = await config();
   await ensureWorkspace(cfg.workspace);
-  cfg.filesEnabled = true;
   await writeFile(path.join(cfg.workspace, "check.txt"), "test");
   const sent = [];
   const service = weixinChannel(
@@ -162,7 +159,6 @@ test("binding changes during file snapshot cancel delivery before upload", async
   await local(t);
   const cfg = {
     workspace: await ensureWorkspace(defaultWorkspace()),
-    filesEnabled: true,
   };
   await writeFile(path.join(cfg.workspace, "done.txt"), "test");
   let uploads = 0;

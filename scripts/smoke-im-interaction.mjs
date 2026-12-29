@@ -89,7 +89,7 @@ const server = createServer(async (req, res) => {
   const index = requests.push(input) - 1;
   // Keep this response in flight until the real app-server accepts the
   // owner's answer. In the late-answer case the model finishes first.
-  if (index === calls.length && inFlight) {
+  if (inFlight && index === inFlight.index) {
     inFlight.started.resolve();
     await inFlight.resume.promise;
   }
@@ -205,11 +205,9 @@ async function desktop(name, bridge, sent, send, signal) {
           card.context,
           kind === "question" ? "async-answer" : "desktop-question",
         );
-      const code = card.text.match(/\/(?:answer|approve) \d{6}/)[0];
-      await send(
-        "desktop-" + kind,
-        code + (kind === "question" ? " 研发组" : ""),
-      );
+      const reply =
+        kind === "question" ? "研发组" : card.text.match(/^同意\d{6}$/m)[0];
+      await send("desktop-" + kind, reply);
       const [line] = await response;
       const { id, result } = JSON.parse(line);
       assert.equal(id, kind);
@@ -256,6 +254,7 @@ async function conversation(name, cfg, early) {
     store,
     codex,
     signal: controller.signal,
+    permission: "read-only",
     allowApprovals: true,
     verifyConfig: async () => true,
   });
@@ -272,9 +271,12 @@ async function conversation(name, cfg, early) {
     return message;
   };
   requests.length = 0;
-  inFlight = early
-    ? { started: Promise.withResolvers(), resume: Promise.withResolvers() }
-    : null;
+  const hold = (index) => ({
+    index,
+    started: Promise.withResolvers(),
+    resume: Promise.withResolvers(),
+  });
+  inFlight = early ? hold(calls.length) : null;
   try {
     const rpc = await codex.connect();
     if (early) {
@@ -298,38 +300,38 @@ async function conversation(name, cfg, early) {
     const task = bridge.active;
     const question = await receive(/Which output format/);
     assert.match(question.text, /Markdown/);
-    const answer = question.text.match(/\/answer \d{6}/)?.[0];
-    assert.ok(answer);
+    assert.match(question.text, /直接回复选项序号/);
     assert.equal(question.context, "start");
-    await send("invalid-kind", answer.replace("/answer", "/approve"));
-    await send("inspect", "/pending");
-    assert.ok(sent.at(-1).text.includes(answer), "Question was lost");
+    await send("invalid-kind", "同意123456");
+    await send("inspect", "查看请求");
+    assert.equal(sent.at(-1).text, question.text, "Question was lost");
     assert.equal(sent.at(-1).context, "inspect");
     assert.equal(requests.length, 1);
-    await send("answer", answer + (name === "qq" ? " 2" : " 自定义格式"));
+    await send("answer", name === "qq" ? "2" : "自定义格式");
     const command = await receive(/IM_DENY_ONLY/);
-    const deny = command.text.match(/\/deny \d{6}/)?.[0];
-    assert.ok(deny);
+    const oldApproval = command.text.match(/^同意\d{6}$/m)?.[0];
+    assert.ok(oldApproval);
+    assert.match(command.text, /拒绝/);
     assert.equal(command.context, "answer");
     await send("plain", "yes");
-    await send("wrong-kind", deny.replace("/deny", "/answer") + " yes");
-    await send("inspect-command", "/pending");
+    await send("wrong-kind", "同意");
+    await send("inspect-command", "查看请求");
     assert.ok(
-      sent.at(-1).text.includes(deny),
+      sent.at(-1).text.includes(oldApproval),
       "Ordinary text granted approval",
     );
     assert.equal(requests.length, 2);
-    await send("deny", deny);
+    await send("deny", "拒绝");
     const file = await receive(/approved\.txt/);
-    const approve = file.text.match(/\/approve \d{6}/)?.[0];
+    const approve = file.text.match(/^同意\d{6}$/m)?.[0];
     assert.ok(approve);
     assert.equal(file.context, "deny");
     assert.match(file.text, /IM_APPROVED/);
     await send("foreign", approve, { sender: "stranger" });
     await send("group", approve, { group: "group" });
     await send("quoted", approve, { quote: "copied text" });
-    await send("stale", deny.replace("/deny", "/approve"));
-    await send("inspect-file", "/pending");
+    await send("stale", oldApproval);
+    await send("inspect-file", "查看请求");
     assert.ok(sent.at(-1).text.includes(approve), "Unexpected file approval");
     assert.ok(!sent.some((m) => ["foreign", "group"].includes(m.context)));
     const target = path.join(workspace, "approved.txt");
@@ -340,15 +342,14 @@ async function conversation(name, cfg, early) {
     // The asynchronous prompt can outlive the underlying Codex turn.
     // A late reply must continue the same thread without replaying work.
     const asyncQuestion = await receive(/Which audience/);
-    const asyncAnswer = asyncQuestion.text.match(/\/answer \d{6}/)?.[0];
-    assert.ok(asyncAnswer);
+    assert.match(asyncQuestion.text, /直接回复选项序号/);
     await Promise.race([
       early ? inFlight.started.promise : completed.promise,
       task,
     ]);
     assert.equal(requests.length, 5);
     assert.equal(turns.length, early ? 0 : 1);
-    await send("async-answer", asyncAnswer + " 2");
+    await send("async-answer", "2");
     await task;
     assert.equal(requests.length, 6);
     assert.equal(turns.length, early ? 1 : 2);
@@ -385,6 +386,26 @@ async function conversation(name, cfg, early) {
       assert.equal(new Set(ids).size, ids.length, "QQ reply sequence reused");
     }
     if (!early) await desktop(name, bridge, sent, send, controller.signal);
+    else {
+      // A normal DM can steer a running task before Codex asks anything.
+      inFlight = hold(requests.length);
+      await send("draft", "Draft a report.");
+      const drafting = bridge.active;
+      await Promise.race([inFlight.started.promise, drafting]);
+      assert.ok(bridge.interactions?.steer);
+      await send("addition", "Add a budget column.");
+      await drafting;
+      assert.equal(turns.length, 2);
+      const additions = requests
+        .at(-1)
+        .input.filter(
+          (i) =>
+            i.role === "user" &&
+            i.content.some((c) => c.text === "Add a budget column."),
+        );
+      assert.equal(additions.length, 1);
+      assert.equal(sent.at(-1).text, "IM_DONE");
+    }
   } finally {
     inFlight?.resume.resolve();
     controller.abort();

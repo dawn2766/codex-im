@@ -65,9 +65,7 @@ export function sameOrInside(root, candidate) {
 }
 export async function scopedDirectory(value) {
   if (typeof value !== "string" || !path.isAbsolute(value))
-    throw Error(
-      "Select an existing absolute project or export directory locally.",
-    );
+    throw Error("Select an existing absolute project directory locally.");
   let folder;
   try {
     folder = await realpath(value);
@@ -80,7 +78,7 @@ export async function scopedDirectory(value) {
   );
   if (folder === path.parse(folder).root || sameOrInside(folder, home))
     throw Error(
-      "Select a narrower project/export directory, not a drive root or user home.",
+      "Select a narrower project directory, not a drive root or user home.",
     );
   return folder;
 }

@@ -319,7 +319,8 @@ export async function gateway(
         : undefined;
     await accept(
       {
-        ...(group ? { group: m.groupOpenid } : {}),
+        ...(group ? { group: m.groupOpenid } : { receivedAt: time }),
+        ...((m.forwarded || m.raw?.forwarded) && { forwarded: true }),
         id: String(m.messageId),
         sender: m.senderId,
         ...messageText(body, voices, quote),

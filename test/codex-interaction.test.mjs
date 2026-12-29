@@ -41,7 +41,8 @@ async function session({
   ephemeral,
   files,
   early,
-  turnMs = 2000,
+  turnTimeoutMinutes,
+  turnMs = turnTimeoutMinutes === undefined ? 2000 : undefined,
   steerError,
   helper,
 } = {}) {
@@ -53,6 +54,7 @@ async function session({
     }),
   );
   const prompts = [],
+    steers = [],
     calls = [],
     replies = [];
   const controller = new AbortController();
@@ -92,7 +94,13 @@ async function session({
     return {};
   };
   const engine = new (group ? GroupCodex : Codex)(
-    { workspace: cwd, permission: "read-only", ephemeral, imTools: true },
+    {
+      workspace: cwd,
+      permission: "read-only",
+      ephemeral,
+      imTools: true,
+      turnTimeoutMinutes,
+    },
     { factory: () => rpc, turnMs },
   );
   const result = engine.run(
@@ -106,6 +114,9 @@ async function session({
         prompts.push({ ...prompt, signal });
         return answer(prompt, signal);
       },
+      onSteer(fn) {
+        steers.push(fn);
+      },
       ...(helper ? { schedule: async () => {} } : {}),
       ...options,
     },
@@ -118,6 +129,7 @@ async function session({
     send,
     finish,
     prompts,
+    steers,
     calls,
     replies,
     controller,
@@ -169,15 +181,17 @@ test("early input is bound to the active turn and returns one answer per questio
   assert.deepEqual(response(5), { answers: {} });
 });
 
-test("group, ephemeral, helper, attachment and reference turns never prompt the owner", async () => {
+test("only interactive owner messages can ask questions or receive follow-up text", async () => {
   for (const opts of [
     { group: true },
     { ephemeral: true },
     { helper: true },
     { files: [{ name: "x", text: "x" }] },
     { options: { referenceOnly: true } },
+    { options: { interact: undefined } },
   ]) {
-    const { send, finish, result, response, prompts } = await session(opts);
+    const { send, finish, result, response, prompts, steers } =
+      await session(opts);
     send(input, { questions: [question] }, 1);
     send(command, { command: "echo ok" }, 2);
     send(grant, { permissions: { network: { enabled: true } } }, 3);
@@ -186,11 +200,74 @@ test("group, ephemeral, helper, attachment and reference turns never prompt the 
     finish();
     await result;
     assert.deepEqual(prompts, []);
+    assert.deepEqual(steers, []);
     assert.deepEqual(response(1), { answers: {} });
     assert.deepEqual(response(2), denied);
     assert.deepEqual(response(3), empty);
     assert.deepEqual(response(4), denied);
   }
+});
+
+test("owner follow-ups target the exact live turn and never replay an uncertain send", async () => {
+  for (const steerError of [false, true]) {
+    const { steers, calls, finish, result } = await session({ steerError });
+    const [steer] = steers;
+    assert.equal(await steer("  "), false);
+    assert.equal(await steer(null), false);
+    const text = "请同时核对英文版。\n保留格式。";
+    if (steerError) await assert.rejects(steer(text), /uncertain steer/);
+    else assert.equal(await steer(text), true);
+    finish();
+    assert.equal(await steer("已结束"), false);
+    assert.equal(await result, "done");
+    assert.equal(await steer("结果已发出"), false);
+    assert.deepEqual(
+      calls.filter((c) => c.method === "turn/steer").map((c) => c.params),
+      [
+        {
+          threadId,
+          expectedTurnId: turnId,
+          input: [{ type: "text", text, text_elements: [] }],
+        },
+      ],
+    );
+    assert.equal(calls.filter((c) => c.method === "turn/start").length, 1);
+  }
+});
+
+test("pending questions, approvals and IM receipts take precedence over plain follow-ups", async () => {
+  let steer, earlyAttempt;
+  const { rpc, send, calls, finish, result } = await session({
+    early(send) {
+      send(input, { questions: [question] }, 1);
+    },
+    answer: () => new Promise(() => {}),
+    options: {
+      onSteer(fn) {
+        steer = fn;
+        earlyAttempt = fn("early");
+      },
+      sendFile: async () => "sent",
+    },
+  });
+  assert.equal(await earlyAttempt, false);
+  send("serverRequest/resolved", { requestId: 1 });
+  assert.equal(await steer("补充细节"), true);
+  send(command, { itemId: "cmd", command: "echo ok" }, 2);
+  assert.equal(await steer("同意"), false);
+  send("serverRequest/resolved", { requestId: 2 });
+  const receipt = rpc.onIMTool({
+    threadId,
+    turnId,
+    tool: "im_send_file",
+    arguments: { path: "demo.txt" },
+  });
+  assert.equal(await steer("送达前"), false);
+  assert.equal(await receipt, "sent");
+  assert.equal(await steer("送达后"), false);
+  assert.equal(calls.filter((c) => c.method === "turn/steer").length, 1);
+  finish();
+  assert.equal(await result, "sent");
 });
 
 test("overflow before turn/start cannot discard a revocation and open an older prompt", async () => {
@@ -383,10 +460,38 @@ test("a parallel request cannot consume an answer, a server-resolved request can
   await result;
 });
 
+test("native questions share the configured turn deadline even after five minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const minute = 60_000;
+  let wait = Promise.withResolvers();
+  const { send, prompts, response, result, calls } = await session({
+    turnTimeoutMinutes: 8,
+    answer: () => wait.promise,
+  });
+  send(input, { questions: [question] }, 1);
+  t.mock.timers.tick(6 * minute);
+  await tick();
+  assert.equal(prompts[0].signal.aborted, false);
+  assert.equal(response(1), undefined);
+  wait.resolve(["Blue"]);
+  await tick();
+  assert.deepEqual(response(1), { answers: { color: { answers: ["Blue"] } } });
+  wait = Promise.withResolvers();
+  send(input, { itemId: "next", questions: [question] }, 2);
+  t.mock.timers.tick(2 * minute - 1);
+  assert.equal(prompts[1].signal.aborted, false);
+  const expired = assert.rejects(result, /turn timed out/);
+  t.mock.timers.tick(1);
+  await expired;
+  assert.equal(prompts[1].signal.aborted, true);
+  assert.deepEqual(response(2), { answers: {} });
+  assert.equal(calls.at(-1).method, "turn/interrupt");
+});
+
 test("abort, timeout and disconnect remove pending interactions even if the UI never replies", async () => {
   for (const stop of ["abort", "timeout", "disconnect"]) {
     const wait = Promise.withResolvers();
-    const { send, prompts, replies, result, controller, rpc, calls } =
+    const { send, prompts, replies, result, controller, rpc, calls, steers } =
       await session({
         answer: () => wait.promise,
         turnMs: stop === "timeout" ? 50 : 2000,
@@ -395,6 +500,7 @@ test("abort, timeout and disconnect remove pending interactions even if the UI n
     if (stop === "abort") controller.abort();
     if (stop === "disconnect") rpc.close();
     await assert.rejects(result, /stopped|timed out|disconnected/);
+    assert.equal(await steers[0]("late follow-up"), false);
     assert.ok(prompts[0].signal.aborted);
     assert.equal(rpc.listenerCount("interaction"), 0);
     wait.resolve(true);
@@ -435,22 +541,31 @@ test("async answers steer only the active turn, never replay an uncertain steer"
 test("a late answer can start one follow-up only after successful completion", async () => {
   for (const status of ["completed", "failed"]) {
     const wait = Promise.withResolvers();
-    const { send, calls, finish, result, response } = await session({
+    const { send, calls, finish, result, response, steers } = await session({
       answer: () => wait.promise,
     });
     send("item/completed", { item: card });
+    assert.equal(await steers[0]("pending async question"), false);
     finish(turnId, status);
     wait.resolve(["Blue"]);
     if (status === "failed") await assert.rejects(result, /failed/);
     await tick();
     const starts = calls.filter((c) => c.method === "turn/start");
     assert.equal(starts.length, status === "completed" ? 2 : 1);
+    assert.equal(steers.length, starts.length);
+    assert.equal(await steers[0]("stale follow-up"), false);
+    assert.equal(
+      calls.some((c) => c.method === "turn/steer"),
+      false,
+    );
     if (status === "completed") {
       assert.equal(starts[1].params.threadId, threadId);
       assert.match(starts[1].params.input[0].text, /Blue/);
       assert.doesNotMatch(starts[1].params.input[0].text, /do it/);
       send(command, { command: "echo stale" }, 5);
       assert.deepEqual(response(5), denied);
+      assert.equal(await steers[1]("new follow-up"), true);
+      assert.equal(calls.at(-1).params.expectedTurnId, "turn-2");
       finish("turn-2");
       assert.equal(await result, "done");
     }

@@ -185,7 +185,7 @@ test("private status stays brief and config does not reveal identity text or thr
   assert.match(help, /\/more 继续阅读长回复/);
   assert.match(await command("/prompt"), /\/prompt clear/);
   assert.match(await command("/new"), /固定对话/);
-  assert.match(await command("/file test.pdf"), /开启文件导出/);
+  assert.match(await command("/file test.pdf"), /无法发送文件/);
   assert.doesNotMatch(replies.join(" "), /private-prompt|private-thread/);
 });
 
@@ -234,7 +234,14 @@ test("MCP declares six tools, denies arbitrary destinations and does not acknowl
     await handle(req("tools/list")).then((x) =>
       x.result.tools.map((t) => t.name),
     ),
-    ["status", "notify", "notify_file", "notify_group", "ask_owner", "open_settings"],
+    [
+      "status",
+      "notify",
+      "notify_file",
+      "notify_group",
+      "ask_owner",
+      "open_settings",
+    ],
   );
   assert.ok(
     (

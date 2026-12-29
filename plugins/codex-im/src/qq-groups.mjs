@@ -12,7 +12,6 @@ import { groupFile, groupFolder } from "./group-files.mjs";
 import {
   assertReplyWindow,
   createJobs,
-  isJobCommand,
   openId,
   scheduledPrompt,
 } from "./jobs.mjs";
@@ -101,7 +100,7 @@ export async function recentGroups(qq) {
 }
 
 const help =
-  "@机器人 提问，可带图片、文本附件或引用消息。回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n/schedule 10m 总结进度\n/schedule every 1m 3 讲一个笑话\n/schedule daily 09:00 制定计划\n/remind 15m 开会\n/jobs 查看 · /edit 编号 时间 修改 · /cancel 编号 取消";
+  "@机器人 提问，回复全群可见。\n/new 新对话 · /more 继续阅读\n/status 状态 · /tools 工具 · /permission 权限\n定时直接说「一分钟后提醒我喝水」或「每周五 17:00 整理周报」。\n管理自己的安排可说「查看任务」「把周报改到 16:00」或「取消周报」。";
 const labels = {
   "read-only": "只读",
   "workspace-write": "工作区读写",
@@ -155,7 +154,7 @@ export function createGroupRouter({
     return [
       "本群 · " + labels[permission],
       "im_status 状态与时间",
-      "im_schedule 本人定时任务 · /jobs 查看",
+      "im_schedule 本人定时任务 · 发「查看任务」查询",
       full
         ? "可运行本机命令，MCP 工具按服务授权使用。"
         : "group_files 本群文本文件" +
@@ -173,7 +172,8 @@ export function createGroupRouter({
         codexPath: cfg.codexPath,
         model: cfg.qq.model,
         effort: cfg.qq.effort,
-        turnTimeoutMinutes: cfg.turnTimeoutMinutes ?? defaults.turnTimeoutMinutes,
+        turnTimeoutMinutes:
+          cfg.turnTimeoutMinutes ?? defaults.turnTimeoutMinutes,
       });
     }
     signal.throwIfAborted();
@@ -335,7 +335,10 @@ export function createGroupRouter({
     if (!(await recorded) || !(await valid())) return;
     let answer;
     if (m.notice) answer = m.notice;
-    else if (m.loadAttachments && (text.startsWith("/") || isJobCommand(text)))
+    else if (
+      m.loadAttachments &&
+      (text.startsWith("/") || jobs.matches(m, text))
+    )
       answer = "请将指令或提醒和附件分开发送。";
     else if (fast) {
       if (text === "/status") {
@@ -404,7 +407,7 @@ export function createGroupRouter({
       const fast =
         !!m.notice ||
         /^\/(?:status|help|tools|permission)(?:\s|$)/.test(text) ||
-        isJobCommand(text) ||
+        jobs.matches(m, text) ||
         queued >= 8;
       if (fast && quick >= 4) return;
       pending.add(receipt);
