@@ -23,7 +23,7 @@ WANTED = [
       "qq-qr qq qq-files qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
-     "startup.mjs", "follow.mjs", "signin.js", "windows/Launch.vbs", "windows/Follow.cs",
+     "startup.mjs", "follow.mjs", "windows/Launch.vbs", "windows/Follow.cs",
      "ui/index.html", "ui/app.js", "ui/app.css")]
 TOOLS = {
     "Install Codex IM.vbs": "packaging/windows/Install Codex IM.vbs",

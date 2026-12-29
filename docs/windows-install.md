@@ -1,13 +1,17 @@
 # Windows desktop installation
 
-The native Codex plugin can open settings directly. Install this optional per-user Windows companion for standalone shortcuts. It runs without an open terminal. Windows Script Host and a supported Node.js installation (22.16+, with npm) are required. No administrator rights or Windows service are needed.
+The native Codex plugin can open settings directly. Bookmark [local settings](http://127.0.0.1:3913/) while the manager is running. If the port is unavailable, open settings through Codex and copy the current address from **Service & logs**. Any program or user on this computer can access settings without a login.
+
+The optional per-user Windows companion provides standalone access. It runs without an open terminal. Windows Script Host and a supported Node.js installation (22.16+, with npm) are required. No administrator rights or Windows service are needed.
 
 > **Using 0.4.0 or earlier?** [Migrate your settings and bindings](../README.en.md#migration) and remove the old shortcuts before installing. The new desktop manager uses a separate installation path and private directory.
 
-1. Download `Codex-IM-Desktop-0.14.0-Windows.zip` from the [0.14.0 release](https://github.com/dawn2766/codex-im/releases/tag/v0.14.0). Its `.sha256` is provided as a separate asset.
+1. Download `Codex-IM-Desktop-<version>-Windows.zip` from [Releases](https://github.com/dawn2766/codex-im/releases). Its `.sha256` is provided as a separate asset.
 2. Extract **the whole ZIP** before double-clicking **Install Codex IM.vbs**. Confirm the per-user install. It fetches the exact locked dependencies from the public npm registry with integrity validation and installation scripts disabled.
 3. Open **Codex IM** from Start or the desktop. Check your workspace, private permissions and separate [QQ group permissions](../README.en.md#qq-groups). Pair with your phone and start the desired listener. You may close the browser afterward. Your Windows session must stay logged in, awake and connected.
 4. If you already use `listen qq` or `listen weixin` in a terminal, stop that listener yourself before switching its channel to the desktop manager. The installer never terminates unrelated processes. To send from Codex conversations, install or update the native Codex plugin as described in the [README](../README.en.md).
+
+**Installing or updating without shortcuts** is available starting in 0.15.0. Run `node .\setup\install.mjs --no-shortcuts` in the extracted folder instead of launching the graphical installer. This leaves existing shortcuts untouched. Open settings from Codex or run the installed `app\plugins\codex-im\desktop\windows\Launch.vbs` directly.
 
 ## Resuming at Windows sign-in
 
@@ -41,4 +45,4 @@ In Codex mode, a small helper waits for desktop window events and process exits.
 
 **Troubleshooting.** If Node cannot be found, install a supported Node.js with npm and rerun the installer. For dependency errors, check access to `registry.npmjs.org`. A network failure leaves any existing installation in place. Where Windows Script Host is disabled by policy, follow the organization's policy and use the documented CLI workflow instead. A machine that is off or asleep cannot receive messages via its local listener.
 
-**Release reproduction (maintainers).** Run `python scripts/package-desktop.py` from a clean checkout. The archive uses a reviewed input list, normalized text, deterministic ZIP metadata and an internal SHA-256 file manifest. On Windows, `node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.14.0-Windows.zip` exercises GUI bootstrap discovery, original-registry dependency setup, native shortcuts, updating an active test manager, independent restart and normal stop in temporary directories.
+**Release reproduction (maintainers).** Run `python scripts/package-desktop.py` from a clean checkout. The archive uses a reviewed input list, normalized text, deterministic ZIP metadata and an internal SHA-256 file manifest. On Windows, `node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.15.0-Windows.zip` exercises GUI bootstrap discovery, original-registry dependency setup, native shortcuts, updating an active test manager, independent restart and normal stop in temporary directories.

@@ -169,7 +169,8 @@ async function validate(input, prior, detect) {
     if (
       !path.isAbsolute(codexPath) ||
       (win ? base.toLowerCase() !== "codex.exe" : base !== "codex") ||
-      (await detect(codexPath)) !== codexPath
+      // Desktop updates can move the CLI. Listeners rediscover it at startup.
+      (codexPath !== prior.codexPath && (await detect(codexPath)) !== codexPath)
     )
       bad(
         "请指定 Codex 可执行文件的绝对路径，或留空自动查找。Choose the Codex executable or leave blank.",

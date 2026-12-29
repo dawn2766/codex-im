@@ -1,31 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { get } from "node:http";
 import { openHttp } from "../plugins/codex-im/desktop/http.mjs";
 import { createPicker } from "../plugins/codex-im/desktop/browse.mjs";
-async function example(t) {
-  let clock = 100000,
-    calls = [];
-  const actions = new Proxy(
-    {},
-    {
-      get(_t, k) {
-        return async (b) => {
-          calls.push([k, b]);
-          return { ok: true };
-        };
-      },
+
+async function example(t, overrides = {}, port = 0) {
+  const calls = [];
+  const actions = new Proxy(overrides, {
+    get(target, k) {
+      if (Object.hasOwn(target, k)) return target[k];
+      return async (b) => {
+        calls.push([k, b]);
+        return { ok: true };
+      };
     },
-  );
+  });
   const app = await openHttp({
     actions,
-    now: () => clock,
+    port,
     load: async (p) => "[fixture]" + p,
   });
   t.after(() => app.close());
   const { origin } = app;
-  const request = async (name, body = {}, headers = {}) =>
+  const request = async (name, body = {}, headers = {}, signal) =>
     fetch(origin + "/api/" + name, {
       method: "POST",
+      signal,
       headers: {
         Origin: origin,
         "Content-Type": "application/json",
@@ -34,55 +34,52 @@ async function example(t) {
       },
       body: JSON.stringify(body),
     });
-  const issue = async () => {
-    const url = new URL(app.mintURL());
-    assert.equal(url.pathname, "/open");
-    const ticket = url.hash.slice(1);
-    const res = await request("login", { ticket });
-    assert.equal(res.status, 200);
-    const { csrf } = await res.json();
-    const cookie = res.headers.get("set-cookie");
-    return {
-      ticket,
-      cookie,
-      csrf,
-      headers: { cookie: cookie.split(";")[0], "X-Codex-IM-CSRF": csrf },
-    };
-  };
-  return { app, origin, request, issue, calls, advance: (n) => (clock += n) };
+  return { origin, request, calls, temporaryPort: app.temporaryPort };
 }
-test("launcher tickets issue one host-only HTTP-only session and remove the key from the URL before fetching", async (t) => {
+test("settings open directly at the loopback root without login or cookies", async (t) => {
   const w = await example(t);
-  const anon = await fetch(w.origin);
-  assert.match(await anon.text(), /signin\.js/);
+  assert.match(w.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const page = await fetch(w.origin);
+  assert.equal(page.status, 200);
+  assert.equal(await page.text(), "[fixture]ui/index.html");
+  assert.equal(page.headers.has("set-cookie"), false);
   assert.match(
-    anon.headers.get("content-security-policy"),
+    page.headers.get("content-security-policy"),
     /frame-ancestors 'none'/,
   );
-  assert.equal(anon.headers.get("cache-control"), "no-store");
-  const { ticket, cookie, headers: auth } = await w.issue();
-  assert.match(cookie, /HttpOnly/);
-  assert.match(cookie, /SameSite=Strict/);
-  assert.doesNotMatch(cookie, /Domain=/i);
-  assert.equal((await w.request("login", { ticket })).status, 401);
-  assert.equal(
-    (await w.request("state", {}, { cookie: cookie.split(";")[0] })).status,
-    401,
-  );
-  assert.match(
-    await (await fetch(w.origin, { headers: auth })).text(),
-    /ui\/index\.html/,
-  );
-  assert.match(
-    await (await fetch(w.origin + "/open", { headers: auth })).text(),
-    /signin\.js/,
-  );
-  assert.equal((await w.request("state", {}, auth)).status, 200);
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  const legacy = await fetch(w.origin + "/open#old-link");
+  assert.equal(legacy.redirected, true);
+  assert.equal(legacy.url, w.origin + "/");
+  assert.equal((await w.request("login")).status, 404);
+  const state = await w.request("state", {}, {
+    "Sec-Fetch-Site": "same-origin",
+  });
+  assert.equal(state.status, 200);
+  assert.equal(state.headers.has("set-cookie"), false);
   assert.deepEqual(w.calls, [["state", {}]]);
 });
+
+test("settings use the preferred port and report a temporary port on conflict", async (t) => {
+  const probe = await openHttp({ port: 0, actions: {} });
+  const port = Number(new URL(probe.origin).port);
+  await probe.close();
+  const first = await example(t, {}, port);
+  assert.equal(first.origin, probe.origin);
+  assert.equal(first.temporaryPort, false);
+  const other = await example(t, {}, port);
+  assert.equal(other.temporaryPort, true);
+  assert.match(other.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.notEqual(other.origin, first.origin);
+  const cross = await other.request("state", {}, { Origin: first.origin });
+  assert.equal(cross.status, 403);
+  assert.equal((await other.request("state")).status, 200);
+  assert.deepEqual(first.calls, []);
+  assert.deepEqual(other.calls, [["state", {}]]);
+});
+
 test("Dot saves dual notifications only for two different authorized DMs", async (t) => {
   const w = await example(t);
-  const { headers } = await w.issue();
   const body = {
     revision: "v1",
     tunnelId: "tunnel_testfixture",
@@ -92,72 +89,91 @@ test("Dot saves dual notifications only for two different authorized DMs", async
     allowCloudflareDns: false,
   };
   for (const channels of [["qq"], ["weixin"], ["qq", "qq"]]) {
-    const result = await w.request("dot", { ...body, channels }, headers);
+    const result = await w.request("dot", { ...body, channels });
     assert.equal(result.status, 400);
   }
-  assert.equal((await w.request("dot", body, headers)).status, 200);
+  assert.equal((await w.request("dot", body)).status, 200);
   assert.deepEqual(w.calls, [["dot", body]]);
 });
-test("expired tickets/sessions require opening shortcut again and never call handlers", async (t) => {
-  const w = await example(t),
-    ticket = new URL(w.app.mintURL()).hash.slice(1);
-  w.advance(60001);
-  assert.equal((await w.request("login", { ticket })).status, 401);
-  const { cookie } = await w.issue();
-  w.advance(8 * 60 * 60 * 1000 + 1);
-  assert.equal(
-    (await w.request("state", {}, { cookie: cookie.split(";")[0] })).status,
-    401,
-  );
+test("only the bound Host and same-origin JSON actions reach handlers", async (t) => {
+  const w = await example(t);
+  const status = await new Promise((resolve, reject) => {
+    get(w.origin, { headers: { Host: "other.invalid" } }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on("error", reject);
+  });
+  assert.equal(status, 403);
+  for (const headers of [
+    { Origin: "" },
+    { Origin: "null" },
+    { Origin: "https://other.invalid" },
+    { "Sec-Fetch-Site": "cross-site" },
+    { "Sec-Fetch-Site": "same-site" },
+    { "X-Codex-IM": "" },
+    { "X-Codex-IM": "0" },
+  ]) {
+    assert.equal((await w.request("quit", {}, headers)).status, 403);
+  }
+  const text = await w.request("quit", {}, { "Content-Type": "text/plain" });
+  assert.equal(text.status, 415);
+  assert.equal((await fetch(w.origin + "/api/quit")).status, 404);
   assert.deepEqual(w.calls, []);
 });
-test("only authenticated, same-origin JSON actions are routed; reads cannot change state", async (t) => {
-  const w = await example(t),
-    h = (await w.issue()).headers;
-  for (const [name, body, headers, status] of [
-    ["state", {}, {}, 401],
-    ["state", {}, { ...h, Origin: "null" }, 403],
-    ["state", {}, { ...h, "Sec-Fetch-Site": "cross-site" }, 403],
-    ["state", {}, { ...h, "Content-Type": "text/plain" }, 415],
-    ["state", {}, { ...h, "X-Codex-IM": "" }, 403],
-    ["stop", { channel: "sms" }, h, 400],
-    ["startup", { mode: "auto" }, h, 400],
-    ["startup", { mode: "manual", enabled: true }, h, 400],
-    ["unbind", { channel: "qq", extra: true }, h, 400],
-    ["answer", { value: "x".repeat(1000) }, h, 400],
-    ["pair", { channel: "qq", replace: "false" }, h, 400],
-    ["browse", { kind: "anything" }, h, 400],
-    ["models", { codexPath: "untrusted" }, h, 400],
+
+test("the API rejects unknown actions and malformed settings before dispatch", async (t) => {
+  const w = await example(t);
+  for (const [name, body] of [
+    ["stop", { channel: "sms" }],
+    ["startup", { mode: "auto" }],
+    ["startup", { mode: "manual", enabled: true }],
+    ["unbind", { channel: "qq", extra: true }],
+    ["answer", { value: "x".repeat(1000) }],
+    ["pair", { channel: "qq", replace: "false" }],
+    ["browse", { kind: "anything" }],
+    ["models", { codexPath: "untrusted" }],
     [
       "config",
       { revision: "a", config: {}, restart: ["unknown"], allowFull: true },
-      h,
-      400,
     ],
     [
       "config",
       { revision: "a", config: {}, restart: ["qq"], allowFull: "true" },
-      h,
-      400,
     ],
-    ["other", {}, h, 404],
   ]) {
-    assert.equal((await w.request(name, body, headers)).status, status, name);
+    assert.equal((await w.request(name, body)).status, 400, name);
   }
-  assert.equal(
-    (await fetch(w.origin + "/api/quit", { headers: h })).status,
-    404,
-  );
+  assert.equal((await w.request("other")).status, 404);
   assert.deepEqual(w.calls, []);
-  assert.equal(
-    (await w.request("browse", { kind: "workspace" }, h)).status,
-    200,
-  );
-  assert.equal((await w.request("start", { channel: "qq" }, h)).status, 200);
-  assert.equal((await w.request("models", {}, h)).status, 200);
-  assert.equal((await w.request("startup", { mode: "codex" }, h)).status, 200);
-  assert.equal((await w.request("quit", {}, h)).status, 200);
-  assert.equal(w.calls.length, 5);
+  const valid = [
+    ["browse", { kind: "workspace" }],
+    ["start", { channel: "qq" }],
+    ["models", {}],
+    ["startup", { mode: "codex" }],
+    ["quit", {}],
+  ];
+  for (const [name, body] of valid)
+    assert.equal((await w.request(name, body)).status, 200, name);
+  assert.deepEqual(w.calls, valid);
+});
+test("cancelling browse disconnects only that dialog and keeps settings responsive", { timeout: 5000 }, async (t) => {
+  const opened = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  const w = await example(t, {
+    async browse({ kind }, signal) {
+      signal.addEventListener("abort", () => closed.resolve(), { once: true });
+      opened.resolve(kind);
+      await closed.promise;
+    },
+  });
+  const tab = new AbortController();
+  const pending = w.request("browse", { kind: "workspace" }, {}, tab.signal);
+  assert.equal(await opened.promise, "workspace");
+  assert.equal((await w.request("state")).status, 200);
+  tab.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  await closed.promise;
+  assert.equal((await w.request("state")).status, 200);
 });
 test("static control-room files have explicit paths and MIME types", async (t) => {
   const w = await example(t);
@@ -172,6 +188,7 @@ test("static control-room files have explicit paths and MIME types", async (t) =
     assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   }
   assert.equal((await fetch(w.origin + "/config.json")).status, 404);
+  assert.equal((await fetch(w.origin + "/signin.js")).status, 404);
 });
 test("picker uses fixed OS dialogs, does not write settings, permits cancel and a portable text fallback", async () => {
   let called = 0;

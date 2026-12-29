@@ -19,7 +19,12 @@ import {
   stopControl,
   restoreLogin,
 } from "../plugins/codex-im/desktop/launch.mjs";
-import { file, save, saveCredential } from "../plugins/codex-im/src/config.mjs";
+import {
+  file,
+  protect,
+  save,
+  saveCredential,
+} from "../plugins/codex-im/src/config.mjs";
 const configModule = new URL(
   "../plugins/codex-im/src/config.mjs",
   import.meta.url,
@@ -331,34 +336,34 @@ test("unresponsive owned worker is stopped without touching unrelated processes"
     await tmp.close();
   }
 });
-test("singleton IPC issues scoped entries without exposing credentials and supports verified shutdown", async (t) => {
+test("singleton IPC returns the same local URL and still authenticates shutdown", async (t) => {
   const tmp = await temp(t);
+  const url = "http://127.0.0.1:12345/";
   let manager,
-    issued = 0,
     restored = 0;
-  const mintURL = () =>
-    "http://127.0.0.1:54321/open#" + String(++issued).padStart(32, "a");
   try {
     manager = await startControl({
-      mintURL,
+      url,
       shutdown: () => manager.close(),
       onLogin: () => {
         restored++;
       },
     });
-    await assert.rejects(startControl({ mintURL, shutdown: () => {} }));
+    await assert.rejects(startControl({ url, shutdown: () => {} }));
     assert.equal(await isRunning(), true);
     await restoreLogin();
     assert.equal(restored, 1);
-    assert.equal(issued, 0);
-    const a = await openControl({ openBrowser: false }),
-      b = await openControl({ openBrowser: false });
-    assert.notEqual(a, b);
-    assert.match(a, /\/open#/);
-    const key = await readFile(file("desktop-control.json"), "utf8");
-    assert.doesNotMatch(key, /127\.0\.0\.1|http:|\/open#/);
+    assert.equal(await openControl({ openBrowser: false }), url);
+    assert.equal(await openControl({ openBrowser: false }), url);
+    const name = "desktop-control.json";
+    const data = await readFile(file(name), "utf8");
+    assert.doesNotMatch(data, /127\.0\.0\.1|http:/);
+    const control = JSON.parse(data);
     if (process.platform === "win32")
-      assert.doesNotMatch(JSON.parse(key).key, /^[0-9a-f]{64}$/);
+      assert.doesNotMatch(control.key, /^[0-9a-f]{64}$/);
+    await save(name, { ...control, key: protect("0".repeat(64), true) });
+    await assert.rejects(stopControl());
+    await save(name, control);
     await stopControl();
     assert.equal(await isRunning(), false);
   } finally {

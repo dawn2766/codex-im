@@ -49,16 +49,13 @@ const until = async (fn, ms = 10000) => {
   } while (Date.now() < end);
   throw Error("Timed out waiting for an expected local state.");
 };
-let csrf = "";
-const api = async (origin, action, data, cookie = "") => {
+const api = async (origin, action, data) => {
   const r = await fetch(origin + "/api/" + action, {
     method: "POST",
     headers: {
       origin,
       "x-codex-im": "1",
       "content-type": "application/json",
-      cookie,
-      ...(cookie ? { "x-codex-im-csrf": csrf } : {}),
     },
     body: JSON.stringify(data),
   });
@@ -69,6 +66,10 @@ async function browser(binary, profile) {
     binary,
     [
       "--headless=new",
+      // Edge can otherwise relaunch and disconnect the fixture's stderr pipe.
+      ...(path.basename(binary).toLowerCase() === "msedge.exe"
+        ? ["--edge-skip-compat-layer-relaunch"]
+        : []),
       "--disable-gpu",
       "--disable-lcd-text",
       "--no-first-run",
@@ -507,6 +508,47 @@ async function checkShortcuts(b, label) {
   );
 }
 
+async function checkBrowse(b) {
+  await openView(b, "runtime");
+  const result = await b.js(`(async () => {
+    const input = field("workspace");
+    const button = $('[data-browse="workspace"]');
+    const original = input.value;
+    const request = window.fetch;
+    let cancelled = 0;
+    // Hold the native response until cancellation. Never open a dialog in CI.
+    window.fetch = (url, opts) => {
+      if (url !== "/api/browse") return request(url, opts);
+      if (cancelled === 2) return Promise.resolve(Response.json({ path: "项目 1" }));
+      return new Promise((_, reject) => opts.signal.addEventListener("abort", () => {
+        ++cancelled;
+        reject(opts.signal.reason);
+      }));
+    };
+    const settle = () => new Promise(requestAnimationFrame);
+    try {
+      button.click();
+      if (state.busy || input.disabled || button.textContent !== "取消选择") return "blocked";
+      button.click();
+      await settle();
+      if (input.value !== original || state.dirty || cancelled !== 1) return "cancel";
+      button.click();
+      input.value = "manual";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      if (input.value !== "manual" || cancelled !== 2) return "overwrote typing";
+      button.click();
+      await settle();
+      if (input.value !== "项目 1" || !state.dirty || state.toast?.error) return "retry";
+      return "ok";
+    } finally {
+      window.fetch = request;
+      setFields(state.snap);
+    }
+  })()`);
+  assert.equal(result, "ok", "Workspace picker: " + result);
+}
+
 async function checkLayouts(b) {
   // Freeze polling for the visual fixtures. Replace paths in the snapshot
   // itself so overview, workspace and diagnostics all omit the host profile.
@@ -517,6 +559,7 @@ async function checkLayouts(b) {
     const showFixture = connected => {
       const s = state.snap = structuredClone(layoutOriginal);
       s.config.workspace = s.defaultWorkspace = "~/.codex/im";
+        s.config.codexPath = "";
       if (connected) {
         for (const ch of ["qq", "weixin"])
           Object.assign(s.channels[ch], { bound: true, state: "running" });
@@ -639,31 +682,17 @@ try {
   } else await openControl({ openBrowser: false });
   assert.equal(await isRunning(), true);
   const startMs = Math.round(performance.now() - t);
-  const first = await openControl({ openBrowser: false }),
-    origin = new URL(first).origin;
-  const second = await openControl({ openBrowser: false });
-  assert.equal(new URL(second).origin, origin);
-  assert.notEqual(second, first);
-  const { response, data: session } = await api(origin, "login", {
-    ticket: new URL(first).hash.slice(1),
-  });
-  assert.equal(response.status, 200);
-  csrf = session.csrf || "";
-  const cookie = response.headers.get("set-cookie").split(";")[0];
-  assert.equal((await api(origin, "state", {}, cookie)).data.version, expected);
-  assert.equal((await api(origin, "state", {})).response.status, 401);
-  assert.equal(
-    (await api(origin, "login", { ticket: new URL(first).hash.slice(1) }))
-      .response.status,
-    401,
-  );
-  const shell = await (await fetch(origin + "/")).text();
-  assert.ok(shell.includes("Codex IM"), "Missing Codex IM sign-in brand");
-  const landing = await (
-    await fetch(origin + "/", { headers: { cookie } })
-  ).text();
-  assert.match(landing, /<title>Codex IM(?:[ ·]|<)/);
-  const state = (await api(origin, "state", {}, cookie)).data;
+  const url = await openControl({ openBrowser: false });
+  const { origin, port } = new URL(url);
+  assert.equal(url, origin + "/");
+  assert.equal(await openControl({ openBrowser: false }), url);
+  const response = await fetch(url);
+  assert.equal(response.headers.has("set-cookie"), false);
+  assert.match(await response.text(), /<title>Codex IM(?:[ ·]|<)/);
+  const state = (await api(origin, "state", {})).data;
+  assert.equal(state.version, expected);
+  assert.equal(state.temporaryPort, port !== "3913");
+  assert.equal(state.config.turnTimeoutMinutes, 60);
   assert.equal(state.channels.qq.bound, false);
   assert.equal(state.channels.weixin.bound, false);
   assert.equal(state.channels.qq.state, "stopped");
@@ -708,10 +737,14 @@ try {
     );
   }
   if (browserBin) {
+    const oldCLI = path.join(
+      root, "old", process.platform === "win32" ? "codex.exe" : "codex",
+    );
+    await save("config.json", { ...(await config()), codexPath: oldCLI });
     const profile = path.join(root, "browser");
     b = await browser(browserBin, profile);
     await b.color("light");
-    await b.navigate(second);
+    await b.navigate(url);
     await until(() =>
       b.js("document.querySelector('#connection')?.dataset.online==='true'"),
     );
@@ -726,7 +759,26 @@ try {
       2,
     );
     await checkLayouts(b);
+    await openView(b, "diagnostics");
+    assert.equal(await b.js("$('#settingsAddress').textContent"), url);
+    assert.equal(
+      await b.js(`(async () => {
+        let copied;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true, value: { writeText: async value => { copied = value; } }
+        });
+        try {
+          $("#copySettingsAddress").click();
+          await Promise.resolve();
+          return copied;
+        } finally {
+          delete navigator.clipboard;
+        }
+      })()`),
+      url,
+    );
     if (process.platform === "win32") {
+      await checkBrowse(b);
       await b.js(`document.querySelector("[data-view=diagnostics]").click();true`);
       for (const mode of ["login", "manual", "codex"]) {
         await b.js(`(() => {
@@ -738,7 +790,7 @@ try {
         await until(() => b.js("document.querySelector('#askDialog').open"));
         await b.js("document.querySelector('#askYes').click();true");
         await until(() => b.js(`!state.busy && document.querySelector("#startupMode").value === "${mode}"`));
-        const { startup } = (await api(origin, "state", {}, cookie)).data;
+        const { startup } = (await api(origin, "state", {})).data;
         assert.equal(startup.enabled, mode !== "manual");
         assert.equal(startup.mode, mode === "codex" ? "codex" : undefined);
         assert.deepEqual(startup.channels, []);
@@ -931,9 +983,10 @@ try {
       ),
     );
     assert.deepEqual(
-      (await api(origin, "state", {}, cookie)).data.config.qq.groups,
+      (await api(origin, "state", {})).data.config.qq.groups,
       [{ id: "group-test", alias: "fixture" }],
     );
+    assert.equal((await config()).codexPath, oldCLI);
     await b.js(`document.querySelector('[data-view="settings"]').click();
 const permission=document.querySelector('[name="weixin-permission"]');
 permission.value='danger-full-access';
@@ -947,7 +1000,7 @@ document.querySelector('#save').click();true;`);
     await b.js("document.querySelector('#askNo').click();true");
     await until(() => b.js("!document.querySelector('#save').disabled"));
     assert.equal(
-      (await api(origin, "state", {}, cookie)).data.config.weixin.permission,
+      (await api(origin, "state", {})).data.config.weixin.permission,
       "read-only",
     );
     await b.js(`permission.value='read-only';
@@ -957,10 +1010,10 @@ document.querySelector('[data-view="runtime"]').click();
 const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTimeout.value='47';smokeTimeout.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#save').click();true;`);
     await until(
       async () =>
-        (await api(origin, "state", {}, cookie)).data.config
+        (await api(origin, "state", {})).data.config
           .turnTimeoutMinutes === 47,
     );
-    const saved = (await api(origin, "state", {}, cookie)).data.config;
+    const saved = (await api(origin, "state", {})).data.config;
     assert.equal(saved.weixin.prompt, "示例身份");
     assert.equal(saved.qq.groupPrompt, "群助理");
     assert.equal(saved.weixin.groupPrompt, "微信预设");
@@ -969,7 +1022,7 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     // All child fetches are intercepted by the offline preloader above.
     const workspace = path.join(root, "project");
     await mkdir(workspace);
-    await save("config.json", { ...(await config()), workspace });
+    await save("config.json", { ...(await config()), workspace, codexPath: "" });
     await saveCredential("weixin", {
       owner: "fixture-owner",
       token: "synthetic",
@@ -1014,7 +1067,7 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     await b.js("document.querySelector('#resetDot').click();true");
     assert.equal(await b.js("dotFields.key.value"), "");
     assert.equal(
-      (await api(origin, "state", {}, cookie)).data.dot.configured,
+      (await api(origin, "state", {})).data.dot.configured,
       false,
     );
     await b.js("document.querySelector('[data-view=overview]').click();true");
@@ -1023,12 +1076,12 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
     );
     await until(
       async () =>
-        (await api(origin, "state", {}, cookie)).data.channels.weixin.state ===
+        (await api(origin, "state", {})).data.channels.weixin.state ===
         "running",
     );
     if (process.platform === "win32") {
       await until(async () =>
-        (await api(origin, "state", {}, cookie)).data.startup.channels.includes(
+        (await api(origin, "state", {})).data.startup.channels.includes(
           "weixin",
         ),
       );
@@ -1057,10 +1110,8 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
       true,
       "Closing the browser stopped the manager",
     );
-    const again = await openControl({ openBrowser: false });
-    assert.equal(new URL(again).origin, origin);
     b = await browser(browserBin, profile);
-    await b.navigate(again);
+    await b.navigate(url);
     await until(() =>
       b.js("document.querySelector('#connection')?.dataset.online==='true'"),
     );
@@ -1077,7 +1128,7 @@ document.querySelector('#save').click();true`);
     );
     await b.js("document.querySelector('#askYes').click();true");
     await until(async () => {
-      const result = (await api(origin, "state", {}, cookie)).data;
+      const result = (await api(origin, "state", {})).data;
       return (
         result.config.turnTimeoutMinutes === 48 &&
         result.channels.weixin.state === "running"
@@ -1098,7 +1149,7 @@ document.querySelector('#save').click();true`);
       }
     });
     console.log(
-      "Authenticated browser flow: configured a fixture, closed browser, offline /status was received and answered with no browser open, reopened same daemon, preserved setting, quit via confirmation.",
+      "Direct browser flow: configured a fixture, closed browser, offline /status was received and answered with no browser open, reopened same daemon, preserved setting, quit via confirmation.",
     );
   } else await stopControl();
   assert.equal(await isRunning(), false);

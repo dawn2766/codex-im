@@ -45,21 +45,26 @@ try {
   const launch = await moduleFromCache("desktop/launch.mjs");
   stop = launch.stopControl;
   const { handle } = await moduleFromCache("src/mcp.mjs");
-  let origin;
+  let opened;
   const openSettings = () =>
-    runtime.openSettings(async (url) => {
-      origin = new URL(url).origin;
-      assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-      const response = await fetch(url);
-      assert.equal(response.status, 200);
-      assert.match(await response.text(), /Codex IM/);
+    runtime.openSettings((url) => {
+      opened = url;
     });
   const reply = await handle(
     { id: 1, method: "tools/call", params: { name: "open_settings" } },
     { openSettings },
   );
-  assert.ok(!reply.result.isError && origin);
-  assert.doesNotMatch(JSON.stringify(reply), /127\.0\.0\.1|open#/);
+  assert.ok(!reply.result.isError);
+  assert.match(opened, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.ok(reply.result.content[0].text.endsWith(opened));
+  const response = await fetch(opened);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /Codex IM/);
+  const fallback = await runtime.openSettings(() => {
+    throw Error("Browser unavailable");
+  });
+  assert.match(fallback, /手动打开/);
+  assert.ok(fallback.endsWith(opened));
   assert.equal(typeof (await runtime.loadBot()).QQBot, "function");
   assert.equal(
     typeof (await runtime.loadConnector()).startQrConnect,
@@ -79,7 +84,7 @@ try {
     ),
   );
   console.log(
-    "PASS: installed marketplace ZIP, local setup, protected browser handoff, cached SDKs, Dot event support and QR rendering.",
+    "PASS: installed marketplace ZIP, local setup, direct loopback address, cached SDKs, Dot event support and QR rendering.",
   );
 } finally {
   await stop?.();

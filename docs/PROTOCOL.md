@@ -20,7 +20,7 @@ Desktop `notify` and `notify_file` default to QQ. A missing binding or failed de
 
 Outgoing stdio calls run in order, keeping at most one file snapshot in memory. Ping, discovery and status remain available during an upload. An [MCP cancellation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation) skips queued sends and signals an active transfer to stop. Cancellation cannot recall a message already accepted by the service. Check the destination before retrying.
 
-The UI manager binds an ephemeral loopback port. An authenticated local IPC handshake issues a single-use URL fragment valid for 60 seconds. The browser clears the fragment, exchanges it for an HttpOnly session and obtains a separate tab proof. Requests validate Host, Origin and CSRF proof. Sessions expire after eight hours. The QR code is rendered locally. Closing a tab leaves started listeners running.
+The UI manager listens on `127.0.0.1:3913`. If the port is busy or reserved, it asks the OS for a free loopback port. The local launcher obtains the actual URL from the manager over authenticated IPC. The settings page opens directly without a login, cookie or expiring link. Any local user or process can access and change settings. The HTTP service checks the peer address and Host. API calls require POST, the exact Origin, JSON, a custom header and a same-origin Fetch Metadata header when present. These checks reject cross-site browser requests. They do not authenticate local programs. Closing the tab leaves active listeners running.
 
 ## Model providers
 

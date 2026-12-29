@@ -1354,6 +1354,19 @@
         <p class="intro" data-i="life">
           在「消息连接」启动接收。关闭设置页不影响接收，退出后台会中断任务和定时提醒。
         </p>
+        <div class="surface line">
+          <div>
+            <h3 data-i="settingsAddress">本机设置地址</h3>
+            <p class="hint" id="settingsAddressHint"></p>
+          </div>
+          <button type="button" class="quiet" id="copySettingsAddress">
+            <span class="sr-only" data-i="copyCommand">复制</span>
+            <code id="settingsAddress" dir="ltr"></code>
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-copy"></use>
+            </svg>
+          </button>
+        </div>
         <div class="surface diagnostic">
           <h3 data-i="signals">运行状态</h3>
           <dl id="signals"></dl>

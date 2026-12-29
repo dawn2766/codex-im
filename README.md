@@ -41,13 +41,15 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-上面的命令跟踪默认分支。要固定在 **0.14.0**，请在第一条命令末尾加上 `--ref v0.14.0`。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
+上面的命令跟踪默认分支。要固定版本，请在第一条命令末尾加上 `--ref` 和对应的[发布标签](https://github.com/dawn2766/codex-im/releases)。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
 
 1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
 2. **绑定本人账号**　在「消息连接」选择微信或 QQ，扫码并在手机确认。也可手动绑定已有的 QQ 机器人。登录凭据、验证码只在本机填写。
 3. **启动接收**　在「私聊设置」检查权限，在「工作区与文件」核对项目目录。使用 QQ 时也请检查「群聊 → QQ」的回复开关和群权限。回到「消息连接」启动接收，私聊发送 `/status` 确认连接。
 
 **接收消息需要电脑保持开机、联网且不休眠。** 关闭设置页不影响接收。首次使用请手动启动要接收的账号。
+
+**再次打开设置**　后台运行时，直接打开 [本机设置页](http://127.0.0.1:3913/)。可在「后台与诊断」复制实际地址。端口被占用时，从 Codex 打开设置即可使用临时地址。设置页无需登录，同机用户和程序也能访问。单次本机任务默认限时 60 分钟，可在「工作区与文件」调整。
 
 **Windows 新安装默认随 Codex 启停。** 再次打开 Codex 桌面应用时恢复接收，完全退出时停止后台。需要在 Codex 退出后继续收消息、执行提醒或连接 Dot，可到「后台与诊断」的「启动方式」选择「登录 Windows 时启动」。也可选「手动启动」。升级保留原有选择。[启动与停止](docs/CONFIG.md#启动与停止)
 
@@ -212,6 +214,6 @@ Dot 异步处理文字事件，可能需要等待审批。一次提问最多 2,0
 
 [配置与排障](docs/CONFIG.md) · [接口与信任边界](docs/PROTOCOL.md) · [测试与性能](docs/QUALITY.md) · [分发与上架](docs/DISTRIBUTION.md) · [提交问题](https://github.com/dawn2766/codex-im/issues)
 
-[0.14.0 更新说明](https://github.com/dawn2766/codex-im/releases/tag/v0.14.0) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
+[0.15.0 更新说明](docs/release-v0.15.0.md) · [插件图标 PNG](plugins/codex-im/assets/codex-im-69ceac2d.png) · [矢量标志 SVG](plugins/codex-im/assets/codex-im.svg)
 
 感谢 [dsh-im](https://github.com/xmanrui/dsh-im) 为多渠道配置提供设计参考。Codex IM 是独立社区项目，与 OpenAI、腾讯无隶属关系。代码采用 [MIT 许可证](LICENSE)，第三方组件遵循各自许可。

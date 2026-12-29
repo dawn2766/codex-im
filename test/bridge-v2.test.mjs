@@ -183,7 +183,8 @@ test("existing listener fails closed when local scope settings change", async ()
   assert.ok(out.every((x) => x.includes("设置已更改")));
 });
 test("long tasks have bounded locally configurable turn deadlines", () => {
-  assert.equal(turnBudget({}), 30 * 60000);
+  assert.equal(turnBudget({}), 60 * 60000);
+  assert.equal(turnBudget({ turnTimeoutMinutes: 30 }), 30 * 60000);
   assert.equal(turnBudget({ turnTimeoutMinutes: 90 }), 90 * 60000);
   assert.throws(() => turnBudget({ turnTimeoutMinutes: 181 }), /integer/);
 });

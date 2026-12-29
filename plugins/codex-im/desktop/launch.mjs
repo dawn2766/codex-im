@@ -1,4 +1,4 @@
-// Launch the local UI. No remote hosts, HTTP ticket issuer or public control port.
+// Launch the local UI. Lifecycle commands stay on the owner's IPC channel.
 import net from "node:net";
 import {
   createHash,
@@ -28,18 +28,11 @@ const matches = (a, b) =>
   typeof b === "string" &&
   HEX.test(b) &&
   timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
-function permittedURL(s) {
-  // Never pass a path, shell metacharacters, foreign host or URI scheme received from IPC to the OS.
-  if (
-    typeof s !== "string" ||
-    !/^http:\/\/127\.0\.0\.1:\d{1,5}\/open#[A-Za-z0-9_=-]{16,192}$/.test(s)
-  )
-    return false;
-  try {
-    return +new URL(s).port > 0;
-  } catch {
-    return false;
-  }
+function permittedURL(url) {
+  const match =
+    typeof url === "string" &&
+    /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/$/.exec(url);
+  return !!match && Number(match[1]) <= 65535;
 }
 async function endpoint() {
   const dir = path.dirname(file("desktop-control.json"));
@@ -107,9 +100,9 @@ const connect = (address) =>
       reject(e);
     });
   });
-export async function startControl({ mintURL, shutdown, onLogin }) {
-  if (typeof mintURL !== "function" || typeof shutdown !== "function")
-    throw new Error("Desktop control callbacks required.");
+export async function startControl({ url, shutdown, onLogin }) {
+  if (!permittedURL(url)) throw Error("Invalid local browser address.");
+  if (typeof shutdown !== "function") throw Error("Shutdown callback required.");
   const key = random(),
     sockets = new Set();
   let readyResolve,
@@ -142,9 +135,7 @@ export async function startControl({ mintURL, shutdown, onLogin }) {
           throw Error("Login restore unavailable.");
         await onLogin(req.op);
       }
-      const result = req.op === "open" ? await mintURL() : "ok";
-      if (req.op === "open" && !permittedURL(result))
-        throw Error("Invalid local browser address.");
+      const result = req.op === "open" ? url : "ok";
       if (req.op === "stop") accepting = false;
       socket.end(
         JSON.stringify({
@@ -246,7 +237,7 @@ export async function openURL(url) {
       "v1.0",
       "powershell.exe",
     );
-    // Use ShellExecute through PowerShell; no token appears on PowerShell's command line.
+    // Use ShellExecute through PowerShell without interpolating the URL.
     await new Promise((resolve, reject) => {
       const p = spawn(
         exe,
@@ -258,6 +249,7 @@ export async function openURL(url) {
         ],
         {
           windowsHide: true,
+          timeout: TIMEOUT,
           stdio: ["pipe", "ignore", "ignore"],
           shell: false,
         },
@@ -369,7 +361,7 @@ if (
     else if (!process.argv[2]) await openControl();
     else throw Error("Use --status or --stop.");
   } catch {
-    // Do not emit addresses, paths, provider messages or one-time tokens.
+    // Do not emit private paths or provider messages.
     console.error(
       "Codex IM could not open or control its local manager. Check the installation, Node version and local permissions.",
     );

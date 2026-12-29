@@ -155,7 +155,7 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
     }
     await fs.writeFile(path.join(stage,marker),product,{flag:"wx"});
     await fs.rename(stage,current); switched=true;
-    await shortcuts(current,setup);
+    await shortcuts?.(current,setup);
   } catch (cause) {
     if (switched) await fs.rename(current,stage);
     if (saved) await fs.rename(backup,current);
@@ -174,7 +174,13 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     if (process.platform !== "win32" || !process.env.LOCALAPPDATA) throw error(6);
-    await install({ setup:path.dirname(fileURLToPath(import.meta.url)),local:process.env.LOCALAPPDATA });
+    const args = process.argv.slice(2);
+    if (args.length && (args.length !== 1 || args[0] !== "--no-shortcuts")) throw error(1);
+    await install({
+      setup: path.dirname(fileURLToPath(import.meta.url)),
+      local: process.env.LOCALAPPDATA,
+      shortcuts: args.length ? null : register,
+    });
   } catch (e) {
     process.exitCode=e.installCode || 1; console.error("Codex IM installation failed (code " + process.exitCode + ").");
   }

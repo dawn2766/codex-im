@@ -167,6 +167,7 @@ test("group tasks keep the local group permission, start fresh and post only to 
   );
   assert.match(posts[2].body.content, /10 秒后执行任务「生成报告」/);
   assert.equal(models[0].groupPermission, "workspace-write");
+  assert.equal(models[0].turnTimeoutMinutes, 60);
   assert.equal(store.data.groupJobs[0].permission, "workspace-write");
   assert.equal(push.mock.callCount(), 0);
   await tick(10000);

@@ -50,6 +50,7 @@ export async function runDesktop() {
     return {
       ...rest,
       version,
+      temporaryPort: web.temporaryPort,
       startup: login,
       diagnostics: [...(rest.diagnostics || []), ...events],
       platform: process.platform,
@@ -96,7 +97,7 @@ export async function runDesktop() {
   try {
     web = await openHttp({ actions });
     control = await startControl({
-      mintURL: web.mintURL,
+      url: web.origin + "/",
       shutdown: close,
       onLogin: startup.restore,
     });
@@ -121,5 +122,5 @@ if (
     process.once("SIGINT", end);
   } catch {
     process.exitCode = 1;
-  } // Never persist scoped paths, keys, ticket URLs or upstream responses.
+  } // Never persist scoped paths, keys or upstream responses.
 }

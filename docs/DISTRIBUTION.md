@@ -10,9 +10,11 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-这些命令跟踪默认分支。如需固定在 **0.14.0**，将第一条命令替换为 `codex plugin marketplace add dawn2766/codex-im --ref v0.14.0`。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
+这些命令跟踪默认分支。如需固定版本，请在第一条命令末尾加上 `--ref` 和对应的发布标签。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
 
-Codex 提供安装引导技能、示例提示、技能和 MCP 工具。当前公开清单里未找到像 DSH 那样可由插件嵌入任意原生设置表单的扩展点。这里用 `onboardingSkill` 和 `codex-im` MCP 服务的 `open_settings` 打开仅监听本机的设置页。浏览器、Windows 入口和命令行使用同一配置及后台实例。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins) · [参考项目 dsh-im](https://github.com/xmanrui/dsh-im)
+首次配置通过 Codex 的安装引导技能和 `open_settings` 工具完成。安装引导会在会话中调用技能。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill)
+
+0.15.0 直接复用后台管理器的 HTTP 服务。默认地址为 `http://127.0.0.1:3913/`。端口占用或被系统保留时，后台让操作系统分配临时端口。插件返回实际地址，也可以在「后台与诊断」复制。无需额外常驻进程、系统托盘图标或桌面快捷方式。[Node.js 端口监听说明](https://nodejs.org/api/net.html#serverlisten)
 
 ## 迁移旧版
 
@@ -56,13 +58,15 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-**切换固定版本**　刷新市场会保留原标签。要切换到 0.14.0，改用下列命令。
+**切换固定版本**　刷新市场会保留原标签。要切换到 0.15.0，执行以下命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.14.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.15.0
 codex plugin add codex-im@codex-im-labs
 ```
+
+从 0.14.0 或更早版本切换到本机固定地址时，先在旧版「后台与诊断」退出后台，避免新版插件继续连接只支持一次性链接的旧后台。
 
 仅使用原生插件的 Windows 用户，**升级后请在新建的本地 Codex 对话里说一次「打开 Codex IM 设置」**。依赖准备好后，插件会将原有启动项和随 Codex 启停的助手指向新版缓存目录。此操作不会强制结束旧会话，重新打开 Codex 后使用新版。
 
@@ -81,8 +85,8 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.14.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.14.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.15.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.15.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 

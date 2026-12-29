@@ -98,14 +98,20 @@ export async function ensureRuntime(install = prepare) {
     await rm(stage, { recursive: true, force: true, maxRetries: 3 });
   }
 }
-export async function openSettings(openBrowser = true) {
-  const { openControl, isRunning } = await import("../desktop/launch.mjs");
+export async function openSettings(openBrowser) {
+  const { openControl, isRunning, openURL } =
+    await import("../desktop/launch.mjs");
   const { refreshPluginStartup } = await import("../desktop/startup.mjs");
   if (!local && !installed(cache())) {
     if (!(await isRunning())) await ensureRuntime();
   }
   // A failed startup repair must never block manual access to the settings.
   await refreshPluginStartup(ensureRuntime).catch(() => {});
-  await openControl({ openBrowser }); // Never expose the one-time URL to the model or logs.
-  return "已请求在本机浏览器打开 Codex IM 设置。请在本机完成扫码和授权。";
+  const url = await openControl({ openBrowser: false });
+  try {
+    await (openBrowser ?? openURL)(url);
+    return "已请求在本机浏览器打开 Codex IM 设置。当前地址为 " + url;
+  } catch {
+    return "请在本机浏览器手动打开 Codex IM 设置 " + url;
+  }
 }

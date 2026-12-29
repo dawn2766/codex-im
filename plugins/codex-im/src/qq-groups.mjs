@@ -5,7 +5,7 @@ import { mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { boundedText, readState, validId } from "./config.mjs";
+import { boundedText, defaults, readState, validId } from "./config.mjs";
 import { ReplyPages } from "./replies.mjs";
 import { permissionName } from "./permissions.mjs";
 import { groupFile, groupFolder } from "./group-files.mjs";
@@ -173,7 +173,7 @@ export function createGroupRouter({
         codexPath: cfg.codexPath,
         model: cfg.qq.model,
         effort: cfg.qq.effort,
-        turnTimeoutMinutes: cfg.turnTimeoutMinutes ?? 30,
+        turnTimeoutMinutes: cfg.turnTimeoutMinutes ?? defaults.turnTimeoutMinutes,
       });
     }
     signal.throwIfAborted();

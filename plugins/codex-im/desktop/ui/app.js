@@ -142,6 +142,7 @@ const E = {
   discard: "Discard changes",
   save: "Save changes",
   health: "Service & logs",
+  settingsAddress: "Local settings address",
   signals: "Runtime status",
   private:
     "For local management only. Do not share QR codes, one-time phrases or verification codes.",
@@ -212,6 +213,7 @@ for (const root of [document, template]) {
   for (const n of $$("[data-ph]", root)) Z[n.dataset.ph] ??= n.placeholder;
 }
 const dynamic = {
+  cancelBrowse: ["取消选择", "Cancel selection"],
   codexDesc: ["在本机工作区执行任务。", "Runs tasks in the local workspace."],
   dotDesc: [
     "使用 Dot 的模型和权限，不发送本机身份提示词。",
@@ -365,9 +367,13 @@ const dynamic = {
     "无法连接本机后台，请在 Codex 中重新打开插件设置。",
     "Unable to connect. Reopen settings from Codex.",
   ],
-  expired: [
-    "本机授权已失效，请在 Codex 中重新打开插件设置。",
-    "Session expired. Reopen settings from Codex.",
+  bookmarkAddress: [
+    "可在浏览器中收藏此地址。后台运行时，直接打开即可。",
+    "Bookmark this address to open settings while the service is running.",
+  ],
+  temporaryAddress: [
+    "默认端口不可用，当前使用临时端口。重启后台后地址可能变化。",
+    "The default port is unavailable. This temporary address may change when the service restarts.",
   ],
   badReply: [
     "本机后台返回了无效响应。",
@@ -657,6 +663,7 @@ const state = {
   revision: null,
   dirty: false,
   busy: false,
+  browse: null,
   online: null,
   ended: false,
   panel: "overview",
@@ -956,15 +963,18 @@ function filterCommands() {
   $("#noMatches").hidden = sections.some((s) => !s.hidden);
 }
 $("#commandSearch").addEventListener("input", filterCommands);
+text($("#settingsAddress"), location.origin + "/");
 document.addEventListener("click", async (e) => {
-  const button = e.target.closest("[data-copy-command],[data-copy-group]");
+  const button = e.target.closest(
+    "[data-copy-command],[data-copy-group],#copySettingsAddress",
+  );
   if (!button) return;
-  const value = button.dataset.copyCommand ?? button.dataset.copyGroup;
+  const value = $("code", button).textContent;
   try {
     await navigator.clipboard.writeText(value);
     text(
       $("#copyStatus"),
-      tr("copied") + " " + (button.dataset.copyCommand ?? tr("groupId")),
+      tr("copied") + " " + (button.dataset.copyGroup ? tr("groupId") : value),
     );
     const icon = $("use", button);
     iconUse(icon, "check");
@@ -1457,13 +1467,25 @@ function updateControls() {
   }
   paintSave(locked);
   if (state.panel === "dot") paintDot(locked);
-  const snap = state.snap;
+  const { snap, browse } = state;
+  if (
+    browse &&
+    (state.panel !== "runtime" ||
+      browse.input.disabled ||
+      browse.input.value !== browse.original)
+  )
+    browse.controller.abort();
   for (const el of $$("[data-browse]")) {
+    const active = browse?.button === el;
+    text(el, tr(active ? "cancelBrowse" : "browse"));
     el.hidden =
       snap?.browseSupported === false ||
       (!!snap?.platform && snap.platform !== "win32");
     el.disabled =
-      locked || el.hidden || (el.dataset.browse === "exports" && !files);
+      locked ||
+      el.hidden ||
+      (!!browse && !active) ||
+      (el.dataset.browse === "exports" && !files);
   }
   $("#quit").disabled = locked;
 
@@ -1678,30 +1700,25 @@ function paintCandidates(locked) {
     }),
   );
 }
-async function api(name, data = {}, wait = 18000) {
+async function api(name, data = {}, wait = 18000, signal) {
   let res;
-  let csrf = "";
   try {
-    csrf = sessionStorage.getItem("codex-im.csrf") || "";
-  } catch {}
-  try {
+    const timeout = AbortSignal.timeout(wait);
     res = await fetch("/api/" + name, {
       method: "POST",
-      credentials: "same-origin",
+      credentials: "omit",
       cache: "no-store",
       redirect: "error",
       headers: {
         "Content-Type": "application/json",
         "X-Codex-IM": "1",
-        "X-Codex-IM-CSRF": csrf,
       },
       body: JSON.stringify(data),
-      signal: AbortSignal.timeout(wait),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
   } catch {
     throw new Error(tr("offline"));
   }
-  if (res.status === 401 || res.status === 403) throw new Error(tr("expired"));
   let obj;
   try {
     obj = await res.json();
@@ -1906,6 +1923,10 @@ function paintChannel(el, id) {
 function diagnostic() {
   const s = state.snap,
     signals = $("#signals");
+  text(
+    $("#settingsAddressHint"),
+    s ? tr(s.temporaryPort ? "temporaryAddress" : "bookmarkAddress") : "",
+  );
   const rows = [
     [
       tr("localService"),
@@ -2333,21 +2354,26 @@ $("#detect").addEventListener("click", () =>
     } else feedback(tr("detectMiss"), true);
   }),
 );
-for (const b of $$("[data-browse]"))
-  b.addEventListener("click", () =>
-    run(async () => {
-      const kind = b.dataset.browse,
-        { path } = await api("browse", { kind }, 300000);
-      if (typeof path === "string" && path) {
-        field(
-          { workspace: "workspace", exports: "fileRoot", codex: "codexPath" }[
-            kind
-          ],
-        ).value = path;
-        changed();
-      }
-    }),
-  );
+// Picking a path only edits a draft. Keep navigation, typing and polling live.
+for (const button of $$("[data-browse]"))
+  button.addEventListener("click", async () => {
+    if (state.browse) return state.browse.controller.abort();
+    const kind = button.dataset.browse;
+    const input = $("input", button.parentElement);
+    const controller = new AbortController();
+    const { signal } = controller;
+    state.browse = { button, input, original: input.value, controller };
+    updateControls();
+    try {
+      const { path } = await api("browse", { kind }, 130_000, signal);
+      if (!signal.aborted && typeof path === "string" && path) input.value = path;
+    } catch (e) {
+      if (!signal.aborted) feedback(e.message, true);
+    } finally {
+      state.browse = null;
+      changed();
+    }
+  });
 $("#discard").addEventListener("click", () =>
   run(async () => {
     if (await confirmLocal("discardTitle", tr("discardBody"), "discard"))

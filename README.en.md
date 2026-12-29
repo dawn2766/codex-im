@@ -18,13 +18,15 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin **0.14.0**, append `--ref v0.14.0` to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin a version, append `--ref` and the [release tag](https://github.com/dawn2766/codex-im/releases) to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
 3. Check permissions under **Private chats** and confirm the directory under **Workspace & files**. For QQ, also review replies and permissions under **Groups → QQ**. In **Connections**, start the listener and DM the bot `/status`.
 
 **Keep your computer online and awake.** Closing settings leaves active listeners running. Start each account manually the first time.
+
+**Reopen [local settings](http://127.0.0.1:3913/)** while the manager is running. If the port is taken, open settings from Codex and copy the temporary address under **Service & logs**. The page requires no login. Other users and programs on this computer can access it. The default local task timeout is 60 minutes. Change it under **Workspace & files**.
 
 **New Windows installations follow Codex by default.** Reopening the Codex desktop app restores enrolled listeners. Quitting the app stops the background manager. For reminders, Dot or reception while Codex is closed, select **Service & logs → Startup → Start at Windows sign-in**. You can also select **Start manually**. Updates keep your existing choice. [Startup modes](docs/windows-install.md#resuming-at-windows-sign-in)
 
@@ -55,11 +57,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.14.0**, run the following commands instead.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.15.0**, run the following commands.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.14.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.15.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -213,6 +215,6 @@ Under **Recent activity**, copy a group OpenID or expand **Last sender** to chec
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.14.0 release notes](https://github.com/dawn2766/codex-im/releases/tag/v0.14.0) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.15.0 release notes (Chinese)](docs/release-v0.15.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

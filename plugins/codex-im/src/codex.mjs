@@ -5,7 +5,11 @@ import path from "node:path";
 import { realpath, stat } from "node:fs/promises";
 import { imContext, imTools, mentionsInterval } from "./im-tools.mjs";
 import { fileSpec } from "./group-files.mjs";
-import { codexHome, threadId as isThreadId } from "./config.mjs";
+import {
+  codexHome,
+  defaults as imDefaults,
+  threadId as isThreadId,
+} from "./config.mjs";
 import {
   permissionName,
   modelName,
@@ -161,7 +165,7 @@ export class RPC extends EventEmitter {
   }
 }
 export function turnBudget(cfg) {
-  const minutes = cfg.turnTimeoutMinutes ?? 30;
+  const minutes = cfg.turnTimeoutMinutes ?? imDefaults.turnTimeoutMinutes;
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 180)
     throw Error("turnTimeoutMinutes must be an integer from 1 to 180.");
   return minutes * 60000;

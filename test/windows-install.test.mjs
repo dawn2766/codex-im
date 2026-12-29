@@ -53,6 +53,14 @@ test("fresh install / update preserve profile and stop only a marked previous in
   assert.equal(await fs.readFile(path.join(user,"sentinel"),"utf8"),"unchanged");
   assert.deepEqual((await fs.readdir(path.dirname(active))).sort(),[".codex-im-owner","app"]);
 });
+test("install and upgrade without registering any shortcuts", async t => {
+  const f = await fixture(t);
+  const options = { ...f.opts, shortcuts: null };
+  const app = await install(options);
+  await f.release("0.3.1");
+  assert.equal(await install(options), app);
+  assert.deepEqual(f.calls, ["fetch", "fetch", "stop"]);
+});
 test("a failed download never stops the current install; shortcut failure restores it",async t=>{
   const f=await fixture(t), active=await install(f.opts);
   await f.release("0.3.1");

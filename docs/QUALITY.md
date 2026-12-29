@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.14.0
+# Verification · Codex IM 0.15.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -7,13 +7,20 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Unit and integration tests | Binding and PIN flows, voice transcripts and quotes, prompt and model choices, permission migration, duplicate and busy behavior, interruption, stale settings, attachment restrictions, rebinding, provider errors, group isolation, aliases, optional mentions, upgrade and rollback |
 | Native Codex | A clean marketplace installation discovers all five tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. The isolation probe checks both top-level and inline tool declarations. A synthetic call goes through the real Codex app-server and writes a file under a disposable group root. Read-only mode offers no write action. Full mode exposes the native command tool, which the fixture does not invoke. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
 | Dot | Synthetic HTTP MCP traffic, signed callback verification, restricted DNS fallback, channel filters, key rotation, expiry, cancellation, restart recovery, reply context isolation, write-ahead duplicate suppression and ambiguous delivery |
-| Background service | Disposable profiles exercise sign-in, configuration, risk confirmation, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
+| Background service | Disposable profiles exercise direct local access, configuration, permission changes, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
 | Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
 | File transfers | Offline fixtures exercise 200 MiB QQ multipart uploads, 200 MiB WeChat streaming uploads and encrypted downloads, native image previews, group attachment limits, cancellation and temporary file cleanup. Saved export limits survive upgrades |
 | Windows installer | ZIP extraction, pinned npm packages, generated shortcuts, Unicode and short paths, upgrading a running disposable manager and preserving unrelated files |
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The browser test closes and reopens the settings tab without stopping the manager. On Windows, `node scripts/smoke-codex-follow.mjs` uses disposable desktop processes and the Windows event helper to check startup and shutdown. It leaves the user's Codex app running. The fixture does not simulate a Windows reboot.
+
+## 0.15.0 · Local settings and Windows dialogs
+
+- On Windows with Node 24.16.0, all 381 tests passed. A missing, previously saved Codex executable no longer prevented a group identity edit. Saving a newly entered invalid path still failed. Tests checked the 60-minute default for private and QQ group turns and retained explicit limits.
+- Edge opened the local page without a sign-in step, copied its address, closed and reopened the browser, and verified that saved changes persisted. An occupied port triggered a temporary address. The browser fixture exercised cancellation and manual path entry while a simulated picker waited.
+- In a separate Windows check, the real directory and executable dialogs appeared in front of the browser. Selecting a folder with spaces and non-ASCII characters returned the expected path. Cancelling and reopening the dialog worked.
+- The marketplace ZIP and Windows upgrade passed in disposable profiles. Tests covered installation without shortcuts, all five native plugin tools, Codex startup and shutdown, local model requests and provider switching. Two consecutive builds produced identical SHA-256 digests for each ZIP. These tests sent no messages to real contacts or groups.
 
 ## 0.14.0 · Channel identities, model providers and delivery
 
@@ -137,7 +144,7 @@ node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
 node scripts/smoke-provider-switch.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.14.0
+node scripts/smoke-codex-plugin.mjs codex 0.15.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -147,7 +154,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 node scripts/smoke-codex-follow.mjs
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.14.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.15.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

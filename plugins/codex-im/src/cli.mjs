@@ -206,7 +206,7 @@ try {
   if (cmd === "mcp") await serve();
   else if (cmd === "settings") {
     const { openSettings } = await import("./runtime.mjs");
-    await openSettings();
+    console.log(await openSettings());
   } else if (cmd === "setup") {
     const result = await runSetup({ signal: ac.signal });
     if (result?.startListener) await listen(result.channel);

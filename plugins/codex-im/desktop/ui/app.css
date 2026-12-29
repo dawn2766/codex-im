@@ -1,4 +1,4 @@
-/* Local symbols and fonts only. Shared tokens keep the sign-in page and dialogs in sync. */
+/* Local symbols and fonts only. */
 :root {
   color-scheme: light dark;
   --ink: light-dark(#18252c, #ecf2f3);
@@ -715,6 +715,7 @@ code,
 }
 .commands button.copied,
 .cmdRow.copied,
+#copySettingsAddress.copied,
 [data-copy-command].copied .icon {
   color: var(--deep);
   background: var(--tint);
@@ -1274,6 +1275,13 @@ ol li::marker {
   color: var(--deep);
   background: var(--tint);
 }
+#copySettingsAddress {
+  max-width: 100%;
+  padding-inline: 12px;
+}
+#settingsAddress {
+  user-select: all;
+}
 #signals div {
   display: grid;
   grid-template-columns: 25% minmax(0, 1fr);
@@ -1345,23 +1353,6 @@ ol li::marker {
 }
 #dismiss {
   padding: 3px;
-}
-.signin {
-  display: grid;
-  place-items: center;
-  min-height: 100dvh;
-  text-align: center;
-}
-.signin main {
-  padding: 32px;
-  max-width: 490px;
-}
-.signin h1 {
-  font-size: 24px;
-  margin: 14px 0 8px;
-}
-.signin p {
-  color: var(--sub);
 }
 dialog {
   background: var(--panel);

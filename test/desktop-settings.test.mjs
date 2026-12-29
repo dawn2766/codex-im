@@ -438,6 +438,29 @@ test("channel group prompts update live without changing private profiles or sta
   });
 });
 
+test("a moved Codex installation does not block group edits or silently change the saved path", async (t) => {
+  const binary = (version) =>
+    path.resolve(version, process.platform === "win32" ? "codex.exe" : "codex");
+  const detect = t.mock.fn(async () => binary("current"));
+  const { api, dir } = await fixture(t, { detect });
+  await save("config.json", { workspace: dir, codexPath: binary("old") });
+  const snap = await api.snapshot();
+  snap.config.qq.groupPrompt = "群助理";
+  await api.configure({ config: snap.config, revision: snap.revision });
+  assert.equal(detect.mock.callCount(), 0);
+
+  const { config: settings, revision } = await api.snapshot();
+  assert.equal(settings.qq.groupPrompt, "群助理");
+  assert.equal(settings.codexPath, binary("old"));
+  settings.codexPath = binary("missing");
+  await assert.rejects(api.configure({ config: settings, revision }), {
+    statusCode: 400,
+  });
+  settings.codexPath = binary("current");
+  await api.configure({ config: settings, revision });
+  assert.equal((await config()).codexPath, binary("current"));
+});
+
 test("existing full access only needs fresh confirmation when re-enabling group replies", async (t) => {
   const { api } = await fixture(t);
   const prior = await config();
