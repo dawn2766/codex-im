@@ -9,7 +9,7 @@
 
 **Codex IM** lets you work with local Codex in a WeChat or QQ DM. While it drafts a report, send “Add a budget column.” Reply to questions with a number or text. To schedule a task, try “Every Friday at 17:00 prepare the weekly report.” You can also use `/dot` to reach the same Dot main conversation. Your computer makes outbound connections. No public port is needed.
 
-**New in 0.17.1** Paired WeChat and QQ DMs now support local Codex approvals by default. Review the action and send the complete approval line with the number from the current request. [Release notes in Chinese](docs/release-v0.17.1.md)
+**New in 0.17.2** Review the latest local Codex request in your paired WeChat or QQ DM, then send `Approve` or `Deny` on its own. [Release notes in Chinese](docs/release-v0.17.2.md)
 
 ## Quick start
 
@@ -20,7 +20,7 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin a version, append [`--ref v0.17.1`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.1) to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin a version, append [`--ref v0.17.2`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2) to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
@@ -59,17 +59,17 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.17.1**, run the following commands.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.17.2**, run the following commands.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.17.1
+codex plugin marketplace add dawn2766/codex-im --ref v0.17.2
 codex plugin add codex-im@codex-im-labs
 ```
 
 **On Windows, if you use only the native plugin, open settings once from a fresh Codex conversation after upgrading.** This points automatic startup to the new plugin location. Start the desired listeners. Review your startup mode. If Dot still shows the old reply limit, refresh the tools in your personal ChatGPT plugin and paste the new subscription instruction into the original conversation.
 
-- Download the [standalone local marketplace](https://github.com/dawn2766/codex-im/releases/download/v0.17.1/Codex-IM-Marketplace-0.17.1.zip). Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
+- Download the [standalone local marketplace](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Marketplace-0.17.2.zip). Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
 - The [Windows companion](docs/windows-install.md) provides optional shortcuts. Upgrade it too if previously installed.
 - For development, run `npm ci --ignore-scripts` followed by `npm run im -- settings`. Terminal-only setup uses `npm run im -- setup`, then `npm run im -- listen qq` (use `weixin` for WeChat).
 
@@ -156,15 +156,15 @@ Local Codex sends follow-up questions directly to the WeChat or QQ DM you’re u
 | --- | --- |
 | Review the current request | `Show request` |
 | Skip the question set | `Skip` |
-| Approve an action | Check the action and scope, then copy and send the entire approval line with the current number, such as `Approve 123456` |
+| Approve an action | Review the latest request and its scope, then send `Approve` on its own |
 | Decline an action | `Deny` |
 | Interrupt the current local task | `/stop` |
 
 Questions and approvals have no separate countdown. The wait ends if the task finishes or is cancelled, the request is withdrawn or the connection closes. The overall task time limit still applies.
 
-**Questions and approvals work by default in paired owner DMs.** A plain “yes” cannot approve a request. A command or patch approval applies once. Extra network or file access can last until the turn ends. Ordinary commands run directly under full access. [Approval details](docs/PROTOCOL.md#questions-and-approvals-in-private-chat)
+**Your reply applies to the currently pending request.** `Approve` and `Deny` are case-insensitive. The listener filters duplicate deliveries. Sending `Approve` again creates a new message that could approve a different action. If unsure, send `Show request` first. A command or patch approval applies once. Extra permissions can last until the turn ends. Ordinary commands run directly under full access. [Approval details](docs/PROTOCOL.md#questions-and-approvals-in-private-chat)
 
-**From desktop Codex**, keep the target DM idle. Try “Use Codex IM to ask me on WeChat who will read this report. Wait for my answer before drafting.” To confirm a decision, send the full numbered approval line. Host permissions, app approvals and Dot approvals stay in their own interfaces.
+**From desktop Codex**, keep the target DM idle. Try “Use Codex IM to ask me on WeChat who will read this report. Wait for my answer before drafting.” For a yes-or-no decision, send `Approve` or `Deny` on its own. Host permissions, app approvals and Dot approvals stay in their own interfaces.
 
 **Available tools.** Send `/tools` in a local Codex DM to check native command and file tools and configured MCP services. Dot uses its own tools. [Tool availability](docs/PROTOCOL.md#interactive-im-tools)
 

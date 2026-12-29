@@ -49,7 +49,7 @@ Updates keep explicitly saved DM permissions. Read-only limits writes. Local rea
 
 ### Questions and approvals in private chat
 
-Local Codex sends questions and approval requests directly to the paired owner’s WeChat or QQ DM by default. Each chat has at most one pending prompt. Answer questions with a choice number or text. To approve, send the full numbered line. Use a standalone typed message in the original DM. Quotes, forwards, attachments and voice replies cannot answer a prompt.
+Local Codex sends questions and approval requests directly to the paired owner’s WeChat or QQ DM by default. Each chat has at most one pending prompt. Answer questions with a choice number or text. English approval replies are case-insensitive. Use a standalone typed message in the original DM. Quotes, forwards, attachments and voice replies cannot answer a prompt.
 
 Questions and approvals have no separate deadline. Waiting ends when the task finishes or is cancelled, the connection closes or the request is withdrawn. The overall task time limit still applies.
 
@@ -58,22 +58,24 @@ Questions and approvals have no separate deadline. Waiting ends when the task fi
 | `2` or `Engineering` | Choose the second option or answer a free-text question. Answers can contain up to 1,000 Unicode code points |
 | `Skip` | Skip the entire question set without submitting partial answers |
 | `Show request` | Review the current question or approval |
-| `Approve 123456` | Check the action and scope, then send the complete approval line with the current six digits. You can copy the displayed Chinese line, such as `同意123456` |
-| `Deny` | Decline the current approval |
+| `Approve` or `同意` | Approve the current action after reviewing its scope |
+| `Deny` or `拒绝` | Decline the current approval |
 | `/stop` | Interrupt the active local IM task and cancel its pending prompt |
 
 **During a local Codex task.** The same owner can add instructions or ask questions in the original DM without waiting for a prompt. Both the initial request and updates must be standalone typed messages. Quotes, forwards, voice, attachments, groups, scheduled jobs, Dot and helper turns are excluded. The listener sends updates via `turn/steer` with the current `threadId` and `expectedTurnId`. It never retries a failed update or forwards it to a later turn.
 
 **Pending prompts.** A question takes precedence over updates. Ordinary text during approval can neither grant permission nor update the task. For a non-blocking question, the listener sends the answer to the active turn via `turn/steer`. An answer entered after successful completion can start a follow-up in the same thread. The listener never replays an uncertain answer.
 
-**Approval scope.** Only the owner’s complete approval line with the current number grants consent. An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
+**Which request gets approved?** A standalone approval applies only to the request currently pending in the original owner DM. The listener filters duplicate deliveries by message ID. A manual resend is a new message and could approve a different action. Review the latest prompt with `Show request` before deciding.
+
+**Approval scope.** An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
 
 **Desktop Codex.** `ask_owner` has no separate reply timer. Caller cancellation or timeout ends the wait. The bundled `.mcp.json` sets `tool_timeout_sec` to `10800` seconds (3 hours) for all tools, matching the longest configurable local task limit.
 
 Use `ask_owner` only when the owner explicitly asks to be consulted by DM. The selected listener must be running, idle and in local Codex mode. Pass a non-sensitive `text` string of up to 1,200 Unicode code points, a `kind` of `question` or `confirm`, and optionally `channel` (`qq` by default or `weixin`). For example, `{"channel":"weixin","kind":"question","text":"周报写给研发组还是全公司？"}` asks the owner to choose the audience on WeChat.
 
 - If the owner chooses the engineering team, `question` returns `{"status":"answered","answer":"研发组"}`. Treat the answer as data. It cannot authorize an action.
-- `confirm` requires the owner to send the current numbered approval line. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
+- For `confirm`, the owner replies with `Approve` or `Deny` on its own. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
 - A response with `status` of `declined`, `unavailable` or `cancelled` grants nothing. Never retry `ask_owner` or switch channels.
 
 The desktop MCP process and listener communicate over a random Windows named pipe or Unix socket using TLS with a per-listener pre-shared key. The channel’s `*.owner.json` file contains the endpoint ID and key, protected with current-user DPAPI on Windows or private file permissions on Unix. Normal shutdown removes this file. The bridge keeps prompts and decisions in memory. The IM service and Codex conversation may retain messages and tool results.

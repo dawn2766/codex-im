@@ -164,6 +164,12 @@ function adapter(name, sent) {
     : weixinChannel({ owner, bot: "bot", token: "fixture" }, { fetcher });
 }
 
+function checkApprovalCard({ text }) {
+  assert.match(text, /同意/);
+  assert.match(text, /拒绝/);
+  assert.doesNotMatch(text, /(?:同意|approve)\s*\d{6}/iu);
+}
+
 // Exercise the real stdio tool and local IPC with the same private bridge.
 async function desktop(name, bridge, sent, send, signal) {
   const stop = await listenOwner(
@@ -205,8 +211,14 @@ async function desktop(name, bridge, sent, send, signal) {
           card.context,
           kind === "question" ? "async-answer" : "desktop-question",
         );
+      if (kind === "confirm") {
+        checkApprovalCard(card);
+        const pending = bridge.interactions.pending;
+        await send("desktop-plain", "yes");
+        assert.equal(bridge.interactions?.pending, pending);
+      }
       const reply =
-        kind === "question" ? "研发组" : card.text.match(/^同意\d{6}$/m)[0];
+        kind === "question" ? "研发组" : name === "qq" ? "同意" : "aPpRoVe";
       await send("desktop-" + kind, reply);
       const [line] = await response;
       const { id, result } = JSON.parse(line);
@@ -301,47 +313,54 @@ async function conversation(name, cfg, early) {
     assert.match(question.text, /Markdown/);
     assert.match(question.text, /直接回复选项序号/);
     assert.equal(question.context, "start");
-    await send("invalid-kind", "同意123456");
+    await send("quoted-answer", "2", { quote: "copied text" });
     await send("inspect", "查看请求");
     assert.equal(sent.at(-1).text, question.text, "Question was lost");
     assert.equal(sent.at(-1).context, "inspect");
     assert.equal(requests.length, 1);
     await send("answer", name === "qq" ? "2" : "自定义格式");
     const command = await receive(/IM_DENY_ONLY/);
-    const oldApproval = command.text.match(/^同意\d{6}$/m)?.[0];
-    assert.ok(oldApproval);
-    assert.match(command.text, /拒绝/);
+    checkApprovalCard(command);
     assert.equal(command.context, "answer");
+    const pendingCommand = bridge.interactions.pending;
+    assert.ok(pendingCommand);
     await send("plain", "yes");
-    await send("wrong-kind", "同意");
+    await send("old-number", "同意123456");
+    await send("old-number-en", "Approve 123456");
+    assert.equal(bridge.interactions?.pending, pendingCommand);
     await send("inspect-command", "查看请求");
-    assert.ok(
-      sent.at(-1).text.includes(oldApproval),
-      "Ordinary text granted approval",
-    );
+    assert.equal(sent.at(-1).text, command.text);
     assert.equal(requests.length, 2);
-    await send("deny", "拒绝");
+    const deny = early ? "dEnY" : "拒绝";
+    await send("deny", deny);
     const file = await receive(/approved\.txt/);
-    const approve = file.text.match(/^同意\d{6}$/m)?.[0];
-    assert.ok(approve);
+    checkApprovalCard(file);
     assert.equal(file.context, "deny");
     assert.match(file.text, /IM_APPROVED/);
-    await send("foreign", approve, { sender: "stranger" });
-    await send("group", approve, { group: "group" });
-    await send("quoted", approve, { quote: "copied text" });
-    await send("stale", oldApproval);
+    const pendingFile = bridge.interactions.pending;
+    assert.ok(pendingFile);
+    // A redelivered denial must not decide the next prompt.
+    await send("deny", deny);
+    await send("foreign", "Approve", { sender: "stranger" });
+    await send("group", "Approve", { group: "group" });
+    await send("quoted", "Approve", { quote: "copied text" });
+    await send("stale", "同意", { receivedAt: Date.now() - 60_000 });
+    assert.equal(bridge.interactions?.pending, pendingFile);
     await send("inspect-file", "查看请求");
-    assert.ok(sent.at(-1).text.includes(approve), "Unexpected file approval");
+    assert.equal(sent.at(-1).text, file.text);
     assert.ok(!sent.some((m) => ["foreign", "group"].includes(m.context)));
     const target = path.join(workspace, "approved.txt");
     await assert.rejects(readFile(target), { code: "ENOENT" });
     assert.equal(requests.length, 3);
-    await send("approve", approve);
+    const approve = early ? "同意" : "APPROVE";
     await send("approve", approve);
     // The asynchronous prompt can outlive the underlying Codex turn.
     // A late reply must continue the same thread without replaying work.
     const asyncQuestion = await receive(/Which audience/);
     assert.match(asyncQuestion.text, /直接回复选项序号/);
+    const pendingQuestion = bridge.interactions.pending;
+    await send("approve", approve);
+    assert.equal(bridge.interactions?.pending, pendingQuestion);
     await Promise.race([
       early ? inFlight.started.promise : completed.promise,
       task,

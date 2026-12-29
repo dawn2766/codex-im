@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.17.1
+# Verification · Codex IM 0.17.2
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -14,6 +14,12 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The browser test closes and reopens the settings tab without stopping the manager. On Windows, `node scripts/smoke-codex-follow.mjs` uses disposable desktop processes and the Windows event helper to check startup and shutdown. It leaves the user's Codex app running. The fixture does not simulate a Windows reboot.
+
+## 0.17.2 · Direct approval replies
+
+- All 436 Windows tests passed. In QQ and WeChat fixtures, a standalone `同意` or `拒绝` decided the current operation. The same words answered a free-text question normally. With no pending prompt, they started no local task.
+- Tests covered replies during prompt delivery, queued replies, cancelled requests, stale timestamps, duplicate message IDs and parallel chats. A manual resend has a new ID and can decide a subsequent request. QQ timestamps can have only second precision.
+- The real Codex app-server and simulated providers exercised command denial, file approval and desktop confirmation. Edge checked the Chinese and English copy buttons. Both ZIPs reproduced byte for byte and passed installation tests.
 
 ## 0.17.1 · Owner DM approvals
 
@@ -176,7 +182,7 @@ node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
 node scripts/smoke-im-interaction.mjs
 node scripts/smoke-provider-switch.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.17.1
+node scripts/smoke-codex-plugin.mjs codex 0.17.2
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -186,7 +192,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 node scripts/smoke-codex-follow.mjs
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.1-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.2-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

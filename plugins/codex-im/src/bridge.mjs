@@ -39,6 +39,7 @@ const dotActivity = {
   unconfirmed: "已请求发送回复，尚未确认送达。请勿重复提交。",
   unavailable: "暂时无法获取 Dot 进度。",
 };
+const approvalHint = "审批前请核对操作，回复“同意”或“拒绝”。发“查看请求”重看。";
 const help = [
   "私聊指令",
   "/status 查看状态 · /config 查看设置",
@@ -58,7 +59,7 @@ const help = [
   "/stop 中断任务",
   "任务执行中可直接发文字补充或追问。",
   "收到问题，直接回序号或文字，也可发“跳过”。",
-  "审批请核对后复制“同意”开头的整行，或回“拒绝”。发“查看请求”重看。",
+  approvalHint,
   "/more 继续阅读长回复",
   "/file 路径 取回文件（绝对路径或工作区相对路径）",
   "/image 路径 预览 JPG、PNG 图片",
@@ -390,7 +391,7 @@ export class Bridge {
     const lines = [
       "本机 Codex · " + permissions[this.permission],
       capability,
-      "问题直接回复，审批请核对后发送完整确认行。发“查看请求”重看。",
+      "问题直接回复。" + approvalHint,
       ...(this.jobs
         ? ["im_status 状态与时间", "im_schedule 本机定时 · 发「查看任务」管理"]
         : []),
@@ -737,7 +738,7 @@ export class Bridge {
     )
       return Promise.resolve();
     this.queueSize++;
-    // Bind the message to the question or running turn seen on arrival.
+    // Bind each message to the prompt or running turn seen on arrival.
     const pending = this.interactions?.pending;
     const steer = this.interactions?.steer;
     const op = this.receipts.then(() => this.record(m, pending, steer));
@@ -781,12 +782,8 @@ export class Bridge {
     const localJob =
       this.engine === "codex" &&
       this.jobs?.matches(m, text, { readOnly: !!pending });
-    const response = interactionReply(text, pending);
-    if (
-      response &&
-      (this.engine === "codex" || response.kind === "approve") &&
-      !(response.kind === "answer" && localJob)
-    ) {
+    const response = this.engine === "codex" && interactionReply(text, pending);
+    if (response && !(response.kind === "answer" && localJob)) {
       if (!standaloneText(m))
         return this.reply(
           "请在原私聊单独发送文字，不要转发或附带引用、附件、语音。",
@@ -898,7 +895,7 @@ export class Bridge {
         waiting
           ? waiting.question
             ? "直接回序号或文字，或发“跳过”。发“查看请求”重看。"
-            : "请核对操作，复制并发送“同意”开头的整行，或回“拒绝”。发“查看请求”重看。"
+            : approvalHint
           : this.taskController
             ? "已有任务在执行，请稍候或发 /stop 中断。"
             : "已有任务在执行，请稍候。",

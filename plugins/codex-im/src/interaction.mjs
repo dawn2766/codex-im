@@ -1,5 +1,3 @@
-import { randomInt } from "node:crypto";
-
 const approvals = {
   command: "执行命令",
   file: "修改文件",
@@ -10,13 +8,13 @@ const validText = (s) =>
   typeof s === "string" &&
   s.length <= 3600 &&
   s.isWellFormed() &&
-  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Cf}\u2028\u2029]|\r(?!\n)|\x60{3}|<\s*(?:qqbot|@)|@everyone|(?:同意|approve)\s*\d{6}/iu.test(
+  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Cf}\u2028\u2029]|\r(?!\n)|\x60{3}|<\s*(?:qqbot|@)|@everyone/iu.test(
     s,
   );
 
 // Approval details must fit in one message, verbatim. Never grant based on
 // a truncated diff, a Markdown link label or a request for secret input.
-function card(request, id, index, weixin) {
+function card(request, index, weixin) {
   const { kind, questions } = request;
   const q = questions?.[index];
   const lines = [];
@@ -58,9 +56,8 @@ function card(request, id, index, weixin) {
     const warning =
       kind === "confirm"
         ? "仅将决定传给桌面任务，不授予系统权限。"
-        : "可能超出当前沙箱。请核对以上全部内容。";
-    instructions =
-      warning + "\n回“拒绝”或复制下一行批准（" + scope + "）\n同意" + id;
+        : "可能超出当前沙箱。";
+    instructions = warning + "\n核对后回复“同意”或“拒绝”（" + scope + "）。";
   }
   if (!lines.every(validText)) return;
   const body = lines.join("\n").replaceAll("\r\n", "\n");
@@ -80,23 +77,20 @@ function card(request, id, index, weixin) {
 
 export function interactionReply(text, pending) {
   if (/^(?:查看请求|show request)$/i.test(text)) return { kind: "show" };
-  if (
-    pending &&
-    (pending.question ? /^(?:跳过|skip)$/i : /^(?:拒绝|deny)$/i).test(text)
-  )
-    return { kind: "decline" };
-  const grant = /^(?:同意|approve) *(\d{6})$/i.exec(text);
-  if (grant) return { kind: "approve", id: grant[1] };
-  if (pending?.question && text && !/^\/[a-z][\w-]*(?:\s|$)/i.test(text))
-    return { kind: "answer", value: text };
+  if (pending?.question) {
+    if (/^(?:跳过|skip)$/i.test(text)) return { kind: "decline" };
+    if (text && !/^\/[a-z][\w-]*(?:\s|$)/i.test(text))
+      return { kind: "answer", value: text };
+    return;
+  }
+  if (/^(?:同意|approve)$/i.test(text)) return { kind: "approve" };
+  if (/^(?:拒绝|deny)$/i.test(text)) return { kind: "decline" };
 }
 
-// Exactly one live prompt per owner DM. Each request lives for at most the
-// active turn. Only an explicit, fresh typed approval can consume its number.
+// One live prompt per owner DM. A reply belongs to the prompt visible on arrival.
 export class Interactions {
   #tail = Promise.resolve();
   #end = new AbortController();
-  #issued = new Set();
   #current;
   constructor({
     service,
@@ -177,20 +171,11 @@ export class Interactions {
         await this.check();
         if (signal.aborted) return null;
         const weixin = this.service.identity.startsWith("weixin:");
-        let id;
-        if (!input) {
-          do {
-            id = String(
-              weixin ? randomInt(100000, 550000) : randomInt(550000, 1000000),
-            );
-          } while (this.#issued.has(id));
-          this.#issued.add(id);
-        }
-        const text = card(request, id, i, weixin);
+        const text = card(request, i, weixin);
         if (!text || this.remaining < 2) return null;
         this.stopTyping?.();
         const value = await this.#ask(
-          { id, text, question: input ? request.questions[i] : null },
+          { text, question: input ? request.questions[i] : null },
           signal,
         );
         if (value === undefined || signal.aborted) return null;
@@ -211,7 +196,6 @@ export class Interactions {
   async #ask(prompt, signal) {
     const { promise, resolve } = Promise.withResolvers();
     const cancel = () => resolve();
-    const p = { ...prompt, resolve, opened: Date.now(), signal };
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const sent = this.service.send(prompt.text, this.reply, signal, {
@@ -221,7 +205,7 @@ export class Interactions {
       });
       await Promise.race([sent, promise]);
       if (signal.aborted) return;
-      this.#current = p;
+      this.#current = { ...prompt, resolve, opened: Date.now(), signal };
       return await promise;
     } finally {
       signal.removeEventListener("abort", cancel);
@@ -239,7 +223,7 @@ export class Interactions {
     let value = reply.value;
     const q = p.question;
     if (reply.kind === "decline") value = null;
-    else if (reply.kind === "approve" && !q && reply.id === p.id) value = true;
+    else if (reply.kind === "approve" && !q) value = true;
     else if (reply.kind === "answer" && q && value) {
       if ([...value].length > 1000) return "回答限 1,000 字符，请缩短后重发。";
       if (q.options?.length) {

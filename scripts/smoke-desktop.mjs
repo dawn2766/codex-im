@@ -295,9 +295,11 @@ async function checkCommands(b) {
       await new Promise(requestAnimationFrame);
       const english = document.documentElement.lang === "en";
       const replies = await filter(english ? "Answers and approvals" : "回答与审批");
-      buttons()[0]?.click();
-      await new Promise(requestAnimationFrame);
-      const replyGuide = page.querySelector("#replyCommands").innerText;
+      for (const button of buttons()) {
+        button.click();
+        await new Promise(requestAnimationFrame);
+      }
+      const replyGuide = page.querySelector("#replyCommands .hint").innerText;
       const jobs = await filter(english ? "scheduled tasks" : "定时任务");
       buttons()[0]?.click();
       await new Promise(requestAnimationFrame);
@@ -324,12 +326,17 @@ async function checkCommands(b) {
   assert.deepEqual(
     result.replies,
     result.english
-      ? ["Skip", "Deny", "Show request"]
-      : ["跳过", "拒绝", "查看请求"],
+      ? ["Approve", "Deny", "Skip", "Show request"]
+      : ["同意", "拒绝", "跳过", "查看请求"],
   );
-  assert.doesNotMatch(result.replyGuide, /5 分钟|5 minutes/);
+  assert.doesNotMatch(result.replyGuide, /5 分钟|5 minutes|编号|\d{6}/);
   assert.match(result.replyGuide, /直接回序号或文字|Reply directly/);
-  assert.match(result.replyGuide, /同意|Approve/);
+  assert.match(
+    result.replyGuide,
+    result.english
+      ? /Review the action.*“Approve” or “Deny”.*original DM/
+      : /核对操作.*原私聊.*「同意」或「拒绝」/,
+  );
   assert.deepEqual(
     result.jobs,
     result.english
@@ -354,7 +361,7 @@ async function checkCommands(b) {
   assert.deepEqual(result.writes, [
     "/engine dot",
     "/tools",
-    result.replies[0],
+    ...result.replies,
     result.jobs[0],
   ]);
 }

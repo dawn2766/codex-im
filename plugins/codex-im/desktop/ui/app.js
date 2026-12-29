@@ -502,8 +502,8 @@ const dynamic = {
     "Changing workspace or permissions invalidates affected tasks. Send “List tasks” in the original chat to check.",
   ],
   replyGuide: [
-    "随时发文字追问。收到问题，直接回序号或文字。批准前核对操作，再发送「同意」开头的整行。",
-    "Send follow-ups directly. Reply directly with a number or text. Review the action and send the full 同意 line to approve.",
+    "追问直接发消息。收到问题，直接回序号或文字。核对操作后，在原私聊回「同意」或「拒绝」。",
+    "Send follow-ups anytime. Reply directly with a number or text. Review the action, then send “Approve” or “Deny” in the original DM.",
   ],
   jobsGuide: [
     "直接说时间和内容。Dot 私聊请先发 /engine codex。",
@@ -737,8 +737,9 @@ const replyCommands = [
   "回答与审批",
   "Answers and approvals",
   [
-    ["跳过", "不回答这组问题", "Skip this set of questions", "Skip"],
+    ["同意", "批准当前请求", "Approve the current request", "Approve"],
     ["拒绝", "拒绝当前操作", "Decline the requested action", "Deny"],
+    ["跳过", "不回答这组问题", "Skip this set of questions", "Skip"],
     [
       "查看请求",
       "重看当前问题或审批",

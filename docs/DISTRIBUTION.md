@@ -10,7 +10,7 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-这些命令跟踪默认分支。如需固定版本，请在第一条命令末尾加上 [`--ref v0.17.1`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.1)。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
+这些命令跟踪默认分支。如需固定版本，请在第一条命令末尾加上 [`--ref v0.17.2`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2)。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
 
 首次配置通过 Codex 的安装引导技能和 `open_settings` 工具完成。安装引导会在会话中调用技能。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill)
 
@@ -58,11 +58,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-**切换固定版本**　刷新市场会保留原标签。要切换到 [0.17.1](release-v0.17.1.md)，执行以下命令。
+**切换固定版本**　刷新市场会保留原标签。要切换到 [0.17.2](release-v0.17.2.md)，执行以下命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.17.1
+codex plugin marketplace add dawn2766/codex-im --ref v0.17.2
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -73,7 +73,7 @@ codex plugin add codex-im@codex-im-labs
 如已安装 [Windows 桌面入口](windows-install.md)，请同步升级安装包。安装程序会自动更新启动路径。请先在设置中核对以下内容，再启动需要的账号。
 
 - **Windows 启动方式**　已开启登录恢复的继续在登录时启动，已保存关闭选择的继续手动启动。没有保存过偏好时默认随 Codex 桌面应用启停。可在「后台与诊断」切换。[启动与停止](CONFIG.md#启动与停止)
-- **本人私聊**　QQ 和微信默认使用「完全权限」，升级保留明确保存的权限。绑定后即可直接回答和审批。追问回复序号或文字，审批需核对操作并发送本次请求里带编号的整行。[回答与审批](CONFIG.md#私聊回答与审批)
+- **本人私聊**　QQ 和微信默认使用「完全权限」，升级保留明确保存的权限。绑定后即可直接回答和审批。追问回复序号或文字，审批时核对最新请求，单独发 `同意` 或 `拒绝`。[回答与审批](CONFIG.md#私聊回答与审批)
 - **本机定时任务**　在原聊天发 `查看任务` 核对已有安排，QQ 群里先 @ 机器人。按名字说 `把周报改到 16:00` 或 `取消周报` 即可管理。[时间与权限](CONFIG.md#本机定时任务)
 - **群聊身份**　所有 QQ 群共用「群聊 → QQ」中的提示词。微信仅支持本人私聊。[提示词作用范围](CONFIG.md#身份提示词如何生效)
 - **QQ 群聊**　已绑定且从未设置过群回复的账号默认关闭群回复。开启前请检查机器人所在的所有群。群权限独立于私聊，默认允许每位群友读写本群目录的文本文件。只有完全可信的群才适合开启完全权限。主动通知支持别名和群 OpenID，需要禁止主动发言时请群主在 QQ 中关闭权限。
@@ -82,12 +82,12 @@ codex plugin add codex-im@codex-im-labs
 
 ## 可下载的安装包
 
-[0.17.1 发行页](https://github.com/dawn2766/codex-im/releases/tag/v0.17.1) 提供两个 ZIP，各附 SHA-256。
+[0.17.2 发行页](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2) 提供两个 ZIP，各附 SHA-256。
 
 | 文件 | 用途 |
 | --- | --- |
-| [`Codex-IM-Marketplace-0.17.1.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.1/Codex-IM-Marketplace-0.17.1.zip) | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| [`Codex-IM-Desktop-0.17.1-Windows.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.1/Codex-IM-Desktop-0.17.1-Windows.zip) | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| [`Codex-IM-Marketplace-0.17.2.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Marketplace-0.17.2.zip) | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| [`Codex-IM-Desktop-0.17.2-Windows.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Desktop-0.17.2-Windows.zip) | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 
