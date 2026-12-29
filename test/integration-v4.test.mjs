@@ -94,6 +94,28 @@ test("owner DMs can send IM artifacts but cannot reach CODEX_HOME credentials, n
   await assert.rejects(readExport(cfg, "qq", path.join(alias, "auth.json")));
   assert.equal(await realpath(path.dirname(workspace)), await realpath(alias));
 });
+test("a canonical workspace works when CODEX_HOME uses a different profile path", async (t) => {
+  const dir = await local(t);
+  const profile = path.join(dir, "profile");
+  const alias = path.join(dir, "alias");
+  await mkdir(profile);
+  await symlink(
+    profile,
+    alias,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  process.env.CODEX_HOME = path.join(alias, ".codex");
+  const workspace = await realpath(await ensureWorkspace(defaultWorkspace()));
+  await writeFile(path.join(workspace, "report.txt"), "ok");
+  await writeFile(path.join(workspace, "..", "private.txt"), "private");
+  const file = await readExport({ workspace }, "qq", "report.txt");
+  assert.equal(file.bytes.toString(), "ok");
+  await assert.rejects(
+    readExport({ workspace }, "qq", "../private.txt"),
+    /credential/,
+  );
+});
+
 test("a junction cannot become the implicit workspace", async (t) => {
   const dir = await local(t);
   await mkdir(path.join(dir, ".codex"));

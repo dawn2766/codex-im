@@ -28,7 +28,7 @@
 
 ## 升级与验证
 
-Windows 本机 434 项测试全部通过。使用真实 Codex 进程和模拟 QQ、微信接口验证了任务中途补充、直接回答和审批。另已验证中英文设置页布局、跨目录发送文件、市场插件安装和 Windows 桌面端升级。未向真实聊天发送测试消息。
+Windows 本机 435 项测试全部通过。使用真实 Codex 进程和模拟 QQ、微信接口验证了任务中途补充、直接回答和审批。另已验证中英文设置页布局、跨目录发送文件、市场插件安装和 Windows 桌面端升级。未向真实聊天发送测试消息。
 
 按[更新说明](https://github.com/dawn2766/codex-im/blob/v0.17.0/docs/DISTRIBUTION.md#后续更新)升级原生插件。如已安装 [Windows 桌面入口](https://github.com/dawn2766/codex-im/blob/v0.17.0/docs/windows-install.md)，请同步升级。新建本地 Codex 会话，输入「打开 Codex IM 设置」，核对权限后再启动接收。
 

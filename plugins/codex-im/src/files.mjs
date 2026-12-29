@@ -150,8 +150,7 @@ export async function readExport(
     );
   }
 }
-// A workspace is a base for relative paths, not a boundary for owner DMs.
-// Check both spellings, including aliases of private application directories.
+// Only the dedicated im subdirectory is eligible inside CODEX_HOME.
 function checkLocation(candidate, home, privateDir) {
   if (sameOrInside(privateDir, candidate))
     throw Error("Codex IM private state cannot be sent.");
@@ -180,13 +179,17 @@ async function selectExport(cfg, channel, request, image, video) {
   validFilenameRequest(requested);
   const privateDir = path.resolve(path.dirname(file("config.json")));
   const home = codexHome();
-  checkLocation(requested, home, privateDir);
   try {
     const [actual, realHome, realPrivate] = await Promise.all([
       realpath(requested),
       realpath(home).catch(() => home),
       realpath(privateDir).catch(() => privateDir),
     ]);
+    // Windows may expand an 8.3 profile name when selecting the workspace.
+    // Check the requested spelling against the matching home, then the
+    // resolved path against the real directories independently.
+    const requestedHome = sameOrInside(home, requested) ? home : realHome;
+    checkLocation(requested, requestedHome, privateDir);
     checkLocation(actual, realHome, realPrivate);
     // A configured workspace may itself be an OS directory alias. Reject
     // links below it, including a redirected default IM workspace.
@@ -194,7 +197,7 @@ async function selectExport(cfg, channel, request, image, video) {
       workspace && sameOrInside(workspace, requested)
         ? path.resolve(workspace)
         : path.parse(requested).root;
-    if (sameOrInside(home, requested)) cursor = home;
+    if (sameOrInside(requestedHome, requested)) cursor = requestedHome;
     for (const part of path.relative(cursor, requested).split(path.sep)) {
       cursor = path.join(cursor, part);
       if ((await lstat(cursor)).isSymbolicLink())

@@ -17,9 +17,9 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 
 ## 0.17.0 · Direct replies, scheduling and local files
 
-- On Windows with Node 24.16.0, all 434 tests passed. The real Codex app-server (CLI 0.180.0-alpha.5.1) and local model fixture accepted a follow-up in the running turn before any question. QQ and WeChat fixtures also exercised plain replies, one-time approvals, denials and desktop questions. No live message was sent.
+- On Windows with Node 24.16.0, all 435 tests passed. The real Codex app-server (CLI 0.180.0-alpha.5.1) and local model fixture accepted a follow-up in the running turn before any question. QQ and WeChat fixtures also exercised plain replies, one-time approvals, denials and desktop questions. No live message was sent.
 - Simulated clocks covered replies and approvals after 30 minutes, delayed task selection, caller cancellation and expiry of the configured task budget. Tests checked that a reply describing a reminder did not create a job and a stale approval could not authorize a different request.
-- File tests covered absolute paths outside the workspace, quoted paths, relative paths, retired limits and protected files. The startup check reproduced the previous version’s fingerprint for existing users with saved permissions.
+- File tests covered absolute paths outside the workspace, quoted paths, profile directory aliases, relative paths, retired limits and protected files. The startup check reproduced the previous version’s fingerprint for existing users with saved permissions.
 - Edge exercised Chinese and English layouts from 340 to 1,300 pixels. Repeated QQ and WeChat group switches preserved header positions and QQ drafts. WeChat showed no group input. Both ZIPs built twice with identical hashes. A clean marketplace install exposed all six tools, and the Windows installer upgraded a running manager in a disposable profile.
 
 ## 0.16.0 · Private questions and approvals
