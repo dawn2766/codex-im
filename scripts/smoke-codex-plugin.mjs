@@ -80,6 +80,7 @@ try {
   assert.equal(manifest.homepage, "https://github.com/dawn2766/codex-im");
   assert.equal(manifest.repository, manifest.homepage);
   const expected = [
+    "ask_owner",
     "notify",
     "notify_file",
     "notify_group",

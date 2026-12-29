@@ -24,6 +24,7 @@ import { pairQQ } from "./qq.mjs";
 import { login } from "./weixin.mjs";
 import { imToolSchema } from "./im-tools.mjs";
 import { serve } from "./mcp.mjs";
+import { listenOwner } from "./owner-request.mjs";
 import { Codex } from "./codex.mjs";
 import { Bridge, makeStore } from "./bridge.mjs";
 import { readExport } from "./files.mjs";
@@ -148,6 +149,7 @@ async function listen(name) {
     engine: c[name].engine,
     engineEpoch: c[name].engineEpoch,
     configuredThread: c[name]?.threadId,
+    allowApprovals: c[name]?.allowApprovals === true,
     signal: ac.signal,
     permission,
     model: c[name].model,
@@ -182,6 +184,15 @@ async function listen(name) {
       ". Ctrl+C stops.",
   );
   ac.signal.throwIfAborted();
+  const stopRequests = await listenOwner(
+    name,
+    (request, signal) => bridge.requestOwner(request, signal),
+    ac.signal,
+  ).catch(() => {
+    console.error(
+      "Desktop IM questions unavailable. Private chat remains enabled.",
+    );
+  });
   if (name !== "qq") tell("ready");
   try {
     await s.listen(
@@ -193,6 +204,7 @@ async function listen(name) {
   } finally {
     ac.abort();
     client.close();
+    await stopRequests?.();
     await dot?.close();
     await groups?.close();
     await bridge.jobs?.close();

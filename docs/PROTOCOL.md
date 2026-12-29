@@ -10,15 +10,16 @@ The listener opens the local Codex app-server over child-process pipes when need
 
 | MCP tool | Authority |
 | --- | --- |
-| `status` | Local configuration, private permission ceilings, file limits, QQ group replies and permissions (`qqGroupReplies`, `qqGroupPermission`), saved group aliases, estimated WeChat reply window (`weixinReplyWindow`), lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
+| `status` | Local configuration, private permission ceilings and approval switches (`allowApprovals`), file limits, QQ group replies and permissions (`qqGroupReplies`, `qqGroupPermission`), saved group aliases, estimated WeChat reply window (`weixinReplyWindow`), lock presence, Dot chat grants (`dotAuthorizedChannels`), allowed notification channels (`dotNotificationChannels`) and default (`dotNotificationChannel`, `off` when disabled). No credentials, owner IDs, prompts or network test |
 | `open_settings` | Opens the local browser. On first setup it can install pinned runtime dependencies into the private user directory. The one-time URL stays local |
 | `notify` | One explicitly requested DM to the owner of the specified channel |
+| `ask_owner` | Ask the owner one question or request one business decision by DM and wait for the result. [Questions and approvals](#questions-and-approvals-in-private-chat) |
 | `notify_file` | Send one approved file to a bound DM. Omit `format` for the original attachment. Use `format=image` for inline JPG/PNG and `format=video` for native MP4 |
 | `notify_group` | Send `text` to exactly one QQ group using either a saved `alias` or an explicit `groupOpenid`. Optional `member` mentions one explicitly specified member OpenID for that group |
 
-Desktop `notify` and `notify_file` default to QQ. A missing binding or failed delivery never selects WeChat instead. Include the destination in the instructions of a Codex desktop automation and ensure the plugin is available when it runs. IM schedules always return to the original chat. There is no global transcript reader, automatic forwarding rule or delivery guarantee after a task exits. The local listener disables the plugin's own MCP server in its child Codex process to avoid recursive use.
+Desktop `notify`, `notify_file` and `ask_owner` default to QQ. A missing binding or failed delivery never selects WeChat instead. Include the destination in the instructions of a Codex desktop automation and ensure the plugin is available when it runs. IM schedules always return to the original chat. There is no global transcript reader, automatic forwarding rule or delivery guarantee after a task exits. The local listener disables the plugin's own MCP server in its child Codex process to avoid recursive use.
 
-Outgoing stdio calls run in order, keeping at most one file snapshot in memory. Ping, discovery and status remain available during an upload. An [MCP cancellation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation) skips queued sends and signals an active transfer to stop. Cancellation cannot recall a message already accepted by the service. Check the destination before retrying.
+Outgoing notifications run in order, keeping at most one file snapshot in memory. Ping, discovery and status remain available during an upload. The server handles `ask_owner` separately so waiting for a person does not block notifications. An [MCP cancellation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation) skips queued sends, signals an active transfer to stop or cancels a pending question. Cancellation cannot recall a message already accepted by the service.
 
 The UI manager listens on `127.0.0.1:3913`. If the port is busy or reserved, it asks the OS for a free loopback port. The local launcher obtains the actual URL from the manager over authenticated IPC. The settings page opens directly without a login, cookie or expiring link. Any local user or process can access and change settings. The HTTP service checks the peer address and Host. API calls require POST, the exact Origin, JSON, a custom header and a same-origin Fetch Metadata header when present. These checks reject cross-site browser requests. They do not authenticate local programs. Closing the tab leaves active listeners running.
 
@@ -40,15 +41,40 @@ Each channel stores a separate `groupPrompt` shared by all groups on that channe
 
 | Private mode | Native turn policy |
 | --- | --- |
-| `read-only` | Read-only sandbox, network disabled, interactive approval declined |
-| `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled, interactive approval declined |
+| `read-only` | Read-only sandbox, network disabled, interactive approvals off by default |
+| `workspace-write` | Configured workspace as writable root, system temp excluded, network disabled, interactive approvals off by default |
 | `danger-full-access` | Full system access subject to host policy, no command approvals. Enabled explicitly on the computer |
 
 Read-only limits writes. Local readable data, separately authorized MCP servers and external services can have wider access. Only bind a trusted owner.
 
+### Questions and approvals in private chat
+
+Each QQ or WeChat owner DM can have one pending prompt. Reply with a separate typed message in that same DM. Use the six-digit `ID` printed on the current prompt. Each ID expires within five minutes of the first send. A shorter task deadline, cancellation or a withdrawn request can end it earlier. Quotes, attachments and voice replies cannot answer a prompt.
+
+| Command | Effect |
+| --- | --- |
+| `/pending` | Show the current prompt without extending its deadline |
+| `/answer ID 2` | Choose the second listed option |
+| `/answer ID TEXT` | Answer a free-text question or supply an alternative when offered, up to 1,000 Unicode code points |
+| `/approve ID` | Agree to the displayed request and scope |
+| `/deny ID` | Decline the request or skip the whole question set without submitting partial answers |
+| `/stop` | Interrupt the active local IM task and cancel its pending prompt |
+
+**Local Codex tasks started by DM.** A typed request can lead to follow-up questions without enabling approvals. The listener matches app-server requests to the active thread and turn. For a non-blocking question it sends the answer to that turn using `turn/steer`. An answer received after successful completion can start a follow-up in the same thread. The listener never replays an uncertain steer. Dot, group chats, scheduled jobs, temporary helper turns, voice messages, quotes and attachments do not use this flow.
+
+**Approval scope.** Enable `allowApprovals` on the computer for each trusted channel separately. Both channels default to off. Check `/config` in the DM. An approved command or file patch applies once. An explicit request for extra filesystem or network permissions lasts at most through the current turn. Review the complete command, diff or grant before approving. An updated patch invalidates its pending approval. The listener declines unsupported requests, including persistent grants, managed host approvals that can cover multiple connections, and details that cannot be displayed in full.
+
+**Desktop Codex.** Use `ask_owner` only when the owner explicitly asks to be consulted by DM. The selected listener must be running, idle and in local Codex mode. Pass a non-sensitive `text` string of up to 1,200 Unicode code points, a `kind` of `question` or `confirm`, and optionally `channel` (`qq` by default or `weixin`). For example, `{"channel":"weixin","kind":"question","text":"周报写给研发组还是全公司？"}` asks the owner to choose the audience on WeChat.
+
+- If the owner chooses the engineering team, `question` returns `{"status":"answered","answer":"研发组"}`. Treat the answer as data. It cannot authorize an action.
+- `confirm` requires the same channel’s `allowApprovals` switch. A result of `{"status":"approved"}` records the requested business decision only. It grants no system permissions. All required approvals in the desktop host still apply.
+- A response with `status` of `declined`, `unavailable` or `cancelled` grants nothing. Never retry `ask_owner` or switch channels.
+
+The desktop MCP process and listener communicate over a random Windows named pipe or Unix socket using TLS with a per-listener pre-shared key. The channel’s `*.owner.json` file contains the endpoint ID and key, protected with current-user DPAPI on Windows or private file permissions on Unix. Normal shutdown removes this file. The bridge keeps prompts and decisions in memory. The IM service and Codex conversation may retain messages and tool results.
+
 ### Interactive IM tools
 
-In a local Codex DM, `/tools` reports current capabilities and loaded MCP servers. Native commands, file operations and configured MCP services depend on the current permissions, network policy and authentication. The listener cannot grant interactive approvals. A desktop plugin may be unavailable in an IM session. Dot uses its own tools.
+In a local Codex DM, `/tools` reports current capabilities and loaded MCP servers. Native commands, file operations and configured MCP services depend on the current permissions, network policy and authentication. A desktop plugin may be unavailable in an IM session. Dot uses its own tools.
 
 | Tool available to local Codex | Scope |
 | --- | --- |

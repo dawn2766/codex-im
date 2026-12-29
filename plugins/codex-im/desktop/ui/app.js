@@ -111,8 +111,11 @@ const E = {
   timeout: "Task timeout (minutes)",
   loadModels: "Choose model",
   profileHint:
-    "Saving changes resets private chat command overrides for the edited account.",
+    "Changing the model, reasoning effort, permission limit or identity prompt resets this account’s private chat overrides.",
   permissions: "Permission limit",
+  allowApprovals: "Allow approvals for local actions in this chat",
+  approvalHint:
+    "Off by default for each chat. In the original DM, approve a single command or file change, or grant extra network or file access for this turn only. Requests expire after 5 minutes. With full access, ordinary commands run without approval.",
   readonly: "Read only",
   writable: "Workspace write",
   full: "Full access",
@@ -219,9 +222,14 @@ const dynamic = {
     "使用 Dot 的模型和权限，不发送本机身份提示词。",
     "Uses Dot’s model and permissions. Your local prompt stays here.",
   ],
+  approvalEnabled: ["本机审批已开启", "Local approvals on"],
+  approvalPair: [
+    "私聊审批默认关闭。请先绑定本人账号，换绑后需重新开启。",
+    "Approvals are off by default. Pair your own account first. Re-pairing turns approvals off.",
+  ],
   permissionRead: [
-    "允许查看文件，禁止更改文件。",
-    "May read files but cannot modify them.",
+    "沙箱内只能查看文件。",
+    "Files are read-only in the sandbox.",
   ],
   permissionWrite: [
     "允许在本机工作区内修改文件。",
@@ -440,13 +448,13 @@ const dynamic = {
   activeJobs: ["消息接收", "Channel listeners"],
   rebindTitle: ["替换此通道的绑定？", "Replace this channel’s pairing?"],
   rebindBody: [
-    "新账号会沿用本机的对话和权限设置。换绑 QQ 会清空群通讯录。请仅绑定本人账号。",
-    "The new account inherits local permissions and preferences. Re-pairing QQ clears the group address book. Only pair your own account.",
+    "新账号会沿用本机的对话和权限设置，私聊审批会关闭。换绑 QQ 会清空群通讯录。请仅绑定本人账号。",
+    "The new account keeps local permissions and preferences. DM approvals turn off. Re-pairing QQ clears the group address book. Only pair your own account.",
   ],
   unbindTitle: ["解除本机绑定？", "Remove the local pairing?"],
   unbindBody: [
-    "将移除此通道的本机凭据和回复上下文，解绑 QQ 还会清空群通讯录。Codex 会话会保留。要再次使用需重新绑定，撤销平台授权请在微信或 QQ 端操作。",
-    "This removes local credentials and reply context but keeps your Codex chats. Unbinding QQ also clears your group address book. Pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
+    "将移除此通道的本机凭据和回复上下文，并关闭私聊审批。解绑 QQ 还会清空群通讯录。Codex 会话会保留。要再次使用需重新绑定，撤销平台授权请在微信或 QQ 端操作。",
+    "This removes local credentials and reply context and turns off DM approvals. Your Codex chats are kept. Unbinding QQ also clears your group address book. Pair again to reconnect. To revoke provider authorization, use WeChat or QQ.",
   ],
   unboundOK: ["已解除本机绑定。", "Local pairing removed."],
   startOK: ["已请求启动后台接收。", "Background start requested."],
@@ -460,6 +468,10 @@ const dynamic = {
   exportScope: ["文件可从以下目录发送：", "Files may be sent from: "],
   workScope: ["任务工作区：", "Task workspace: "],
   allowWrite: ["允许修改工作区文件", "may modify workspace files"],
+  approvalRisk: [
+    "开启私聊审批。仅在本人控制的账号上开启。请核对编号和操作详情，批准后可执行一次命令或文件修改，也可按请求在本轮内授予额外的网络或文件访问权限。操作可能超出沙箱限制。",
+    "Enable approvals only for an account you control. Check the ID and details. Approval can allow a single command or file change, or grant extra network or file access for this turn only. This may exceed sandbox limits.",
+  ],
   workspaceFallback: ["（未设置）", "(not set)"],
   discardTitle: ["放弃未保存的更改？", "Discard unsaved changes?"],
   discardBody: [
@@ -853,6 +865,33 @@ const commandGroups = [
       ["/help", "查看全部私聊指令", "Show private chat commands"],
     ],
   ],
+  [
+    "本机 Codex 私聊 · 追问与审批",
+    "Local Codex DMs · Questions and approvals",
+    [
+      [
+        "/pending",
+        "查看待答问题或审批请求，5 分钟内有效",
+        "Check pending questions or approvals. Requests expire after 5 minutes.",
+      ],
+      [
+        "/answer 123456 内容",
+        "在原私聊中单独发送，替换问题编号和回答内容或选项序号",
+        "Send a separate message in the original DM with the question ID and your answer or option number",
+        "/answer 123456 Your answer",
+      ],
+      [
+        "/approve 123456",
+        "在电脑上为此私聊开启审批，核对编号和范围后批准单次操作或本轮额外权限",
+        "Enable approvals for this DM on your computer. Check the ID and scope before approving a single action or extra access for this turn.",
+      ],
+      [
+        "/deny 123456",
+        "替换编号后拒绝操作或跳过追问",
+        "Replace the ID to decline an action or skip a question",
+      ],
+    ],
+  ],
   jobCommands,
   [
     "切换对话",
@@ -875,7 +914,11 @@ const commandGroups = [
         "List models or append a model ID",
       ],
       ["/effort", "查看可用的推理强度", "Check reasoning options"],
-      ["/permission", "查看权限和授权上限", "Check permissions and limits"],
+      [
+        "/permission",
+        "查看权限和本机上限，不能开启审批",
+        "Check permissions and limits. Only your computer can enable approvals.",
+      ],
       ["/prompt", "查看身份提示词设置", "Check identity prompt settings"],
       [
         "/image",
@@ -1018,6 +1061,7 @@ function setFields(snapshot) {
   field("filesEnabled").checked = c.filesEnabled === true;
   for (const ch of codes) {
     field(ch + "-permission").value = c[ch]?.permission || "read-only";
+    field(ch + "-allowApprovals").checked = c[ch]?.allowApprovals === true;
     field(ch + "-engine").value = c[ch]?.engine || "codex";
     field(ch + "-model").value = c[ch]?.model || "";
     field(ch + "-prompt").value = c[ch]?.prompt || "";
@@ -1045,6 +1089,7 @@ function readFields() {
   for (const ch of codes)
     c[ch] = {
       permission: field(ch + "-permission").value,
+      allowApprovals: field(ch + "-allowApprovals").checked,
       engine: field(ch + "-engine").value,
       model: field(ch + "-model").value.trim(),
       effort: field(ch + "-effort").value,
@@ -1103,6 +1148,16 @@ function paintProfile(id, locked) {
   $('[data-i="setDot"]', p).hidden = !!ready || dot;
   text($("[data-engine-hint]", p), tr(dot ? "dotDesc" : "codexDesc"));
   for (const n of $$("[data-local]", p)) n.hidden = dot;
+  const approvals = field(id + "-allowApprovals");
+  // A saved local grant must remain revocable even if Dot is the default.
+  $("[data-approvals]", p).hidden =
+    dot && !approvals.checked && !state.snap?.config?.[id]?.allowApprovals;
+  const pairFirst = !state.snap?.channels?.[id]?.bound && !approvals.checked;
+  approvals.disabled = locked || pairFirst;
+  text(
+    $('[data-i="approvalHint"]', p),
+    tr(pairFirst ? "approvalPair" : "approvalHint"),
+  );
   $("[data-load]", p).disabled = locked || loadingModels;
   const picker = $("[data-pick-model]", p);
   text(
@@ -1130,6 +1185,7 @@ function paintProfile(id, locked) {
 }
 const profileKeys = ["engine", "model", "permission", "effort", "prompt"];
 function profileChanged(a, b) {
+  if (a.allowApprovals !== (b.allowApprovals ?? false)) return true;
   return profileKeys.some(
     (k) => (a[k] ?? "") !== (b[k] ?? (k === "engine" ? "codex" : "")),
   );
@@ -1870,6 +1926,7 @@ function paintChannel(el, id) {
                   : "readonly",
             ),
           ];
+    if (cfg.allowApprovals) summary.push(tr("approvalEnabled"));
     if (id === "qq" && cfg.groupReplies) summary.push(tr("qqRunning"));
     detail = summary.filter(Boolean).join(" · ");
   }
@@ -2425,6 +2482,7 @@ form.addEventListener("submit", (e) => {
       shared = changes.includes("runtime");
     const restart = [];
     let allowFull = false;
+    const confirmApprovals = [];
     for (const ch of codes) {
       const profile = config[ch];
       if (
@@ -2439,6 +2497,10 @@ form.addEventListener("submit", (e) => {
         continue;
       if (profile.engine === "dot" && old[ch]?.engine !== "dot")
         summary.push(tr(ch) + " · " + tr("dotDesc"));
+      if (profile.allowApprovals && !old[ch]?.allowApprovals) {
+        confirmApprovals.push(ch);
+        summary.push(tr(ch) + " · " + tr("approvalRisk"));
+      }
       if (
         ["running", "starting", "retrying"].includes(
           state.snap.channels[ch]?.state,
@@ -2467,7 +2529,7 @@ form.addEventListener("submit", (e) => {
         summary.push(tr(ch) + " · " + tr("risk"));
       }
     }
-    if (allowFull && state.snap?.startup?.enabled)
+    if ((allowFull || confirmApprovals.length) && state.snap?.startup?.enabled)
       summary.push(tr("autoStartRisk"));
     if (
       config.qq.groupPermission !== old.qq.groupPermission ||
@@ -2497,7 +2559,7 @@ form.addEventListener("submit", (e) => {
     try {
       result = await api(
         "config",
-        { revision, config, restart, allowFull },
+        { revision, config, restart, allowFull, confirmApprovals },
         45000,
       );
     } finally {

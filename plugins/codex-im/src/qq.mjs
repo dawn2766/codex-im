@@ -120,8 +120,14 @@ export function qqChannel(
     if (!j?.id)
       throw Error("QQ did not confirm acceptance; do not automatically retry.");
   }
-  async function send(text, replyId, signal, { sequence = 1 } = {}) {
-    const body = qqBody(boundedText(text));
+  async function send(
+    text,
+    replyId,
+    signal,
+    { sequence = 1, literal = false } = {},
+  ) {
+    const content = boundedText(text);
+    const body = literal ? { msg_type: 0, content } : qqBody(content);
     if (replyId) {
       Object.assign(body, { msg_id: replyId, msg_seq: sequence });
       if (
@@ -317,6 +323,8 @@ export async function gateway(
         id: String(m.messageId),
         sender: m.senderId,
         ...messageText(body, voices, quote),
+        ...((Number(m.msgType) === 103 || m.refMsgIdx) &&
+          !quote?.trim?.() && { quote: "" }),
         reply: String(m.messageId),
         // QQ replies expire after 60 min. Reserve the scheduler's full
         // five-minute late-delivery allowance, measured from the event.

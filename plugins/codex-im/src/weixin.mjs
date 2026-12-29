@@ -343,10 +343,16 @@ export function weixinChannel(auth, { fetcher = fetch } = {}) {
       signal,
     );
   }
-  async function send(text, ctx, signal, { proactive = false } = {}) {
+  async function send(
+    text,
+    ctx,
+    signal,
+    { proactive = false, literal = false } = {},
+  ) {
     requireContext(ctx, proactive);
+    const content = boundedText(text);
     await sendItem(
-      { type: 1, text_item: { text: weixinText(boundedText(text)) } },
+      { type: 1, text_item: { text: literal ? content : weixinText(content) } },
       ctx,
       signal,
     );

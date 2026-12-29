@@ -299,13 +299,16 @@ async function checkCommands(b) {
       const edit = await filter("/edit");
       buttons()[0]?.click();
       await new Promise(requestAnimationFrame);
+      const answer = await filter("/answer");
+      buttons()[0]?.click();
+      await new Promise(requestAnimationFrame);
       const jobs = await filter(document.documentElement.lang === "en" ? "scheduled tasks" : "定时任务");
       const guide = page.querySelector("#jobCommands").innerText;
       const clipped = buttons().some(button => button.scrollWidth > button.clientWidth + 1);
       const empty = await filter("/no-such-fixture-command");
       const noMatches = page.querySelector("#noMatches").getClientRects().length > 0;
       const restored = await filter("");
-      return { all, matches, capabilities, weekly, edit, jobs, guide, clipped, empty, noMatches, restored, writes, copied };
+      return { all, matches, capabilities, weekly, edit, answer, jobs, guide, clipped, empty, noMatches, restored, writes, copied };
     } finally {
       delete navigator.clipboard;
       feedback("");
@@ -316,6 +319,9 @@ async function checkCommands(b) {
     "/status",
     "/tools",
     "/engine dot",
+    "/pending",
+    "/approve 123456",
+    "/deny 123456",
     "/jobs",
     "/edit 123456 18:00",
     "/cancel 123456",
@@ -331,6 +337,11 @@ async function checkCommands(b) {
   assert.equal(result.weekly.length, 1);
   assert.match(result.weekly[0], /^\/schedule weekly 5 17:00 /);
   assert.deepEqual(result.edit, ["/edit 123456 18:00"]);
+  assert.deepEqual(result.answer, [
+    (await b.js("document.documentElement.lang")) === "en"
+      ? "/answer 123456 Your answer"
+      : "/answer 123456 内容",
+  ]);
   assert.ok(result.jobs.includes("/jobs"));
   assert.ok(!result.jobs.includes("/engine dot"));
   for (const format of [
@@ -352,6 +363,7 @@ async function checkCommands(b) {
     "/tools",
     result.weekly[0],
     result.edit[0],
+    result.answer[0],
   ]);
 }
 
@@ -408,6 +420,10 @@ async function checkDraft(b, label) {
       return true;
     })()`);
   await select("qq");
+  assert.ok(
+    await b.js("field('qq-allowApprovals').disabled && !field('qq-allowApprovals').checked"),
+    "An unpaired chat must not accept approvals",
+  );
   await edit("QQ 私聊草稿");
   const barVisible = () =>
     b.js(`(() => {
@@ -436,6 +452,49 @@ async function checkDraft(b, label) {
   assert.ok(await b.js("document.querySelector('#saveBar').hidden"));
 }
 
+async function checkApprovals(b, origin) {
+  const flags = async () => {
+    const { weixin, qq } = (await api(origin, "state", {})).data.config;
+    return [weixin.allowApprovals, qq.allowApprovals];
+  };
+  assert.deepEqual(await flags(), [false, false]);
+  await openView(b, "settings", "DM approvals");
+  assert.equal(
+    await b.js(`(() => {
+      const box = field("weixin-allowApprovals");
+      if (!box.getClientRects().length || box.disabled || box.checked) return false;
+      box.click();
+      return box.checked && !field("qq-allowApprovals").checked && !$("#save").disabled;
+    })()`),
+    true,
+  );
+  const confirm = async (yes) => {
+    await b.js("$('#save').click();true");
+    await until(() => b.js("$('#askDialog').open"));
+    const body = await b.js("$('#askBody').textContent");
+    assert.match(body, /微信|WeChat/);
+    assert.doesNotMatch(body, /QQ/);
+    assert.match(body, /一次命令|single command/);
+    assert.match(body, /本轮|this turn/);
+    assert.equal(await b.js("document.activeElement.id"), "askNo");
+    await b.js(yes ? "$('#askYes').click();true" : "$('#askNo').click();true");
+    await until(() => b.js("!field('weixin-allowApprovals').disabled"));
+  };
+  await confirm(false);
+  assert.deepEqual(await flags(), [false, false]);
+  await confirm(true);
+  assert.deepEqual(await flags(), [true, false]);
+  assert.ok(await b.js("field('weixin-allowApprovals').checked"));
+  assert.match(
+    await b.js("document.querySelector('[data-channel=weixin] [data-detail]').textContent"),
+    /本机审批已开启|Local approvals on/,
+  );
+  await b.js("field('weixin-allowApprovals').click();$('#save').click();true");
+  assert.equal(await b.js("$('#askDialog').open"), false);
+  await until(() => b.js("!field('weixin-allowApprovals').disabled"));
+  assert.deepEqual(await flags(), [false, false]);
+}
+
 async function checkShortcuts(b, label) {
   await openView(b, "groups", label);
   assert.ok(
@@ -458,7 +517,23 @@ async function checkShortcuts(b, label) {
   assert.ok(
     await b.js(`document.querySelector('[data-profile="weixin"]').click();
     document.querySelector('[data-chat="weixin"] [data-remote]').getClientRects().length > 0 &&
-    !document.querySelector('[data-chat="weixin"] [data-load]').getClientRects().length`),
+    !document.querySelector('[data-chat="weixin"] [data-load]').getClientRects().length &&
+    !field("weixin-allowApprovals").getClientRects().length`),
+  );
+  assert.ok(
+    await b.js(`(() => {
+      const cfg = state.snap.config.weixin;
+      cfg.allowApprovals = true;
+      setFields(state.snap);
+      const box = field("weixin-allowApprovals");
+      const visible = box.checked && box.getClientRects().length > 0 && !box.disabled;
+      box.click();
+      const revoked = !box.checked && !$("#save").disabled;
+      cfg.allowApprovals = false;
+      setFields(state.snap);
+      return visible && revoked;
+    })()`),
+    "Existing local grants must be revocable with Dot selected",
   );
   await openView(b, "overview", label);
   // Avoid calling the machine's Codex or enumerating the user's real models.
@@ -1040,6 +1115,7 @@ const smokeTimeout=document.querySelector('[name="turnTimeoutMinutes"]');smokeTi
       await b.js("document.querySelector('[data-chat=weixin]').hidden"),
       false,
     );
+    await checkApprovals(b, origin);
     await b.js(`document.querySelector('[data-view=dot]').click();
       const dotFields = document.querySelector("#dotForm").elements;
       document.querySelector("#dotSetup").open=true;

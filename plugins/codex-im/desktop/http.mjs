@@ -3,7 +3,7 @@ import http from "node:http";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { channels } from "../src/config.mjs";
+import { channels, validChannelList } from "../src/config.mjs";
 import { validDotPush } from "../src/dot.mjs";
 const SETTINGS_PORT = 3913;
 const bad = (status, message) =>
@@ -67,10 +67,16 @@ function valid(name, b) {
     case "config":
       return (
         (fields(b, ["revision", "config"]) ||
-          (fields(b, ["revision", "config", "restart", "allowFull"]) &&
-            Array.isArray(b.restart) &&
-            b.restart.length <= channels.length &&
-            b.restart.every((n) => channels.includes(n)) &&
+          (fields(b, [
+            "revision",
+            "config",
+            "restart",
+            "allowFull",
+            ...(b?.confirmApprovals === undefined ? [] : ["confirmApprovals"]),
+          ]) &&
+            (b.confirmApprovals === undefined ||
+              validChannelList(b.confirmApprovals)) &&
+            validChannelList(b.restart) &&
             typeof b.allowFull === "boolean")) &&
         typeof b.revision === "string" &&
         b.revision.length <= 160 &&

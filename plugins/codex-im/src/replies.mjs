@@ -39,7 +39,7 @@ export function splitReply(value) {
   }
   if (points.length <= 1800) return [text];
   const parts = [];
-  for (let from = 0; from < points.length;) {
+  for (let from = 0; from < points.length; ) {
     const end =
       points.length - from <= limit ? points.length : cut(points, from);
     const body = points.slice(from, end).join("");
@@ -76,12 +76,12 @@ export class ReplyPages {
   constructor(count = 3) {
     this.count = count;
   }
-  start(key, text) {
+  start(key, text, count = this.count) {
     this.clear(key);
     const parts = splitReply(text);
-    if (parts.length <= this.count) return parts;
+    if (parts.length <= count) return parts;
     this.#save(key, parts);
-    return this.more(key);
+    return this.more(key, count);
   }
   #save(key, parts) {
     const timer = setTimeout(() => this.clear(key), lifetime);
@@ -97,10 +97,10 @@ export class ReplyPages {
       row.parts.unshift(...parts);
     } else this.#save(key, parts);
   }
-  more(key) {
+  more(key, count = this.count) {
     const row = this.#rows.get(key);
     if (!row) return ["没有待续的回复。"];
-    const messages = row.parts.splice(0, this.count);
+    const messages = row.parts.splice(0, count);
     if (!row.parts.length) this.clear(key);
     else messages[messages.length - 1] += "\n\n发送 /more 继续阅读";
     return messages;

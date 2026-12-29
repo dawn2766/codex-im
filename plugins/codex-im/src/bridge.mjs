@@ -8,6 +8,7 @@ import {
   scheduledPrompt,
 } from "./jobs.mjs";
 import { ReplyPages } from "./replies.mjs";
+import { Interactions, isInteractionCommand } from "./interaction.mjs";
 import { withQuote } from "./message-text.mjs";
 import { imToolSchema, mentionsInterval } from "./im-tools.mjs";
 import {
@@ -62,6 +63,9 @@ const help = [
   "本机 Codex",
   "/new 新建对话（未固定时）",
   "/stop 中断任务",
+  "/pending 查看待答问题或审批",
+  "/answer 编号 选项序号或文字",
+  "/approve 编号 同意 · /deny 编号 拒绝或跳过",
   "/more 继续阅读长回复",
   "/file 相对路径 获取已授权的文件",
   "/image 相对路径 直接查看 JPG、PNG 图片",
@@ -195,6 +199,7 @@ export class Bridge {
     configuredThread = "",
     signal,
     permission = "read-only",
+    allowApprovals = false,
     model = "",
     effort = "",
     prompt = "",
@@ -217,6 +222,7 @@ export class Bridge {
     });
     const route = store.data.route;
     this.defaultEngine = engine;
+    this.allowApprovals = allowApprovals === true;
     this.engine = route?.epoch === engineEpoch ? route.engine : engine;
     if (!["dot", "codex"].includes(this.engine))
       throw Error("Invalid chat destination.");
@@ -343,6 +349,9 @@ export class Bridge {
       return [
         "Codex IM: 本机 · " + (this.busy ? "执行中" : "就绪"),
         "对话" + session + " · " + permissions[permission],
+        ...(this.interactions?.pending
+          ? ["正在等你处理，发 /pending 查看。"]
+          : []),
         ...(activity ? [activity] : []),
         this.taskController ? "/stop 中断任务" : "/config 查看设置",
       ].join("\n");
@@ -350,6 +359,7 @@ export class Bridge {
       "本机 Codex · 对话" + session,
       "模型 " + (model || "默认") + " · 推理 " + (effort || "默认"),
       this.permissionSummary(),
+      "私聊审批 " + (this.allowApprovals ? "已开启" : "未开启"),
       "身份提示词 " + (prompt ? "已设置" : "未设置"),
       "文件导出 " + (this.prepareFile ? "已开启" : "已关闭"),
     ].join("\n");
@@ -377,6 +387,9 @@ export class Bridge {
     const lines = [
       "本机 Codex · " + permissions[this.permission],
       capability,
+      "交互追问 /answer · 私聊审批" +
+        (this.allowApprovals ? "已开启" : "未开启") +
+        " · /pending 查看",
       ...(this.jobs
         ? ["im_status 状态与时间", "im_schedule 本机定时 · /jobs 管理"]
         : []),
@@ -434,6 +447,58 @@ export class Bridge {
         throw Error("Turn ended.");
     };
   }
+  // A desktop task can explicitly ask the paired owner for one decision.
+  // Never attach to another running turn or put its response in chat history.
+  async requestOwner({ kind, text }, caller) {
+    const unavailable = { status: "unavailable" };
+    if (
+      this.busy ||
+      this.engine !== "codex" ||
+      this.signal?.aborted ||
+      caller.aborted ||
+      typeof text !== "string" ||
+      !text.trim() ||
+      !(kind === "question" || (kind === "confirm" && this.allowApprovals))
+    )
+      return unavailable;
+    const message = {
+      sender: this.service.owner,
+      reply: this.service.identity.startsWith("weixin:")
+        ? this.store.data.reply
+        : undefined,
+    };
+    this.begin(async (controller, turn) => {
+      const signal = AbortSignal.any([turn, caller]);
+      const interactions = new Interactions({
+        service: this.service,
+        message,
+        signal,
+        desktop: true,
+        check: this.guard(message, signal, controller),
+        allowApprovals: this.allowApprovals,
+      });
+      this.interactions = interactions;
+      try {
+        const value = await interactions.request(
+          kind === "question"
+            ? {
+                kind: "input",
+                questions: [{ header: "来自桌面任务", question: text }],
+              }
+            : { kind: "confirm", details: text },
+        );
+        if (signal.aborted) return { status: "cancelled" };
+        if (interactions.declined) return { status: "declined" };
+        if (value === true && kind === "confirm") return { status: "approved" };
+        if (kind === "question" && value?.[0])
+          return { status: "answered", answer: value[0] };
+        return unavailable;
+      } finally {
+        interactions.close();
+      }
+    });
+    return (await this.active) ?? unavailable;
+  }
   async sendExport(path, reply, signal, check, image = false, video = false) {
     if (!reply || typeof path !== "string" || !path.trim()) return fileFailed;
     let descriptor;
@@ -461,19 +526,31 @@ export class Bridge {
     const allowed =
       !m.loadAttachments &&
       !m.transcript &&
-      !m.quote &&
+      m.quote === undefined &&
       this.prepareFile &&
       fileRequest(text);
     return {
       fileRequest: !!allowed,
       schedule: async (args) => {
         await check();
-        if (m.replyUntil && ["create", "update"].includes(args?.action)) {
+        const current = this.interactions?.message ?? m;
+        if (current.replyUntil && ["create", "update"].includes(args?.action)) {
           stopTyping?.();
-          if (stopTyping?.usedReply)
-            return this.jobs.tool({ ...m, replyBudget: 2 }, args, signal);
+          // Short QQ jobs use sequences 2..4. Do not spend those replies
+          // on another prompt or additional pages of the confirmation.
+          if (this.interactions) {
+            if (this.interactions.sequence > 1 || this.interactions.reserved)
+              return this.jobs.tool(
+                { ...current, replyBudget: 0 },
+                args,
+                signal,
+              );
+            this.interactions.reserved = true;
+          }
+          if (stopTyping?.usedReply && m === current)
+            return this.jobs.tool({ ...current, replyBudget: 2 }, args, signal);
         }
-        return this.jobs.tool(m, args, signal);
+        return this.jobs.tool(current, args, signal);
       },
       imStatus: async () => {
         await check();
@@ -499,7 +576,7 @@ export class Bridge {
           return "文件发送格式无效。";
         return this.sendExport(
           path,
-          m.reply,
+          this.interactions?.reply ?? m.reply,
           signal,
           check,
           format === "image",
@@ -689,8 +766,10 @@ export class Bridge {
       if (s.lastInboundAt <= now && at < s.lastInboundAt) return { seen };
       return { seen, reply: m.reply, lastInboundAt: at };
     });
-    if (this.verifyConfig && !(await this.verifyConfig()))
+    if (this.verifyConfig && !(await this.verifyConfig())) {
+      this.interactions?.close();
       return this.reply("设置已更改。请在电脑上重新启动接收。", m.reply);
+    }
     if (m.notice) {
       this.confirmUntil = 0;
       return this.reply(m.notice, m.reply);
@@ -698,11 +777,41 @@ export class Bridge {
     let text = m.text.trim();
     if (Array.from(text).length > 6000)
       return this.reply("消息限 6,000 字符，请分开发送。", m.reply);
-    if (this.collecting && !isJobCommand(text) && this.collecting.add(m))
-      return;
     const [cmd] = text.split(/\s+/, 1);
     const arg = text.slice(cmd.length).trim();
     if (cmd !== "/permission") this.confirmUntil = 0;
+    if (isInteractionCommand(cmd)) {
+      if (
+        m.transcript ||
+        m.quote !== undefined ||
+        m.loadAttachments ||
+        !m.reply
+      )
+        return this.reply(
+          "请在原私聊单独发送文字指令，不要附带引用、附件或语音。",
+          m.reply,
+        );
+      if (!this.interactions)
+        return this.reply("当前没有待回答或待审批的请求。", m.reply);
+      const interactions = this.interactions;
+      const response = await interactions.command(m, cmd, arg).catch(() => {
+        interactions.close();
+        return "请求已失效。";
+      });
+      if (response) return this.reply(response, m.reply, 1, cmd === "/pending");
+      if (interactions.desktop)
+        return this.reply(
+          cmd === "/deny"
+            ? "已收到拒绝。"
+            : cmd === "/approve"
+              ? "已收到本次确认，不更改系统权限。"
+              : "已收到回答。",
+          m.reply,
+        );
+      return;
+    }
+    if (this.collecting && !isJobCommand(text) && this.collecting.add(m))
+      return;
     if (m.loadAttachments) {
       this.confirmUntil = 0;
       if (this.engine === "dot" || cmd === "/dot")
@@ -772,9 +881,11 @@ export class Bridge {
     }
     if (this.busy)
       return this.reply(
-        this.taskController
-          ? "已有任务在执行，请稍候或发 /stop 中断。"
-          : "已有任务在执行，请稍候。",
+        this.interactions?.pending
+          ? "正在等你处理请求。发 /pending 查看，或发 /stop 中断任务。"
+          : this.taskController
+            ? "已有任务在执行，请稍候或发 /stop 中断。"
+            : "已有任务在执行，请稍候。",
         m.reply,
       );
     if (
@@ -846,7 +957,22 @@ export class Bridge {
         const tools = this.jobs
           ? this.turnTools(m, text, controller, signal, stopTyping)
           : {};
-        if (m.loadAttachments || m.quote) tools.referenceOnly = true;
+        if (m.loadAttachments || m.quote !== undefined)
+          tools.referenceOnly = true;
+        if (!tools.referenceOnly && !m.transcript && m.reply) {
+          const interactions = new Interactions({
+            service: this.service,
+            message: m,
+            signal,
+            check: this.guard(m, signal, controller),
+            allowApprovals: this.allowApprovals,
+            stopTyping,
+          });
+          this.interactions = interactions;
+          tools.interact = (request, cancel) =>
+            interactions.request(request, cancel);
+          tools.allowApprovals = this.allowApprovals;
+        }
         output = await this.codex.run(
           this.configuredThread || this.store.data.thread,
           withQuote(text, m.quote),
@@ -872,6 +998,7 @@ export class Bridge {
               "任务未完成。请用 /config 核对模型和权限，并检查本机 Codex 的服务商和登录状态。";
       } finally {
         stopTyping?.();
+        this.interactions?.close();
         this.taskController = null;
         if (attachments) {
           try {
@@ -883,9 +1010,19 @@ export class Bridge {
       }
       if (
         !signal.aborted &&
+        m.sender === this.service.owner &&
+        (this.store.data.identity ?? this.service.identity) ===
+          this.service.identity &&
         (!this.verifyConfig || (await this.verifyConfig()))
-      )
-        await this.reply(this.pages.start("dm", output), m.reply);
+      ) {
+        if (this.interactions?.expired)
+          output = "有交互请求已超时，未提交回答或批准。\n\n" + output;
+        await this.reply(
+          this.pages.start("dm", output, this.interactions?.remaining),
+          this.interactions?.reply ?? m.reply,
+          this.interactions?.sequence ?? 1,
+        );
+      }
     });
   }
   begin(task) {
@@ -904,19 +1041,21 @@ export class Bridge {
       )
       .finally(() => {
         this.taskController = null;
+        this.interactions = undefined;
         this.collecting = undefined;
         this.busy = false;
         this.active = null;
       });
   }
-  async reply(text, context) {
+  async reply(text, context, sequence = 1, literal = false) {
     const parts = Array.isArray(text) ? text : [text];
     for (const [index, part] of parts.entries()) {
       if (this.signal?.aborted) return;
       if (index && this.verifyConfig && !(await this.verifyConfig())) return;
       try {
         await this.service.send(part, context, this.signal, {
-          sequence: index + 1,
+          sequence: index + sequence,
+          ...(literal && { literal: true }),
         });
       } catch {
         this.pages.keepUnsent("dm", parts.slice(index + 1));

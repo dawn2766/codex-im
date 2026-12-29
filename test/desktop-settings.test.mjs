@@ -21,6 +21,7 @@ import {
   save,
   credential,
   acquire,
+  listenerProfile,
 } from "../plugins/codex-im/src/config.mjs";
 import { modelName } from "../plugins/codex-im/src/permissions.mjs";
 import { Codex } from "../plugins/codex-im/src/codex.mjs";
@@ -227,6 +228,8 @@ test("new install uses its own IM directory and loads the catalog only on reques
   assert.equal(s.defaultWorkspace, path.join(root, ".codex", "im"));
   assert.equal(s.config.workspace, s.defaultWorkspace);
   assert.equal(s.config.qq.groupReplies, true);
+  assert.equal(s.config.qq.allowApprovals, false);
+  assert.equal(s.config.weixin.allowApprovals, false);
   assert.deepEqual(s.config.qq.groups, []);
   assert.equal(calls, 0);
   const results = await Promise.all([api.models(), api.models()]);
@@ -235,6 +238,141 @@ test("new install uses its own IM directory and loads the catalog only on reques
   await api.configure({ config: s.config, revision: s.revision });
   await access(s.config.workspace);
   assert.equal((await config()).workspace, s.defaultWorkspace);
+});
+
+test("DM approvals require a local grant per channel and preserve legacy startup and chat settings", async (t) => {
+  const { api, dir } = await fixture(t);
+  await save("config.json", {
+    workspace: dir,
+    qq: {
+      owner: "fixture-owner",
+      appId: "fixture-bot",
+      permission: "workspace-write",
+      settingsEpoch: "keep-overrides",
+      threadId: "keep-thread",
+    },
+    weixin: { allowApprovals: "true" },
+  });
+  for (const n of ["qq", "weixin"])
+    await save(n + ".auth.json", { fixture: true });
+  const before = await config();
+  const { allowApprovals, groupPrompt, ...legacy } = before.qq;
+  assert.equal(allowApprovals, false);
+  assert.equal(before.weixin.allowApprovals, false);
+  assert.equal(
+    JSON.stringify(listenerProfile(before, "qq")),
+    JSON.stringify(legacy),
+  );
+  const scope = await listenerFootprint("qq");
+  const wxScope = await listenerFootprint("weixin");
+  const log = [];
+  const supervisor = {
+    status: async (n) => ({ state: n === "qq" ? "running" : "external" }),
+    stop: async (n) => log.push("stop " + n),
+    start: async (n) => log.push("start " + n),
+  };
+  const { config: settings, revision } = await api.snapshot();
+  const body = { config: settings, revision, restart: ["qq"] };
+  for (const invalid of ["true", 1, null, {}]) {
+    settings.qq.allowApprovals = invalid;
+    await assert.rejects(
+      api.configure({ ...body, confirmApprovals: ["qq"] }, supervisor),
+      { statusCode: 400 },
+    );
+  }
+  settings.qq.allowApprovals = true;
+  for (const confirmApprovals of [
+    true,
+    "qq",
+    null,
+    [],
+    ["weixin"],
+    ["qq", "weixin"],
+    ["qq", "qq"],
+    ["qq", "dot"],
+  ])
+    await assert.rejects(api.configure({ ...body, confirmApprovals }, supervisor), {
+      statusCode: 400,
+    });
+  await assert.rejects(api.configure({ ...body, allowFull: true }, supervisor), {
+    statusCode: 400,
+  });
+  await assert.rejects(
+    api.configure({ ...body, confirmApprovals: ["qq"], restart: [] }, supervisor),
+    { statusCode: 409 },
+  );
+  assert.deepEqual(log, []);
+  await api.configure({ ...body, confirmApprovals: ["qq"] }, supervisor);
+  assert.deepEqual(log, ["stop qq", "start qq"]);
+  assert.deepEqual(await config(), {
+    ...before,
+    qq: { ...before.qq, allowApprovals: true },
+  });
+  assert.notEqual(await listenerFootprint("qq"), scope);
+  assert.equal(await listenerFootprint("weixin"), wxScope);
+  const oldClient = await api.snapshot();
+  delete oldClient.config.qq.allowApprovals;
+  oldClient.config.qq.groupPrompt = "group only";
+  await api.configure(
+    { revision: oldClient.revision, config: oldClient.config },
+    supervisor,
+  );
+  const enabled = await api.snapshot();
+  assert.equal(enabled.config.qq.allowApprovals, true);
+  enabled.config.qq.allowApprovals = false;
+  await api.configure(
+    { ...body, config: enabled.config, revision: enabled.revision },
+    supervisor,
+  );
+  assert.deepEqual(log, ["stop qq", "start qq", "stop qq", "start qq"]);
+  assert.equal((await config()).qq.allowApprovals, false);
+  assert.equal(await listenerFootprint("qq"), scope);
+});
+
+test("enabling both chats requires both grants, separate from full access", async (t) => {
+  const { api } = await fixture(t);
+  await save("config.json", {
+    qq: { owner: "owner", appId: "bot" },
+  });
+  await save("qq.auth.json", { fixture: true });
+  const { config: settings, revision } = await api.snapshot();
+  settings.qq.allowApprovals = true;
+  settings.weixin.allowApprovals = true;
+  settings.weixin.permission = "danger-full-access";
+  const body = { config: settings, revision };
+  const confirmed = { ...body, confirmApprovals: ["weixin", "qq"] };
+  await assert.rejects(
+    api.configure({ ...confirmed, allowFull: true }),
+    /Pair your own account/,
+  );
+  await save("weixin.auth.json", { fixture: true });
+  await assert.rejects(
+    api.configure({ ...body, confirmApprovals: ["weixin"], allowFull: true }),
+    { statusCode: 400 },
+  );
+  await assert.rejects(api.configure(confirmed), { statusCode: 400 });
+  await api.configure({ ...confirmed, allowFull: true });
+  const saved = (await api.snapshot()).config;
+  assert.equal(saved.qq.allowApprovals, true);
+  assert.equal(saved.weixin.allowApprovals, true);
+});
+
+test("replacing a binding and unbinding revoke only that private chat's approval grant", async (t) => {
+  const { api } = await fixture(t, {
+    weixin: async () => ({ owner: "new-owner", token: "fixture" }),
+    persist: async ({ next }) => save("config.json", next),
+  });
+  await save("config.json", {
+    qq: { allowApprovals: true },
+    weixin: { allowApprovals: true },
+  });
+  await save("weixin.auth.json", { fixture: true });
+  await api.pair({ channel: "weixin", replace: true });
+  await by(api, (x) => x.pairing?.status === "done");
+  assert.equal((await config()).weixin.allowApprovals, false);
+  assert.equal((await config()).qq.allowApprovals, true);
+  await api.unbind({ channel: "qq" });
+  assert.equal((await config()).qq.allowApprovals, false);
 });
 
 test("full access needs explicit confirmation and restarts only an affected, managed listener", async (t) => {

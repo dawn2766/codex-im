@@ -62,8 +62,20 @@ for (const channel of ["qq", "weixin"]) {
           service,
           store: await makeStore(channel, service.identity),
           codex: {
-            async run(thread, text, remember, _, options) {
-              local.push({ thread, text, options });
+            async run(
+              thread,
+              text,
+              remember,
+              _,
+              { interact, allowApprovals, ...options },
+            ) {
+              local.push({
+                thread,
+                text,
+                options,
+                questions: typeof interact,
+                allowApprovals,
+              });
               if (!thread) await remember("local-thread");
               return "done";
             },
@@ -123,11 +135,19 @@ for (const channel of ["qq", "weixin"]) {
         { file: { name: path, bytes }, context: "8", proactive: false },
       ]);
       assert.deepEqual(local, [
-        { text: "start local", thread: undefined, options: settings },
+        {
+          text: "start local",
+          thread: undefined,
+          options: settings,
+          questions: "function",
+          allowApprovals: false,
+        },
         {
           text: "resume local",
           thread: "local-thread",
           options: { ...settings, permission: "read-only" },
+          questions: "function",
+          allowApprovals: false,
         },
       ]);
       assert.equal(events.length, 1);

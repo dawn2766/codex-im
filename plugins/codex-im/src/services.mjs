@@ -144,6 +144,7 @@ export async function status() {
       .map((g) => g.alias)
       .filter(Boolean),
     permissions: { qq: c.qq?.permission, weixin: c.weixin?.permission },
+    allowApprovals: { qq: c.qq.allowApprovals, weixin: c.weixin.allowApprovals },
     turnTimeoutMinutes: c.turnTimeoutMinutes,
     identityPromptConfigured: {
       qq: Boolean(c.qq?.prompt),

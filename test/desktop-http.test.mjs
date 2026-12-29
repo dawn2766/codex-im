@@ -140,12 +140,32 @@ test("the API rejects unknown actions and malformed settings before dispatch", a
       "config",
       { revision: "a", config: {}, restart: ["qq"], allowFull: "true" },
     ],
+    [
+      "config",
+      {
+        revision: "a",
+        config: {},
+        restart: [],
+        allowFull: false,
+        confirmApprovals: "yes",
+      },
+    ],
   ]) {
     assert.equal((await w.request(name, body)).status, 400, name);
   }
   assert.equal((await w.request("other")).status, 404);
   assert.deepEqual(w.calls, []);
   const valid = [
+    [
+      "config",
+      {
+        revision: "a",
+        config: { weixin: { allowApprovals: true } },
+        restart: ["weixin"],
+        allowFull: false,
+        confirmApprovals: ["weixin"],
+      },
+    ],
     ["browse", { kind: "workspace" }],
     ["start", { channel: "qq" }],
     ["models", {}],

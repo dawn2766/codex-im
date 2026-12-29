@@ -41,6 +41,14 @@ export async function ensureWorkspace(value) {
   return value;
 }
 export const channels = ["qq", "weixin"];
+export function validChannelList(value) {
+  return (
+    Array.isArray(value) &&
+    value.length <= channels.length &&
+    value.every((name) => channels.includes(name)) &&
+    new Set(value).size === value.length
+  );
+}
 export function channelName(s) {
   if (!channels.includes(s)) throw Error("Channel must be qq or weixin.");
   return s;
@@ -103,6 +111,7 @@ const channelDefaults = {
   threadId: "",
   engine: "codex",
   permission: "read-only",
+  allowApprovals: false,
   model: "",
   effort: "",
   prompt: "",
@@ -133,6 +142,8 @@ export const defaults = {
 // Windows startup fingerprints, including profiles saved before groupPrompt.
 export function listenerProfile(cfg, name) {
   const { groupPrompt, ...profile } = cfg[name];
+  // Absence and an explicit opt-out have the same pre-upgrade fingerprint.
+  if (profile.allowApprovals !== true) delete profile.allowApprovals;
   if (name === "qq") profile.groups = [];
   return profile;
 }
@@ -160,12 +171,17 @@ export async function config() {
       ...defaults.qq,
       groups: [],
       ...c.qq,
+      allowApprovals: c.qq?.allowApprovals === true,
       // An existing binding must not start serving every member on upgrade.
       groupReplies:
         c.qq?.groupReplies === true ||
         (c.qq?.groupReplies === undefined && !c.qq?.owner),
     },
-    weixin: { ...defaults.weixin, ...c.weixin },
+    weixin: {
+      ...defaults.weixin,
+      ...c.weixin,
+      allowApprovals: c.weixin?.allowApprovals === true,
+    },
   };
 }
 export function validId(s) {

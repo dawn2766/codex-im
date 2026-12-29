@@ -1,11 +1,11 @@
-# Verification · Codex IM 0.15.0
+# Verification · Codex IM 0.16.0
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
 | Check | What it establishes |
 | --- | --- |
 | Unit and integration tests | Binding and PIN flows, voice transcripts and quotes, prompt and model choices, permission migration, duplicate and busy behavior, interruption, stale settings, attachment restrictions, rebinding, provider errors, group isolation, aliases, optional mentions, upgrade and rollback |
-| Native Codex | A clean marketplace installation discovers all five tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. The isolation probe checks both top-level and inline tool declarations. A synthetic call goes through the real Codex app-server and writes a file under a disposable group root. Read-only mode offers no write action. Full mode exposes the native command tool, which the fixture does not invoke. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
+| Native Codex | A clean marketplace installation discovers all six tools through the actual app-server. The isolated engine smoke uses a local mock Responses endpoint. The isolation probe checks both top-level and inline tool declarations. A synthetic call goes through the real Codex app-server and writes a file under a disposable group root. Read-only mode offers no write action. Full mode exposes the native command tool, which the fixture does not invoke. Four private turns check the model and reasoning level while setting, changing, clearing and restoring a separate user-level identity prompt |
 | Dot | Synthetic HTTP MCP traffic, signed callback verification, restricted DNS fallback, channel filters, key rotation, expiry, cancellation, restart recovery, reply context isolation, write-ahead duplicate suppression and ambiguous delivery |
 | Background service | Disposable profiles exercise direct local access, configuration, permission changes, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
 | Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
@@ -14,6 +14,12 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The browser test closes and reopens the settings tab without stopping the manager. On Windows, `node scripts/smoke-codex-follow.mjs` uses disposable desktop processes and the Windows event helper to check startup and shutdown. It leaves the user's Codex app running. The fixture does not simulate a Windows reboot.
+
+## 0.16.0 · Private questions and approvals
+
+- On Windows with Node 24.16.0 and Codex CLI 0.180.0-alpha.5.1, the real app-server ran four conversations against a local Responses fixture. Both the QQ and WeChat adapters used simulated provider HTTP. Each conversation returned a choice or custom answer, declined a command, approved a single patch in a disposable workspace and verified its contents. The sandbox remained read-only. A non-blocking question was answered either during the original turn or after it finished, on the same thread.
+- A separate MCP process invoked `ask_owner` for each simulated DM. The listener returned the typed answer and explicit business confirmation over local IPC. Tests cover cancellation, wrong channels and senders, stale IDs, changed patches, timeouts, reply budgets and incomplete or sensitive requests. No live DM approval was requested.
+- The isolated Edge run covered the two language settings, channel-specific opt-in, cancellation, revocation and copying the commands. A disposable Codex profile loaded the six tools from the marketplace ZIP. The Windows companion was installed and upgraded in a separate test profile.
 
 ## 0.15.0 · Local settings and Windows dialogs
 
@@ -63,6 +69,18 @@ Run `node scripts/bench.mjs --dot` to measure the current build. The timer start
 ## Live checks
 
 Each heading identifies the version actually exercised. Offline adapters can verify multipart boundaries, temporary file cleanup and typing requests. They cannot prove that a particular client renders the indicator, that all reply parts reach a phone or that a local model can read a given document.
+
+### 0.15.0 · Desktop file sends and one-time Dot reminders on Windows
+
+Desktop Codex called `notify_file` once per owner DM with a different UTF-8 text file from the enabled export folder. Both requests used the original file format. The two reminders used the same live Dot subscription. Each requested a different message after two minutes, with a separate confirmation first.
+
+| Check | QQ | WeChat |
+| --- | --- | --- |
+| Proactive file | The service accepted 78 bytes. QQ displayed a file card and the downloaded file matched the original SHA-256. | The service accepted 82 bytes. Client receipt was unverified. |
+| Request to Dot | Sent `/dot` from the QQ desktop client. Dot confirmed the scheduled time in that DM. | Submitted a test event through the local WeChat bridge using the existing owner DM context. The bridge recorded a successful `reply`. |
+| Scheduled push | The bridge recorded a successful `notify` for the expected text and channel. QQ displayed the message once. | The bridge recorded a successful `notify` for the expected text and channel. Client receipt was unverified. |
+
+The QQ notification started about 13 seconds after the time in Dot’s confirmation. The WeChat desktop client was signed out, so this check did not exercise a new incoming WeChat message. Neither test verified phone delivery. These were one-time Dot tasks, independent of the local `/remind` scheduler.
 
 ### 0.13.0 · Windows
 
@@ -143,8 +161,9 @@ npm run bench
 node scripts/smoke-mcp.mjs
 node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
+node scripts/smoke-im-interaction.mjs
 node scripts/smoke-provider-switch.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.15.0
+node scripts/smoke-codex-plugin.mjs codex 0.16.0
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -154,7 +173,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 node scripts/smoke-codex-follow.mjs
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.15.0-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.16.0-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

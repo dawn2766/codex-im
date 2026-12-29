@@ -52,7 +52,7 @@ try {
   assert.equal(data[0].result.serverInfo.name, "codex-im");
   assert.deepEqual(
     data[1].result.tools.map((x) => x.name),
-    ["status", "notify", "notify_file", "notify_group", "open_settings"],
+    ["status", "notify", "notify_file", "notify_group", "ask_owner", "open_settings"],
   );
   const group = data[1].result.tools.find((x) => x.name === "notify_group");
   assert.deepEqual(group.inputSchema.required, ["text"]);
@@ -70,7 +70,7 @@ try {
   });
   assert.doesNotMatch(JSON.stringify(data), /PRIVATE_FIXTURE|GROUP_FIXTURE/);
   console.log(
-    "MCP initialized, five tools discovered, private status redacted.",
+    "MCP initialized, six tools discovered, private status redacted.",
   );
 } finally {
   clearTimeout(timer);

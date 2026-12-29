@@ -14,7 +14,7 @@ codex plugin list -m codex-im-labs --json
 
 首次配置通过 Codex 的安装引导技能和 `open_settings` 工具完成。安装引导会在会话中调用技能。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill)
 
-0.15.0 直接复用后台管理器的 HTTP 服务。默认地址为 `http://127.0.0.1:3913/`。端口占用或被系统保留时，后台让操作系统分配临时端口。插件返回实际地址，也可以在「后台与诊断」复制。无需额外常驻进程、系统托盘图标或桌面快捷方式。[Node.js 端口监听说明](https://nodejs.org/api/net.html#serverlisten)
+从 0.15.0 起，设置页直接复用后台管理器的 HTTP 服务。默认地址为 `http://127.0.0.1:3913/`。端口占用或被系统保留时，后台让操作系统分配临时端口。插件返回实际地址，也可以在「后台与诊断」复制。无需额外常驻进程、系统托盘图标或桌面快捷方式。[Node.js 端口监听说明](https://nodejs.org/api/net.html#serverlisten)
 
 ## 迁移旧版
 
@@ -58,11 +58,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-**切换固定版本**　刷新市场会保留原标签。要切换到 0.15.0，执行以下命令。
+**切换固定版本**　刷新市场会保留原标签。要切换到 0.16.0，执行以下命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.15.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.16.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -85,8 +85,8 @@ codex plugin add codex-im@codex-im-labs
 
 | 文件 | 用途 |
 | --- | --- |
-| `Codex-IM-Marketplace-0.15.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| `Codex-IM-Desktop-0.15.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| `Codex-IM-Marketplace-0.16.0.zip` | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| `Codex-IM-Desktop-0.16.0-Windows.zip` | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 

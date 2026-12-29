@@ -57,11 +57,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.15.0**, run the following commands.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.16.0**, run the following commands.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.15.0
+codex plugin marketplace add dawn2766/codex-im --ref v0.16.0
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -87,8 +87,20 @@ codex plugin add codex-im@codex-im-labs
 
 ### Notifications and reminders
 
-- **In Dot**, specify the trigger, content and channel. For example, “When you finish, use Codex IM to send the summary once to my WeChat DM.” With both destinations enabled, an unspecified notification goes to QQ. Each send goes to one DM. A failure never triggers a switch.
-- **From your phone**, try `/dot Remind me here at 9 AM tomorrow to bring my passport. Confirm whether you saved the task.` If Dot can schedule the task and use the plugin, the reminder can only go to the original DM, even when QQ is the default. Enable notifications there and verify the saved task in Dot. [Dot tasks and permissions](https://learn.chatgpt.com/docs/dots/tasks-and-memory)
+**In the Dot main conversation**, specify where to send the result. With both destinations enabled, an unspecified notification goes to QQ. Each send targets one DM. A failure never triggers a switch.
+
+> When you finish, use Codex IM to send the summary once to my WeChat DM.
+
+> Schedule a one-time task for 9 AM Beijing time tomorrow. Use Codex IM to send “Pack your passport” once to my WeChat DM and once to my QQ DM. Confirm the time and both destinations.
+
+**To test a scheduled reminder in each app**, enable notifications for both DMs and keep the listeners and tunnel online. Send one request in each chat. A reminder requested in WeChat returns only to WeChat, even when QQ is the default.
+
+| Where to send it | Message to the bot |
+| --- | --- |
+| WeChat DM | `/dot In two minutes, use Codex IM to send “WeChat test” once to this chat only. First confirm whether you saved the task, the time and the time zone.` |
+| QQ DM | `/dot In two minutes, use Codex IM to send “QQ test” once to this chat only. First confirm whether you saved the task, the time and the time zone.` |
+
+Check the confirmation first, then look for a separate test message in each DM. Dot needs access to the plugin when the task runs. Delivery can take a little longer. Review or cancel [Dot tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory) in the main conversation. `/jobs` lists local tasks only.
 
 Dot processes text events asynchronously and may request approval. A question can contain up to 2,000 Unicode code points, a reply 4,800 and a notification 1,800. Replies and notifications no longer carry a “Dot · ” prefix. Events include a random message ID, channel and delivery reference for the DM. Local Codex history, permissions and identity prompts stay separate. [WeChat and QQ live checks by version](docs/QUALITY.md#live-checks)
 
@@ -103,7 +115,7 @@ Dot processes text events asynchronously and may request approval. A question ca
 
 ## Commands
 
-Under **Private chats**, choose Codex or Dot separately for WeChat and QQ. For Codex, load the available models or enter an ID. Saving a profile resets command overrides for that DM.
+Under **Private chats**, choose Codex or Dot separately for WeChat and QQ. For Codex, load the available models or enter an ID. Changing the model, reasoning level, permission ceiling or identity prompt resets command overrides for that DM.
 
 **Model providers.** Leave model and reasoning blank to follow local Codex settings. You can enter a third-party model ID even if the picker omits it. Changing the provider ID starts a fresh automatic conversation and keeps the previous history in Codex. [Provider changes and sign-in](docs/PROTOCOL.md#model-providers)
 
@@ -115,6 +127,8 @@ Open **Commands**, search by command or description, then click a result to copy
 | --- | --- |
 | `/help`, `/status`, `/config` | Inspect commands, current work and effective settings. `/status` checks proactive messaging permission on QQ and estimates when WeChat’s 24-hour reply window ends |
 | `/tools` | Check local Codex capabilities and loaded MCP servers |
+| `/pending`, `/answer ID 2` | Review a pending request or reply with a choice number or text |
+| `/approve ID`, `/deny ID` | Approve the displayed action, decline it or skip a question |
 | `/more` | Read up to three more parts of the latest local Codex reply |
 | `/dot message` | Send one question to Dot without switching the default destination |
 | `/engine`, `/engine dot`, `/engine codex` | Check the current and default chat or switch subsequent messages. Use `/engine default` to restore the local default |
@@ -132,7 +146,23 @@ Switch to `/engine codex` before changing the model, reasoning, permissions or i
 
 New installations start read-only. **Full access disables Codex sandboxing and command approval. It permits network access and changes outside the workspace.** Use only with your trusted personal account. Other configured tools may have separate privileges.
 
-**Available tools.** Local Codex DMs retain native command and file tools plus configured MCP servers. Access depends on permissions, network policy and sign-in. Operations requiring interactive approval may fail. Try “What time is it, and which tools can you use?” or “Send report.pdf from my export folder.” File export requires local authorization. Dot uses its own tools. [Tool availability](docs/PROTOCOL.md#interactive-im-tools)
+### Answer and approve from your phone
+
+Local plugin **0.16.0** supports interactive questions in paired WeChat and QQ DMs. Start the listener and send `/engine codex`. Replace each sample ID with the six digits in the current message.
+
+| Scenario | What to send |
+| --- | --- |
+| Codex asks for a report format | If PDF is option 2, send `/answer 637241 2`. When custom text is allowed, try `/answer 637241 Plain text` |
+| Codex requests a file change | Review the paths and full patch. Send `/approve 283156` to allow it once or `/deny 283156` to decline |
+| You lost the ID or want to stop | Review with `/pending`, skip with `/deny ID` or interrupt the local task with `/stop` |
+
+**Questions work by default.** Approvals start off. Under **Private chats**, select WeChat or QQ, choose Codex as the default, enable **Allow approvals for local actions in this chat**, save and confirm. Pairing a replacement account clears its grant. A command or patch approval applies once. An explicit turn-scoped network or file grant may exceed the sandbox until the turn ends. Ordinary commands already run without approval under full access.
+
+**From desktop Codex**, keep the target DM idle. Try “Use Codex IM to ask me on WeChat who will read this report. Wait for my answer before drafting.” Or “Ask me on QQ to confirm the second headline. Keep the original unless I approve.” The `ask_owner` tool returns the answer or decision. Only its confirmation mode requires the channel’s approval switch. Host permissions, app approvals and Dot approvals stay in their own interfaces.
+
+Type a standalone reply in the original DM within five minutes. A plain “yes”, voice message, quote, attachment, group reply or expired ID cannot approve anything. Keep credentials out of chat. [Supported requests](docs/PROTOCOL.md#questions-and-approvals-in-private-chat)
+
+**Available tools.** Local Codex DMs retain native command and file tools plus configured MCP servers. Access depends on permissions, network policy and sign-in. Try “What time is it, and which tools can you use?” or “Send report.pdf from my export folder.” File export requires local authorization. Dot uses its own tools. [Tool availability](docs/PROTOCOL.md#interactive-im-tools)
 
 **Voice and quotes.** QQ and WeChat DMs and QQ group mentions can include the transcript or quoted text supplied by the platform. If the platform omits the transcript, send text instead. Quotes serve as reference material. Type slash commands separately. Only owner DMs are supported on WeChat.
 
@@ -165,7 +195,7 @@ In QQ DMs and groups, tasks and reminders can reply to the creation or edit mess
 
 ## Notifications and attachments
 
-Ask a desktop Codex session to do something specific, for example **“When the tests finish, send the pass count and first failure to my QQ DM.”** Or **“Send the finalized report.pdf in the export folder to my QQ DM as an attachment.”**
+Tell desktop Codex when to send the result and where it should go. Try **“When the tests finish, use Codex IM to send the pass count and first failure to my QQ DM.”**
 
 **Prefer QQ for long-running tasks.** Enable proactive messaging on the bot’s profile. [QQ’s standard DM rules](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html) do not require recent interaction. Permissions, rate limits and quotas still apply.
 
@@ -192,6 +222,14 @@ Each batch shares a five-minute download timeout. Codex receives a temporary pat
 
 File export is off by default. Enable it under **Workspace & files** and choose a dedicated export folder. New installations default to **200 MiB per file** for QQ and WeChat, adjustable from 1 to 200 MiB. Updates keep the old limit. Large QQ files upload in parts as one attachment. Platform limits may be lower. Check the destination before retrying.
 
+**Send an original file from desktop Codex.** You can start the transfer on your computer without sending `/file` from your phone. The Dot connection handles text only. Try either request in desktop Codex.
+
+> Use Codex IM to send the original `reports/weekly.pdf` from my export folder to my WeChat DM once.
+
+> When the tests finish, write the pass count and failed test names to `test-results.txt` in my export folder. Use Codex IM to send that file to my QQ DM.
+
+For a quick check, put a harmless `test.txt` in the export folder and substitute its name and your chosen channel in the first request. Check the filename in the DM, download the attachment and verify its contents. [WeChat and QQ live checks](docs/QUALITY.md#live-checks)
+
 **Image previews.** Send `/image chart.png` in a DM or ask desktop Codex to send the chart as a native image. Static JPG and PNG previews must fit within 20 MiB, the export limit and the [image dimensions](docs/PROTOCOL.md#incoming-attachments). Use `/file` for the original file.
 
 **Video messages.** Send `/video clip.mp4` in a DM. WeChat uses the configured export limit. QQ also has a 30 MB cap. Desktop `notify_file` and private `im_send_file` send the original by default. For an explicit preview request, use `format=image` or `format=video`.
@@ -215,6 +253,6 @@ Under **Recent activity**, copy a group OpenID or expand **Last sender** to chec
 
 [Configuration](docs/CONFIG.md) · [Protocol](docs/PROTOCOL.md) · [Testing](docs/QUALITY.md) · [Distribution](docs/DISTRIBUTION.md) · [Issues](https://github.com/dawn2766/codex-im/issues)
 
-[0.15.0 release notes (Chinese)](docs/release-v0.15.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
+[0.16.0 release notes (Chinese)](docs/release-v0.16.0.md) · [Plugin icon (PNG)](plugins/codex-im/assets/codex-im-69ceac2d.png) · [Logo (SVG)](plugins/codex-im/assets/codex-im.svg)
 
 Thanks to [dsh-im](https://github.com/xmanrui/dsh-im) for inspiring the multi-channel setup. Codex IM is an independent community project, unaffiliated with OpenAI or Tencent. [MIT license](LICENSE). Third-party packages retain their respective licenses.

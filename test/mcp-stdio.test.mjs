@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
+import { setImmediate as flush } from "node:timers/promises";
 import { serve } from "../plugins/codex-im/src/mcp.mjs";
 
 function session(api) {
@@ -87,4 +88,57 @@ test("MCP drops notifications and rejects malformed requests before tool dispatc
   for (const reply of s.replies.slice(1, -1))
     assert.equal(reply.error.code, -32600);
   assert.equal(s.replies.at(-1).id, 0);
+});
+
+test("ask_owner validates scope and intent, keeps sends responsive and cancels on disconnect", async () => {
+  const requested = [];
+  const s = session({
+    async askOwner(channel, prompt, { signal }) {
+      requested.push({ channel, prompt, signal });
+      if (prompt.kind === "confirm") return { status: "declined" };
+      await new Promise((resolve) =>
+        signal.addEventListener("abort", resolve, { once: true }),
+      );
+      return { status: "cancelled" };
+    },
+    notify: () => "sent",
+  });
+  const question = { kind: "question", text: "name?" };
+  for (const [i, extra] of [
+    { channel: "group" },
+    { kind: "approve" },
+    { kind: undefined },
+    { id: "1" },
+    { text: "x".repeat(1201) },
+  ].entries())
+    s.call(i, "ask_owner", { ...question, ...extra });
+  s.call(5, "ask_owner", question);
+  s.call(6, "notify", { text: "ok" });
+  s.call(7, "ask_owner", {
+    kind: "confirm",
+    text: "Use blue?",
+    channel: "weixin",
+  });
+  await flush();
+  assert.equal(requested.length, 2);
+  assert.deepEqual(
+    requested.map((r) => r.channel),
+    ["qq", "weixin"],
+  );
+  assert.deepEqual(requested[0].prompt, question);
+  assert.equal(s.replies.filter((r) => r.error?.code === -32602).length, 5);
+  assert.equal(
+    s.replies.find((r) => r.id === 6).result.content[0].text,
+    "sent",
+  );
+  assert.equal(
+    JSON.parse(s.replies.find((r) => r.id === 7).result.content[0].text).status,
+    "declined",
+  );
+  s.cancel(5);
+  s.call(8, "ask_owner", question);
+  await s.close();
+  assert.ok(requested[0].signal.aborted);
+  assert.ok(requested[2].signal.aborted);
+  assert.equal(s.replies.length, 7);
 });

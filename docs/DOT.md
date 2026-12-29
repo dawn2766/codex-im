@@ -51,6 +51,8 @@
 
 在插件详情核对 `message.created` 事件，以及 `status`、`reply`、`notify` 三个工具。只有本机 Codex 插件才有 `open_settings`、文件和群聊工具。两个插件的安装位置和可用功能不同。
 
+**为什么 ChatGPT 显示通用图标？** 自定义插件有独立的版本和清单。它不会自动继承本机插件的图标。若你是插件创建者且有「编辑 → 高级」入口，可以检查 `.codex-plugin/plugin.json` 的 `interface` 和文件列表。图标缺失时，将[项目 PNG](../plugins/codex-im/assets/codex-im-69ceac2d.png) 添加为 `assets/codex-im.png`，将 `interface.logo`、`interface.logoDark`、`interface.composerIcon` 都指向 `./assets/codex-im.png`。保留原有的应用引用和 `.app.json`，保存并发布后重新打开详情核对。实测个人插件 1.2.0 已同步原图和三个清单字段，ChatGPT 设置页显示了项目图标，同一版本的详情页仍显示通用图标。请分别检查安装包、设置页与详情页。无需为此重建隧道或重新绑定。[插件清单与资源路径](https://developers.openai.com/plugins/build/plugins#path-rules) · [编辑个人插件](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt#edit-a-plugin)
+
 ### 4. 在目标主会话订阅
 
 在「ChatGPT 插件与订阅」点击「复制指令」，粘贴到希望继续的 **Dot 主会话**，按提示批准订阅。如果按钮不可用，请先保存或放弃草稿，确认隧道在线。升级后若仍提示回复上限为 1,800 字，请在 ChatGPT 的个人插件中刷新工具，并在原会话更新指令，避免重复订阅。
@@ -67,7 +69,7 @@
 | Dot 主会话明确交代的通知 | `notify(channel, text)` 指定 `qq` 或 `weixin`。双渠道都允许且用户没指定时选 QQ。只允许一个时，只能发往该渠道 |
 | 从私聊交代的定时提醒 | 若平台允许，Dot 将事件中的 `delivery_route` 随定时任务保存，到点调用 `notify(route, text)`，只发回原私聊 |
 
-**每次只发一个渠道。** 想在微信收提醒，请从微信发起并允许微信通知。只允许 QQ 主动通知时，微信仍可提问，但收不到定时提醒。换绑、连接身份变化或修改私聊授权范围后，请在 Dot 检查旧任务，必要时从原私聊重建。授权不足或平台拒收时不会改发另一渠道。
+**一次 `notify` 只发一个渠道。** 在 Dot 主会话明确要求两边都收时，需分别调用微信和 QQ 各一次。从私聊发起的提醒只回原私聊。只允许 QQ 主动通知时，微信仍可提问，但收不到定时提醒。换绑、连接身份变化或修改私聊授权范围后，请在 Dot 检查旧任务，必要时从原私聊重建。授权不足或平台拒收时不会改发另一渠道。
 
 提醒由 [Dot 的定时任务](https://learn.chatgpt.com/docs/dots/tasks-and-memory) 执行。请让 Dot 确认保存的时间、时区、重复规则和渠道，再到任务列表里核对。重复提醒沿用原路由，事件订阅续期不影响它。旧事件若没有 `delivery_route`，请从原私聊重新发起，不能改用默认渠道。到点仍需隧道在线、该私聊获准主动通知，且平台允许任务使用工具。收到对话回复不代表任务已创建或提醒一定送达。
 

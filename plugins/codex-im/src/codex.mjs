@@ -24,6 +24,17 @@ export const permission = {
   approvalPolicy: "on-request",
 };
 
+const inputRequest = "item/tool/requestUserInput";
+const commandRequest = "item/commandExecution/requestApproval";
+const fileRequest = "item/fileChange/requestApproval";
+const permissionsRequest = "item/permissions/requestApproval";
+const declined = new Map([
+  [inputRequest, { answers: {} }],
+  [commandRequest, { decision: "decline" }],
+  [fileRequest, { decision: "decline" }],
+  [permissionsRequest, { permissions: {}, scope: "turn" }],
+]);
+
 // An isolated child pipe, never a public WebSocket. Ignore stderr: it can contain user paths.
 export class RPC extends EventEmitter {
   constructor(bin = "codex", spawnFn = spawn, cwd) {
@@ -95,20 +106,16 @@ export class RPC extends EventEmitter {
                 },
               }),
           );
-        } else if (
-          [
-            "item/commandExecution/requestApproval",
-            "item/fileChange/requestApproval",
-          ].includes(m.method)
-        )
-          this.write({ id: m.id, result: { decision: "decline" } });
-        else
+        } else if (declined.has(m.method)) {
+          const reply = (result = declined.get(m.method)) =>
+            this.write({ id: m.id, result });
+          if (!this.emit("interaction", m, reply)) reply();
+        } else
           this.write({
             id: m.id,
             error: {
               code: -32601,
-              message:
-                "This private bridge does not grant approvals or handle interactive server requests.",
+              message: "Unsupported private bridge request.",
             },
           });
       } else if (m.method) this.emit("event", m);
@@ -288,14 +295,21 @@ export async function listModels(cfg) {
 
 // A listener must not invoke its own messaging/settings tools via Codex.
 // Apply this to the child only. Never edit the desktop user's config.toml.
-function listenerRPC({ codexPath, workspace }) {
+function listenerRPC({ codexPath, workspace, imTools, ephemeral }) {
   const bin = codexPath || "codex";
   return new RPC(
     bin,
     (binary, args, options) =>
       spawn(
         binary,
-        [...args, "-c", "plugins.codex-im@codex-im-labs.enabled=false"],
+        [
+          ...args,
+          "-c",
+          "plugins.codex-im@codex-im-labs.enabled=false",
+          ...(imTools && !ephemeral
+            ? ["-c", "features.default_mode_request_user_input=true"]
+            : []),
+        ],
         options,
       ),
     path.isAbsolute(bin) ? workspace || undefined : undefined,
@@ -351,6 +365,346 @@ async function isolatedStart(rpc, params) {
     });
   }
   return result;
+}
+
+// Treat all model and tool strings as data. In particular, never abbreviate
+// the command, diff or grant that an owner is being asked to approve.
+function visible(value, empty = false) {
+  if (
+    typeof value !== "string" ||
+    (!empty && !value.trim()) ||
+    value.length > 3600 ||
+    !value.isWellFormed() ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Bidi_Control}]/u.test(value)
+  )
+    throw Error("Invalid interaction text.");
+  return value;
+}
+const quoted = (value) => JSON.stringify(visible(value));
+function questionsFor(questions, asyncMessage) {
+  if (!Array.isArray(questions) || !questions.length || questions.length > 3)
+    throw Error("Unexpected question count.");
+  const ids = new Set();
+  return questions.map((q, i) => {
+    const id = asyncMessage ? String(i + 1) : visible(q.id);
+    const choices = q.options ?? [];
+    if (
+      q.isSecret ||
+      ids.has(id) ||
+      !Array.isArray(choices) ||
+      choices.length > 10
+    )
+      throw Error("Unsupported question.");
+    ids.add(id);
+    const options = choices.map((o) => ({
+      label: visible(asyncMessage ? o : o.label),
+      description: asyncMessage ? "" : visible(o.description ?? "", true),
+    }));
+    // App-side confirmations may use the same transport as normal questions.
+    // Do not let a choice shortcut authorize a connector call.
+    const labels = options.map((o) => o.label.trim().toLowerCase());
+    if (
+      new Set(labels).size !== labels.length ||
+      (labels.includes("accept") && labels.includes("decline"))
+    )
+      throw Error("Unsupported choices.");
+    return {
+      id,
+      header: visible(q.header ?? "", true),
+      question: visible(asyncMessage ? q.title : q.question),
+      isOther: asyncMessage || q.isOther === true || !options.length,
+      options,
+    };
+  });
+}
+
+function fields(value, names) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => !names.includes(key))
+  )
+    throw Error("Unsupported approval fields.");
+}
+
+// No globs, implicit roots or policy amendments. Return only the exact,
+// explicitly displayed subset in the native turn-scoped grant.
+function permissionGrant(profile) {
+  fields(profile, ["network", "fileSystem"]);
+  const { network, fileSystem } = profile;
+  const details = [],
+    permissions = {};
+  if (network != null) {
+    fields(network, ["enabled"]);
+    if (network.enabled !== true) throw Error("Invalid network grant.");
+    permissions.network = { enabled: true };
+    details.push("允许联网");
+  }
+  if (fileSystem != null) {
+    fields(fileSystem, ["read", "write", "entries", "globScanMaxDepth"]);
+    if (fileSystem.globScanMaxDepth != null)
+      throw Error("Unsupported glob grant.");
+    for (const key of ["read", "write", "entries"])
+      if (fileSystem[key] != null && !Array.isArray(fileSystem[key]))
+        throw Error("Invalid grant list.");
+    const add = (mode, file) => {
+      const resolved = path.resolve(visible(file));
+      if (
+        !["read", "write"].includes(mode) ||
+        !path.isAbsolute(file) ||
+        /[*?]/.test(file) ||
+        path.parse(resolved).root === resolved ||
+        details.length >= 16
+      )
+        throw Error("Unsupported file grant.");
+      details.push((mode === "read" ? "读取 " : "写入 ") + quoted(file));
+    };
+    for (const mode of ["read", "write"])
+      for (const file of fileSystem[mode] ?? []) add(mode, file);
+    for (const entry of fileSystem.entries ?? []) {
+      fields(entry, ["access", "path"]);
+      fields(entry.path, ["type", "path"]);
+      if (entry.path.type !== "path") throw Error("Unsupported path.");
+      add(entry.access, entry.path.path);
+    }
+    permissions.fileSystem = fileSystem;
+  }
+  if (!details.length) throw Error("Empty grant.");
+  return { permissions, details: details.join("\n") };
+}
+
+function patchDetails(changes) {
+  if (!Array.isArray(changes) || !changes.length || changes.length > 16)
+    throw Error("Missing patch.");
+  return changes
+    .map((change) => {
+      fields(change, ["path", "kind", "diff"]);
+      const { path: file, kind, diff } = change;
+      const { type, move_path: move } = kind;
+      fields(kind, ["type", "move_path"]);
+      if (
+        !["add", "delete", "update"].includes(type) ||
+        (move != null && type !== "update")
+      )
+        throw Error("Unsupported patch.");
+      const action = { add: "新增", delete: "删除", update: "修改" }[type];
+      return (
+        action +
+        " " +
+        quoted(file) +
+        (move == null ? "" : " → " + quoted(move)) +
+        "\n" +
+        visible(diff)
+      );
+    })
+    .join("\n");
+}
+
+function approval(method, p, patch) {
+  const base = ["threadId", "turnId", "itemId", "startedAtMs", "reason"];
+  const reason = visible(p.reason ?? "", true);
+  const accepted = { decision: "accept" };
+  if (method === fileRequest) {
+    fields(p, [...base, "grantRoot"]);
+    if (p.grantRoot != null || !patch) throw Error("Unscoped patch.");
+    return [{ kind: "file", reason, details: patch }, accepted];
+  }
+  const lines = [];
+  base.push("environmentId", "cwd");
+  if (p.environmentId != null) lines.push("环境 " + quoted(p.environmentId));
+  if (p.cwd != null) lines.push("目录 " + quoted(p.cwd));
+  if (method === permissionsRequest) {
+    fields(p, [...base, "permissions"]);
+    const grant = permissionGrant(p.permissions);
+    lines.push("仅限本轮", grant.details);
+    return [
+      { kind: "permissions", reason, details: lines.join("\n") },
+      { permissions: grant.permissions, scope: "turn" },
+    ];
+  }
+  fields(p, [
+    ...base,
+    "command",
+    "approvalId",
+    "kind",
+    "commandActions",
+    "additionalPermissions",
+    "availableDecisions",
+    "networkApprovalContext",
+    "proposedExecpolicyAmendment",
+    "proposedNetworkPolicyAmendments",
+  ]);
+  // Managed host approvals can release multiple pending connections. They
+  // cannot truthfully be presented as a one-time command approval.
+  if (
+    method !== commandRequest ||
+    p.networkApprovalContext != null ||
+    !["command", "humanCommand"].includes(p.kind ?? "command") ||
+    (p.availableDecisions != null &&
+      (!Array.isArray(p.availableDecisions) ||
+        !p.availableDecisions.includes("accept")))
+  )
+    throw Error("One-time command approval unavailable.");
+  if (p.additionalPermissions != null)
+    lines.push(permissionGrant(p.additionalPermissions).details);
+  lines.push("命令 " + quoted(p.command));
+  return [{ kind: "command", reason, details: lines.join("\n") }, accepted];
+}
+
+// One foreground DM and one visible prompt. Never let a stale response or
+// the answer to another parallel tool call authorize an operation.
+class TurnPrompts {
+  patches = new Map();
+  blocked = new Set();
+  requests = new Set();
+  shown = new Set();
+  constructor({ interact, allowApprovals }, steer) {
+    this.interact = interact;
+    this.approvals = allowApprovals === true;
+    this.steer = steer;
+  }
+  cancel(resolved = false) {
+    const active = this.active;
+    this.active = undefined;
+    active?.controller.abort();
+    if (!resolved) active?.reply?.();
+  }
+  async ask(prompt, pending, consume) {
+    const controller = new AbortController();
+    this.active = { controller, ...pending };
+    let value;
+    try {
+      const answer = await this.interact(prompt, controller.signal);
+      if (prompt.kind !== "input") value = answer === true;
+      else if (
+        Array.isArray(answer) &&
+        answer.length === prompt.questions.length &&
+        answer.every((a) => visible(a))
+      )
+        value = answer;
+    } catch {
+      // A failed send, malformed answer or cancelled prompt grants nothing.
+    }
+    if (controller.signal.aborted) return;
+    this.active = undefined;
+    return consume(value);
+  }
+  request({ method, params: p, id }, reply) {
+    if (!Number.isSafeInteger(id) && (typeof id !== "string" || !id))
+      return reply();
+    if (this.requests.has(id)) return;
+    this.requests.add(id);
+    if (
+      this.active ||
+      !p.itemId ||
+      typeof p.itemId !== "string" ||
+      this.blocked.has(p.itemId)
+    )
+      return reply();
+    const pending = { id, itemId: p.itemId, reply };
+    try {
+      if (method === inputRequest) {
+        const questions = questionsFor(p.questions, false);
+        return this.ask({ kind: "input", questions }, pending, (values) =>
+          reply(
+            values && {
+              answers: Object.fromEntries(
+                questions.map((q, i) => [q.id, { answers: [values[i]] }]),
+              ),
+            },
+          ),
+        );
+      } else if (this.approvals) {
+        const [prompt, accepted] = approval(
+          method,
+          p,
+          this.patches.get(p.itemId),
+        );
+        visible(prompt.details);
+        return this.ask(prompt, pending, (ok) =>
+          reply(ok ? accepted : undefined),
+        );
+      }
+    } catch {
+      // Unsupported or incomplete scopes must not be approved.
+    }
+    reply();
+  }
+  event(method, { item, itemId, changes, requestId }) {
+    if (method === "serverRequest/resolved" && requestId != null) {
+      this.requests.add(requestId);
+      if (this.active?.id === requestId) this.cancel(true);
+    } else if (
+      method === "item/completed" ||
+      (method === "item/started" && item?.type === "mcpToolCall")
+    ) {
+      if (this.active?.itemId && this.active.itemId === item?.id) this.cancel();
+      this.patches.delete(item?.id);
+      this.blocked.add(item?.id);
+    } else if (
+      this.approvals &&
+      ((method === "item/started" && item?.type === "fileChange") ||
+        method === "item/fileChange/patchUpdated")
+    ) {
+      const started = method === "item/started";
+      const key = started ? item.id : itemId;
+      if (!key || typeof key !== "string") return;
+      if (this.active?.itemId === key) this.cancel();
+      this.patches.delete(key);
+      try {
+        this.patches.set(
+          key,
+          visible(patchDetails(started ? item.changes : changes)),
+        );
+      } catch {
+        // No approval if the patch cannot be shown in full.
+      }
+    }
+  }
+  // Newer providers also emit non-blocking question cards as agent messages.
+  // Steer the exact active turn. Only an answer entered after completion
+  // needs a follow-up turn. Never replay an uncertain steer.
+  asyncInput(item) {
+    if (this.shown.has(item.id)) return true;
+    if (
+      this.active ||
+      !item.id ||
+      item.delivery !== "async" ||
+      !item.questions?.length
+    )
+      return false;
+    let questions;
+    try {
+      questions = questionsFor(item.questions, true);
+    } catch {
+      return false;
+    }
+    this.shown.add(item.id);
+    this.followUp = this.ask(
+      { kind: "input", questions },
+      {},
+      async (answers) => {
+        if (!answers) return;
+        const input = [
+          {
+            type: "text",
+            text: "对刚才问题的回答（按顺序）\n" + JSON.stringify(answers),
+            text_elements: [],
+          },
+        ];
+        if (this.ended) return input;
+        await this.steer(input);
+      },
+    );
+    this.followUp.catch(() => {});
+    return true;
+  }
+  end() {
+    this.ended = true;
+    if (this.active?.id != null) this.cancel();
+    return this.followUp;
+  }
 }
 
 export class Codex {
@@ -591,46 +945,99 @@ export class Codex {
     id = await this.openThread(rpc, id, onThread, settings);
     signal?.throwIfAborted();
     const { model, effort, work } = settings;
+    const canAsk =
+      interactive &&
+      !group &&
+      !helper &&
+      allowIM &&
+      typeof options.interact === "function";
     let turn,
+      prompts,
+      start,
       timer,
       fail,
       onEvent,
       pending = [],
       answer = "",
+      ended = false,
       done = false;
     // The completion notification may precede the response to turn/start.
     const result = new Promise((resolve, reject) => {
       fail = reject;
-      onEvent = (m) => {
-        if (done || m.params?.threadId !== id) return;
+      onEvent = (m, reply) => {
+        if (done || ended || signal?.aborted || m.params?.threadId !== id)
+          return reply?.();
         if (!turn) {
           if (
-            pending.length < 128 &&
-            ["turn/completed", "item/completed"].includes(m.method)
+            !reply &&
+            ![
+              "turn/completed",
+              "item/completed",
+              "item/started",
+              "serverRequest/resolved",
+              "item/fileChange/patchUpdated",
+            ].includes(m.method)
           )
-            pending.push(m);
+            return;
+          // Never lose a revocation, changed patch or completion to overflow.
+          if (pending.length >= 128) {
+            done = true;
+            reply?.();
+            return reject(Error("Too many pending events before turn/start."));
+          }
+          pending.push([m, reply]);
           return;
         }
+        if (reply) {
+          if (!prompts || m.params.turnId !== turn) return reply();
+          void prompts.request(m, reply);
+          return;
+        }
+        // Completion carries turn.id, and serverRequest/resolved only carries
+        // a thread-scoped request id. Item events require a matching turnId.
+        if (m.params.turnId != null && m.params.turnId !== turn) return;
+        if (m.params.turnId === turn || m.method === "serverRequest/resolved")
+          prompts?.event(m.method, m.params);
         if (
           m.method === "item/completed" &&
           m.params.turnId === turn &&
+          m.params.item?.type === "agentMessage" &&
+          !prompts?.asyncInput(m.params.item) &&
           isFinal(m.params.item)
         )
           answer = m.params.item.text || answer;
         if (m.method === "turn/completed" && m.params.turn?.id === turn) {
+          ended = true;
           const t = m.params.turn;
+          const followUp = prompts?.end();
           if (t.status !== "completed") return reject(turnError(t));
-          const final = t.items?.filter(isFinal).at(-1)?.text || answer;
-          resolve(final || "Codex 已完成任务，没有返回文本。");
+          const final =
+            t.items
+              ?.filter((i) => isFinal(i) && !prompts?.shown.has(i.id))
+              .at(-1)?.text || answer;
+          const finish = () =>
+            resolve(final || "Codex 已完成任务，没有返回文本。");
+          if (!followUp) return finish();
+          followUp
+            .then((input) =>
+              input && !tools.receipt ? start(input) : finish(),
+            )
+            .catch(reject);
         }
       };
       rpc.on("event", onEvent);
+      if (canAsk) rpc.on("interaction", onEvent);
     });
     result.catch(() => {});
-    const closed = () =>
+    const closed = () => {
+      done = true;
+      prompts?.cancel(true);
       fail(Error("Codex disconnected; inspect the thread before retrying."));
+    };
     const interrupt = () => {
-      if (turn && !rpc.closed)
+      done = true;
+      prompts?.cancel();
+      if (turn && !ended && !rpc.closed)
         void rpc
           .request("turn/interrupt", { threadId: id, turnId: turn }, 3000)
           .catch(() => {});
@@ -647,6 +1054,7 @@ export class Codex {
           if (
             !turn ||
             done ||
+            ended ||
             signal?.aborted ||
             p?.threadId !== id ||
             p.turnId !== turn ||
@@ -666,36 +1074,54 @@ export class Codex {
           return tools.call(p);
         };
       }
-      const start = await rpc.request("turn/start", {
-        threadId: id,
-        ...(model ? { model } : {}),
-        ...(effort ? { effort } : {}),
-        // Omitting additionalContext retains the previous turn's context.
-        // Replace it only on threads that registered these IM tools.
-        ...(enabled && (group || helper || this.toolThread === id)
-          ? {
-              additionalContext: imContext({
-                allowIM,
-                groupFiles: !!this.files,
-              }),
-            }
-          : {}),
-        ...(helper || (this instanceof GroupCodex && !this.full)
-          ? { environments: [] }
-          : {}),
-        input,
-        approvalPolicy,
-        sandboxPolicy: sandboxFor(mode, work),
-      });
-      turn = start.turn?.id;
-      if (!turn) throw Error("Codex did not return a turn ID.");
-      if (signal?.aborted) interrupt();
-      for (const m of pending) onEvent(m);
-      pending = [];
-      timer = setTimeout(() => {
-        interrupt();
-        fail(Error("Codex turn timed out; check its state locally."));
-      }, this.turnMs);
+      start = async (input) => {
+        if (done || signal?.aborted) return;
+        turn = undefined;
+        ended = false;
+        answer = "";
+        if (canAsk)
+          prompts = new TurnPrompts(options, (input) =>
+            rpc.request("turn/steer", {
+              threadId: id,
+              expectedTurnId: turn,
+              input,
+            }),
+          );
+        const started = await rpc.request("turn/start", {
+          threadId: id,
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+          // Omitting additionalContext retains the previous turn's context.
+          // Replace it only on threads that registered these IM tools.
+          ...(enabled && (group || helper || this.toolThread === id)
+            ? {
+                additionalContext: imContext({
+                  allowIM,
+                  canAsk,
+                  groupFiles: !!this.files,
+                }),
+              }
+            : {}),
+          ...(helper || (this instanceof GroupCodex && !this.full)
+            ? { environments: [] }
+            : {}),
+          input,
+          approvalPolicy,
+          ...(approvalPolicy === "on-request"
+            ? { approvalsReviewer: "user" }
+            : {}),
+          sandboxPolicy: sandboxFor(mode, work),
+        });
+        turn = started.turn?.id;
+        if (!turn) throw Error("Codex did not return a turn ID.");
+        if (done || signal?.aborted) return interrupt();
+        for (const args of pending.splice(0)) onEvent(...args);
+        timer ??= setTimeout(() => {
+          interrupt();
+          fail(Error("Codex turn timed out; check its state locally."));
+        }, this.turnMs);
+      };
+      start(input).catch(fail);
       const final = await result;
       return tools.receipt ? await tools.receipt : final;
     } catch (e) {
@@ -705,10 +1131,14 @@ export class Codex {
       throw e;
     } finally {
       done = true;
+      for (const [, reply] of pending.splice(0)) reply?.();
+      prompts?.end();
+      prompts?.cancel();
       delete rpc.onIMTool;
       if (helper) await this.forget(id);
       clearTimeout(timer);
       rpc.off("event", onEvent);
+      rpc.off("interaction", onEvent);
       rpc.off("closed", closed);
       signal?.removeEventListener("abort", abort);
     }

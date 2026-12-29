@@ -590,7 +590,7 @@
             </div>
           </div>
           <p class="intro" data-i="profileHint">
-            保存会重置该账号通过指令修改的设置。
+            更改模型、推理强度、权限上限或身份提示词，会重置该账号的私聊指令设置。
           </p>
           <template id="profileTemplate"
             ><section class="profile">
@@ -686,6 +686,15 @@
                       完全权限
                     </option>
                   </select>
+                </div>
+                <div data-approvals class="permission">
+                  <label class="checkline">
+                    <input type="checkbox" data-field="allowApprovals" />
+                    <span data-i="allowApprovals">允许在此私聊审批本机操作</span>
+                  </label>
+                  <p class="hint" data-i="approvalHint">
+                    各渠道默认关闭。本人可在原私聊批准一次命令或文件修改，也可授予仅在本轮有效的额外网络或文件访问权限。5 分钟内未批准会自动拒绝。完全权限下，普通命令无需审批。
+                  </p>
                 </div>
               </div>
               <div class="surface prompt" data-local>
