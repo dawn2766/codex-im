@@ -2,7 +2,7 @@
 
 ## Local components
 
-Loading the plugin starts a small stdio MCP server. The setup skill and optional Windows shortcut open the same settings manager. CLI listeners remain independent of that manager.
+Loading the plugin starts a small stdio MCP server. The setup skill and the installed Windows launcher open the same settings manager. The installer creates no desktop or Start menu entries and removes only verified legacy links during a successful upgrade. CLI listeners remain independent of that manager.
 
 **Windows startup.** New installations follow the Codex desktop app. A per-user helper uses window events and process exits to restore enrolled listeners and stop the manager when the app exits. Windows sign-in and manual modes keep the manager independent of Codex. Updates preserve saved choices. Automatic recovery checks the binding and runtime settings recorded on a successful manual start. Retries and settings restarts cannot expand the list. [Windows setup](windows-install.md#resuming-at-windows-sign-in)
 

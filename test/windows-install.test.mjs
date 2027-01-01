@@ -36,7 +36,7 @@ async function fixture(t) {
   };
   await release();
   const calls=[];
-  const opts={setup,local,fetch:async()=>{calls.push("fetch");},stop:async()=>{calls.push("stop");},shortcuts:async()=>{calls.push("shortcuts");}};
+  const opts={setup,local,fetch:async()=>{calls.push("fetch");},stop:async()=>{calls.push("stop");}};
   return {top,local,source,setup,release,calls,opts};
 }
 test("fresh install / update preserve profile and stop only a marked previous install",async t=>{
@@ -46,32 +46,37 @@ test("fresh install / update preserve profile and stop only a marked previous in
   assert.equal(path.relative(active,await fs.realpath(path.join(f.local,"Programs","Codex IM","app"))),"");
   assert.equal(await fs.readFile(path.join(active,".codex-im-owner"),"utf8"),"io.github.dawn2766.codex-im.desktop");
   assert.equal(await fs.readFile(path.join(active,"Codex-IM-Current.ico"),"utf8"),"test icon");
-  assert.deepEqual(f.calls,["fetch","shortcuts"]);
+  assert.deepEqual(f.calls,["fetch"]);
   await f.release("0.3.1");await install(f.opts);
-  assert.deepEqual(f.calls,["fetch","shortcuts","fetch","stop","shortcuts"]);
+  assert.deepEqual(f.calls,["fetch","fetch","stop"]);
   assert.equal(JSON.parse(await fs.readFile(path.join(active,"package.json"))).version,"0.3.1");
   assert.equal(await fs.readFile(path.join(user,"sentinel"),"utf8"),"unchanged");
   assert.deepEqual((await fs.readdir(path.dirname(active))).sort(),[".codex-im-owner","app"]);
 });
-test("install and upgrade without registering any shortcuts", async t => {
+test("install and upgrade never register desktop or Start menu shortcuts", async t => {
   const f = await fixture(t);
-  const options = { ...f.opts, shortcuts: null };
+  const cleaned = [];
+  const options = {
+    ...f.opts,
+    shortcuts: async () => { throw Error("shortcut registration must stay disabled"); },
+    cleanup: async app => cleaned.push(app),
+  };
   const app = await install(options);
   await f.release("0.3.1");
   assert.equal(await install(options), app);
   assert.deepEqual(f.calls, ["fetch", "fetch", "stop"]);
+  assert.deepEqual(cleaned, [app, app]);
 });
-test("a failed download never stops the current install; shortcut failure restores it",async t=>{
+test("a failed download never stops the current install",async t=>{
   const f=await fixture(t), active=await install(f.opts);
   await f.release("0.3.1");
   await assert.rejects(install({...f.opts,fetch:async()=>{throw Error("offline");}}),{installCode:4});
   assert.ok(!f.calls.includes("stop"));
-  await assert.rejects(install({...f.opts,shortcuts:async()=>{throw Error("shortcuts");}}),/shortcuts/);
-  assert.equal(JSON.parse(await fs.readFile(path.join(active,"package.json"))).version,"0.3.0");
   await assert.rejects(install({...f.opts,stop:async()=>{throw Error("in use");}}),{installCode:5});
+  assert.equal(JSON.parse(await fs.readFile(path.join(active,"package.json"))).version,"0.3.0");
   assert.deepEqual((await fs.readdir(path.dirname(active))).sort(),[".codex-im-owner","app"]);
 });
-test("resume the selected desktop watcher from the winning install on upgrade and rollback",async t=>{
+test("resume the selected desktop watcher from the winning install on upgrade",async t=>{
   const f=await fixture(t), helper={"plugins/codex-im/desktop/follow.mjs":"// helper"};
   const versions=[];
   const opts={...f.opts,resume:async app=>{
@@ -82,9 +87,7 @@ test("resume the selected desktop watcher from the winning install on upgrade an
   assert.deepEqual(versions,[]);
   await f.release("0.3.1",helper);
   await install(opts);
-  await f.release("0.3.2",helper);
-  await assert.rejects(install({...opts,shortcuts:async()=>{throw Error("blocked");}}),/blocked/);
-  assert.deepEqual(versions,["0.3.1","0.3.1"]);
+  assert.deepEqual(versions,["0.3.1"]);
 });
 test("refuse unmarked install root and mismatched payload without touching user files",async t=>{
   const f=await fixture(t), other=path.join(f.local,"Programs","Codex IM");
@@ -95,7 +98,7 @@ test("refuse unmarked install root and mismatched payload without touching user 
   await assert.rejects(install({...f.opts,local:f.local+"X"}),{installCode:3});
   assert.equal(f.calls.length,0);
 });
-test("reject a missing shortcut icon or a different npm package before stopping the existing installation",async t=>{
+test("reject a missing required asset or a different npm package before stopping the existing installation",async t=>{
   const f=await fixture(t), active=await install(f.opts);
   const file=path.join(f.setup,"manifest.json");
   const manifest=JSON.parse(await fs.readFile(file,"utf8"));
@@ -108,7 +111,7 @@ test("reject a missing shortcut icon or a different npm package before stopping 
     "package-lock.json":JSON.stringify({...other,lockfileVersion:3,packages:{"":{}}}),
   });
   await assert.rejects(install(f.opts),{installCode:3});
-  assert.deepEqual(f.calls,["fetch","shortcuts"]);
+  assert.deepEqual(f.calls,["fetch"]);
   assert.equal(JSON.parse(await fs.readFile(path.join(active,"package.json"))).version,"0.3.0");
 });
 test("an existing install operation is never interrupted or unlocked",async t=>{
@@ -159,5 +162,5 @@ test("Windows short-name aliases for TEMP and LOCALAPPDATA are accepted",{skip:p
   } else t.diagnostic("Actual Win32 8.3 alias differs from canonical path.");
   const active=await install({...f.opts,setup:path.join(short,"extracted","setup"),local:path.join(short,"fake-local")});
   assert.equal(path.relative(await fs.realpath(active),path.join(real,"fake-local","Programs","Codex IM","app")),"");
-  assert.deepEqual(f.calls,["fetch","shortcuts"]);
+  assert.deepEqual(f.calls,["fetch"]);
 });

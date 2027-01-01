@@ -1,5 +1,5 @@
 Option Explicit
-Dim fs, sh, root, node, candidate, pf, cli, result, prompt, display, isZh, pathDir
+Dim fs, sh, root, node, candidate, pf, cli, result, prompt, display, isZh, pathDir, wscriptExe
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
 root = fs.GetParentFolderName(WScript.ScriptFullName)
@@ -60,10 +60,15 @@ cli = fs.BuildPath(root, "setup\install.mjs")
 ' No shell command expansion; Node can take several seconds to verify and install.
 result = sh.Run(Q(node) & " " & Q(cli), 0, True)
 If result = 0 Then
-  display = MsgText("Installed. Open Codex IM now? You can also find it in Start or on the desktop.", "已安装。现在打开 Codex IM 控制台吗？也可以使用开始菜单或桌面快捷方式。")
+  display = MsgText("Installed. Open Codex IM now? This installer does not create desktop or Start menu shortcuts.", "已安装。现在打开 Codex IM 控制台吗？安装程序不会创建桌面或开始菜单快捷方式。")
   If MsgBox(display, vbYesNo + vbQuestion, "Codex IM") = vbYes Then
-    candidate = sh.SpecialFolders("Programs") & "\Codex IM.lnk"
-    sh.Run Q(candidate), 1, False
+    candidate = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\Programs\Codex IM\app\plugins\codex-im\desktop\windows\Launch.vbs"
+    wscriptExe = sh.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\wscript.exe"
+    If fs.FileExists(candidate) Then
+      sh.Run Q(wscriptExe) & " " & Q(candidate), 0, False
+    Else
+      MsgBox MsgText("The installation completed, but its launcher was not found. Open the installed app folder and run Launch.vbs.", "安装已完成，但未找到启动脚本。请打开已安装的应用目录并运行 Launch.vbs。"), vbExclamation, "Codex IM"
+    End If
   End If
 Else
   Select Case result
@@ -72,7 +77,7 @@ Else
     Case 4: display = MsgText("Could not fetch and verify npm dependencies. Check connectivity to registry.npmjs.org, then retry. Existing installation was not replaced.", "未能从 npm 获取或校验依赖。检查 registry.npmjs.org 的连接后重试。原安装未被替换。")
     Case 5: display = MsgText("The previous desktop manager could not stop safely. Close it and retry. No process was terminated.", "原桌面管理器未正常停止。请关闭后重试；未强制终止任何进程。")
     Case 6: display = MsgText("Install location is in use, is a link, or is not owned by Codex IM. Close another installer and retry. See Getting started.txt.", "安装目录正被使用、为链接或不属于 Codex IM。请关闭其他安装程序后重试。详见 Getting started.txt。")
-    Case Else: display = MsgText("Could not install the app or shortcuts. Check free disk space and Windows permissions. Your account settings were not changed.", "未能完成安装或创建快捷方式。请检查磁盘空间与 Windows 权限。账号设置未改动。")
+    Case Else: display = MsgText("Could not install the app. Check free disk space and Windows permissions. Your account settings were not changed.", "未能完成安装。请检查磁盘空间与 Windows 权限。账号设置未改动。")
   End Select
   MsgBox display, vbExclamation, "Codex IM"
 End If

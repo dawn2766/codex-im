@@ -1,4 +1,4 @@
-# Verification · Codex IM 0.17.2
+# Verification · Codex IM 0.17.3
 
 The test suite uses disposable profiles, synthetic credentials and mocked provider traffic. CI runs on Windows and Ubuntu with Node.js 22 and 24.
 
@@ -10,16 +10,16 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 | Background service | Disposable profiles exercise direct local access, configuration, permission changes, listener restarts and shutdown. The browser test closes the browser, injects a simulated WeChat `/status`, checks the reply and reopens the same manager |
 | Settings UI | The optional Edge run checks seven pages in Chinese and English, light and dark layouts, widths down to 340 px, navigation, draft retention, the floating save bar, command search and simulated clipboard writes. In-memory snapshots cover connected channels and the subscribed Dot summary |
 | File transfers | Offline fixtures exercise 200 MiB QQ multipart uploads, 200 MiB WeChat streaming uploads and encrypted downloads, native image previews, group attachment limits, cancellation and temporary file cleanup. Owner DMs accept ordinary local files outside the workspace and ignore retired export settings |
-| Windows installer | ZIP extraction, pinned npm packages, generated shortcuts, Unicode and short paths, upgrading a running disposable manager and preserving unrelated files |
+| Windows installer | ZIP extraction, pinned npm packages, direct launcher use, no-shortcut behavior, Unicode and short paths, upgrading a running disposable manager and preserving unrelated files |
 | Dependency check | `npm audit --omit=dev` checks production dependencies against the registry's current advisories |
 
 **Listener lifecycle.** The browser test closes and reopens the settings tab without stopping the manager. On Windows, `node scripts/smoke-codex-follow.mjs` uses disposable desktop processes and the Windows event helper to check startup and shutdown. It leaves the user's Codex app running. The fixture does not simulate a Windows reboot.
 
-## 0.17.2 · Direct approval replies
+## 0.17.3 · No-shortcut install and safe uninstall
 
-- All 436 Windows tests passed. In QQ and WeChat fixtures, a standalone `同意` or `拒绝` decided the current operation. The same words answered a free-text question normally. With no pending prompt, they started no local task.
-- Tests covered replies during prompt delivery, queued replies, cancelled requests, stale timestamps, duplicate message IDs and parallel chats. A manual resend has a new ID and can decide a subsequent request. QQ timestamps can have only second precision.
-- The real Codex app-server and simulated providers exercised command denial, file approval and desktop confirmation. Edge checked the Chinese and English copy buttons. Both ZIPs reproduced byte for byte and passed installation tests.
+- The installer test covers direct launcher use, the absence of shortcut registration, ownership-safe legacy cleanup, profile preservation and active-manager replacement.
+- The uninstall tests cover dry-run output, explicit confirmation for private-data removal and a custom `CODEX_IM_HOME` path.
+- `npm run check`, package generation and `git diff --check` passed. Windows WSH and link tests require a host that permits Windows Script Host and symbolic-link creation.
 
 ## 0.17.1 · Owner DM approvals
 
@@ -72,7 +72,7 @@ The test suite uses disposable profiles, synthetic credentials and mocked provid
 
 - Group tests verify separate files by bot, owner and group, text reads and writes, rejection of links and out-of-scope paths, and refusal of read-only writes. The desktop test rejects unconfirmed full access. Conversation tests check permission separation and refusal of remote escalation.
 - A simulated QQ clock and mocked provider cover reminders, one-time and daily tasks, private task management within a public group, missed occurrences, changes to permissions or workspace, original-group routing, and suppression of uncertain retries. No live group was contacted during this release.
-- A disposable Windows sign-in directory tests automatic enrollment after an explicit successful start, persistent opt-out, stale configuration, failed shortcut installation and recovery. The Edge test observes a real sign-in file written to the fixture directory. This does not simulate a complete Windows reboot.
+- A disposable Windows sign-in directory tests automatic enrollment after an explicit successful start, persistent opt-out and stale configuration. The Edge test observes a real sign-in file written to the fixture directory. This does not simulate a complete Windows reboot.
 
 ### Dot callback dispatch
 
@@ -182,7 +182,7 @@ node scripts/smoke-desktop.mjs
 node scripts/smoke-codex-engine.mjs
 node scripts/smoke-im-interaction.mjs
 node scripts/smoke-provider-switch.mjs
-node scripts/smoke-codex-plugin.mjs codex 0.17.2
+node scripts/smoke-codex-plugin.mjs codex 0.17.3
 python scripts/package-desktop.py
 node scripts/smoke-marketplace.mjs
 ```
@@ -192,7 +192,7 @@ The plugin discovery check requires the installed native plugin. The engine chec
 ```powershell
 node scripts/smoke-desktop.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 node scripts/smoke-codex-follow.mjs
-node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.2-Windows.zip
+node scripts/smoke-desktop-install.mjs dist/Codex-IM-Desktop-0.17.3-Windows.zip
 ```
 
 For a live check on your own account, send a harmless unique phrase once, confirm which conversation received it, inspect the tool call and then check the original DM. Test a separate notification only with explicit permission. Verify QQ group permissions independently.

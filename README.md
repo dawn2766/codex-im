@@ -18,7 +18,7 @@
 
 **Codex IM** 让你在微信或 QQ 私聊里给本机 Codex 派任务。它整理周报时，你可以接着发「再加一列预算」。收到提问，直接回序号或文字。想定时执行，就说「每周五 17:00 整理周报」。也可以用 `/dot 消息` 联系同一个 Dot 主会话。电脑主动连接，无需开放公网端口。
 
-**[0.17.2 更新](docs/release-v0.17.2.md)**　收到本机 Codex 的审批请求后，在本人微信或 QQ 私聊核对最新操作，单独发 `同意` 或 `拒绝` 即可。
+**[0.17.3 更新](docs/release-v0.17.3.md)**　收到本机 Codex 的审批请求后，在本人微信或 QQ 私聊核对最新操作，单独发 `同意` 或 `拒绝` 即可。
 
 | 想做什么 | 在哪里操作 | 示例 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-上面的命令跟踪默认分支。要固定版本，请在第一条命令末尾加上 [`--ref v0.17.2`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2)。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
+上面的命令跟踪默认分支。要固定版本，请在第一条命令末尾加上 [`--ref v0.17.3`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.3)。已安装的用户请看[更新与迁移](docs/DISTRIBUTION.md#后续更新)。
 
 1. **打开设置**　新建一个本地 Codex 会话，输入 **「打开 Codex IM 设置」**。支持安装引导的客户端也可以从插件详情开始设置。首次打开会按锁文件从 npm 安装缺少的组件。
 2. **绑定本人账号**　在「消息连接」选择微信或 QQ，扫码并在手机确认。也可手动绑定已有的 QQ 机器人。登录凭据、验证码只在本机填写。
@@ -63,8 +63,9 @@ codex plugin add codex-im@codex-im-labs
 <summary><b>其他安装方式与后续更新</b></summary>
 
 - **更新插件**　跟踪默认分支的用户，先等待任务结束，在「后台与诊断」停止后台服务，再运行下方命令。**仅安装原生插件的 Windows 用户，升级后请在新会话里说一次「打开 Codex IM 设置」**，让启动项指向新版插件，再启动所需账号。已指定标签的用户请按[切换固定版本](docs/DISTRIBUTION.md#后续更新)操作。
-- **本地市场 ZIP**　下载 [`Codex-IM-Marketplace-0.17.2.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Marketplace-0.17.2.zip)，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
-- **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供开始菜单、桌面快捷方式和后台管理。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
+- **本地市场 ZIP**　下载 [`Codex-IM-Marketplace-0.17.3.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.3/Codex-IM-Marketplace-0.17.3.zip)，完整解压到固定位置。将上面的第一条命令换成 `codex plugin marketplace add "解压目录的绝对路径"`，再安装插件。保留隐藏目录 `.agents`。
+- **Windows 桌面入口**　[可选安装包与升级说明](docs/windows-install.md) 提供独立后台管理，不会创建桌面或开始菜单快捷方式。安装过独立控制台的用户请同步升级。插件本身已包含设置页。
+- **完整卸载**　`codex plugin remove` 只删除 Codex 插件缓存。要清理账号数据、Windows 控制台和登录启动项，请按[完整卸载步骤](docs/DISTRIBUTION.md#完整卸载)操作。
 - **源码开发**　在仓库根目录运行 `npm ci --ignore-scripts` 和 `npm run im -- settings`。纯终端使用 `npm run im -- setup` 和 `npm run im -- listen qq`。微信将 `qq` 换成 `weixin`。
 
 ```sh

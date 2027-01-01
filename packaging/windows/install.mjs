@@ -15,6 +15,15 @@ const child = (exe, args, opts = {}) => new Promise((resolve, reject) => {
   cp.once("exit", status => status === 0 ? resolve() : reject(Error("Child failed.")));
 });
 const exists = async p => fs.lstat(p).then(() => true, e => e.code === "ENOENT" ? false : Promise.reject(e));
+async function cleanupLegacyShortcuts(app) {
+  if (process.platform !== "win32") return;
+  const script = path.join(app, "plugins/codex-im/desktop/windows/RemoveLegacyShortcuts.vbs");
+  if (!(await exists(script))) return;
+  const wscript = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "wscript.exe");
+  // Shortcut cleanup is best effort. A user-created same-name link or a locked
+  // Explorer item must never make an otherwise successful installation fail.
+  await child(wscript, [script, app]);
+}
 
 function within(base, p) {
   const rel = path.relative(base, p);
@@ -97,10 +106,6 @@ async function fetchDeps(stage) {
     await fs.rmdir(cfg).catch(()=>{});
   }
 }
-async function register(app,setup) {
-  const cscript = path.join(process.env.SystemRoot,"System32","cscript.exe");
-  await child(cscript,["//NoLogo","//B",path.join(setup,"shortcuts.vbs"),app]);
-}
 // All recursive removal is restricted to unique staging/backup trees created/renamed by this invocation inside our marked root.
 async function removeGenerated(root,p) {
   if (path.dirname(p) !== root || !/^\.(?:stage|backup)-[a-f0-9-]{36}$/.test(path.basename(p)) || await fs.readFile(path.join(root,marker),"utf8") !== product) throw error(6);
@@ -108,11 +113,11 @@ async function removeGenerated(root,p) {
   if (await exists(p)) { await directory(p); await fs.rm(p,{recursive:true,force:false,maxRetries:3}); }
 }
 
-export async function install({setup,local,fetch=fetchDeps,shortcuts=register,stop=async app=>{
+export async function install({setup,local,fetch=fetchDeps,stop=async app=>{
   await child(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--stop"],{cwd:app});
 },resume=async app=>{
   await child(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--resume-follow"],{cwd:app});
-}}) {
+},cleanup=cleanupLegacyShortcuts}) {
   const [major,minor] = process.versions.node.split(".").map(Number);
   if (major<22 || major===22 && minor<16) throw error(2);
   if (!path.isAbsolute(local)) throw error(6);
@@ -155,7 +160,6 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
     }
     await fs.writeFile(path.join(stage,marker),product,{flag:"wx"});
     await fs.rename(stage,current); switched=true;
-    await shortcuts?.(current,setup);
   } catch (cause) {
     if (switched) await fs.rename(current,stage);
     if (saved) await fs.rename(backup,current);
@@ -169,17 +173,19 @@ export async function install({setup,local,fetch=fetchDeps,shortcuts=register,st
     try { await removeGenerated(root,stage); } finally { await handle.close(); await fs.unlink(lock); }
   }
   if (saved) await removeGenerated(root,backup).catch(()=>{}); // locked old files do not invalidate the successful upgrade
+  await cleanup(current).catch(()=>{});
   return current;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     if (process.platform !== "win32" || !process.env.LOCALAPPDATA) throw error(6);
     const args = process.argv.slice(2);
+    // Kept as a harmless compatibility flag for scripts written for 0.15.x.
+    // Current installers never create desktop or Start menu shortcuts.
     if (args.length && (args.length !== 1 || args[0] !== "--no-shortcuts")) throw error(1);
     await install({
       setup: path.dirname(fileURLToPath(import.meta.url)),
       local: process.env.LOCALAPPDATA,
-      shortcuts: args.length ? null : register,
     });
   } catch (e) {
     process.exitCode=e.installCode || 1; console.error("Codex IM installation failed (code " + process.exitCode + ").");

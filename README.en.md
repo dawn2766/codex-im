@@ -9,7 +9,7 @@
 
 **Codex IM** lets you work with local Codex in a WeChat or QQ DM. While it drafts a report, send “Add a budget column.” Reply to questions with a number or text. To schedule a task, try “Every Friday at 17:00 prepare the weekly report.” You can also use `/dot` to reach the same Dot main conversation. Your computer makes outbound connections. No public port is needed.
 
-**New in 0.17.2** Review the latest local Codex request in your paired WeChat or QQ DM, then send `Approve` or `Deny` on its own. [Release notes in Chinese](docs/release-v0.17.2.md)
+**New in 0.17.3** Review the latest local Codex request in your paired WeChat or QQ DM, then send `Approve` or `Deny` on its own. [Release notes in Chinese](docs/release-v0.17.3.md)
 
 ## Quick start
 
@@ -20,7 +20,7 @@ codex plugin marketplace add dawn2766/codex-im
 codex plugin add codex-im@codex-im-labs
 ```
 
-These commands track the default branch. To pin a version, append [`--ref v0.17.2`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2) to the first command. Already installed? See [updates and migration](#migration).
+These commands track the default branch. To pin a version, append [`--ref v0.17.3`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.3) to the first command. Already installed? See [updates and migration](#migration).
 
 1. In a fresh local Codex conversation, say **“Open Codex IM settings.”** First launch installs missing pinned SDKs from npm. The private settings page opens in your default browser. Select **English** in the sidebar. On narrow screens, open the menu first.
 2. Open **Connections** and scan a QR code to pair your WeChat or QQ. You can also bind an existing QQ bot. Enter credentials and PINs only in the local settings page.
@@ -45,7 +45,7 @@ The default workspace is `$CODEX_HOME/im` or `~/.codex/im`. No checkout is requi
 2. Run `codex plugin list --json` and `codex plugin marketplace list --json`. Identify the old installation by version and source. Record the full plugin ID and the marketplace name. The part before `@` is the old default private directory name under `%LOCALAPPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`. If you only installed the Windows companion, use the directory name between `Programs` and `app`. Check your custom location if you chose one.
 3. Keep a backup. On the same computer and OS account, copy only the existing `config.json`, `qq.auth.json`, `qq.state.json`, `weixin.auth.json` and `weixin.state.json` to an **empty** private directory. Use `%LOCALAPPDATA%\codex-im` on Windows or `$XDG_CONFIG_HOME/codex-im` (default `~/.config/codex-im`) elsewhere. Restrict access to your user. Never overwrite or merge bindings. For a custom location set `CODEX_IM_HOME`. For a QQ secret supplied through the environment, use `CODEX_IM_QQ_SECRET`.
 4. If the old native plugin is installed, substitute the recorded values in `codex plugin remove "OLD_PLUGIN@OLD_MARKETPLACE"` and `codex plugin marketplace remove "OLD_MARKETPLACE"`. Only remove a marketplace dedicated to the old plugin.
-5. Follow [Quick start](#quick-start) and reinstall the optional [Windows companion](docs/windows-install.md) if needed. Verify the account, workspace, DM permissions and group settings before starting the listener. Check `/status` and `/config` by DM. Choose your preferred startup mode and pin the new shortcut if desired. For earlier versions, pair again if the data format is uncertain.
+5. Follow [Quick start](#quick-start) and reinstall the optional [Windows companion](docs/windows-install.md) if needed. Verify the account, workspace, DM permissions and group settings before starting the listener. Check `/status` and `/config` by DM. Choose your preferred startup mode. For earlier versions, pair again if the data format is uncertain.
 
 </details>
 
@@ -59,18 +59,19 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-A pinned marketplace keeps its original tag during upgrades. To switch to **0.17.2**, run the following commands.
+A pinned marketplace keeps its original tag during upgrades. To switch to **0.17.3**, run the following commands.
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.17.2
+codex plugin marketplace add dawn2766/codex-im --ref v0.17.3
 codex plugin add codex-im@codex-im-labs
 ```
 
 **On Windows, if you use only the native plugin, open settings once from a fresh Codex conversation after upgrading.** This points automatic startup to the new plugin location. Start the desired listeners. Review your startup mode. If Dot still shows the old reply limit, refresh the tools in your personal ChatGPT plugin and paste the new subscription instruction into the original conversation.
 
-- Download the [standalone local marketplace](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Marketplace-0.17.2.zip). Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
-- The [Windows companion](docs/windows-install.md) provides optional shortcuts. Upgrade it too if previously installed.
+- Download the [standalone local marketplace](https://github.com/dawn2766/codex-im/releases/download/v0.17.3/Codex-IM-Marketplace-0.17.3.zip). Extract it to a stable folder, add that absolute path as the marketplace and install the same plugin ID.
+- The [Windows companion](docs/windows-install.md) provides standalone access without creating desktop or Start menu shortcuts. Upgrade it too if previously installed.
+- `codex plugin remove` clears the Codex plugin cache only. Follow the [complete removal steps](docs/windows-install.md#complete-removal) to remove private data, the Windows companion and sign-in entries.
 - For development, run `npm ci --ignore-scripts` followed by `npm run im -- settings`. Terminal-only setup uses `npm run im -- setup`, then `npm run im -- listen qq` (use `weixin` for WeChat).
 
 </details>

@@ -10,7 +10,7 @@ codex plugin add codex-im@codex-im-labs
 codex plugin list -m codex-im-labs --json
 ```
 
-这些命令跟踪默认分支。如需固定版本，请在第一条命令末尾加上 [`--ref v0.17.2`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2)。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
+这些命令跟踪默认分支。如需固定版本，请在第一条命令末尾加上 [`--ref v0.17.3`](https://github.com/dawn2766/codex-im/releases/tag/v0.17.3)。新建本地 Codex 对话，输入「打开 Codex IM 设置」，按[配置指南](CONFIG.md)绑定账号并启动接收。
 
 首次配置通过 Codex 的安装引导技能和 `open_settings` 工具完成。安装引导会在会话中调用技能。[OpenAI 插件打包说明](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill)
 
@@ -45,7 +45,7 @@ codex plugin list -m codex-im-labs --json
    codex plugin marketplace remove "旧市场名称"
    ```
 
-5. **安装并核对。** 按[安装步骤](#从-codex-安装)添加新市场及插件，按需重装 [Windows 入口](windows-install.md)。重开 Codex 并新建对话，输入「打开 Codex IM 设置」。检查账号、工作区、私聊权限和群回复，再启动接收。私聊发送 `/status` 和 `/config` 验证，必要时重新扫码、选择启动方式并重新固定新版快捷方式。保留备份直至验证完成。
+5. **安装并核对。** 按[安装步骤](#从-codex-安装)添加新市场及插件，按需重装 [Windows 入口](windows-install.md)。重开 Codex 并新建对话，输入「打开 Codex IM 设置」。检查账号、工作区、私聊权限和群回复，再启动接收。私聊发送 `/status` 和 `/config` 验证，必要时重新扫码并选择启动方式。保留备份直至验证完成。
 
 ## 后续更新
 
@@ -58,11 +58,11 @@ codex plugin marketplace upgrade codex-im-labs
 codex plugin add codex-im@codex-im-labs
 ```
 
-**切换固定版本**　刷新市场会保留原标签。要切换到 [0.17.2](release-v0.17.2.md)，执行以下命令。
+**切换固定版本**　刷新市场会保留原标签。要切换到 [0.17.3](release-v0.17.3.md)，执行以下命令。
 
 ```sh
 codex plugin marketplace remove codex-im-labs
-codex plugin marketplace add dawn2766/codex-im --ref v0.17.2
+codex plugin marketplace add dawn2766/codex-im --ref v0.17.3
 codex plugin add codex-im@codex-im-labs
 ```
 
@@ -80,14 +80,32 @@ codex plugin add codex-im@codex-im-labs
 - **文件**　本机文件可以直接发到本人私聊，支持绝对路径和相对工作区的路径，单文件最多 200 MiB。旧的开关、目录和自定义大小上限不再生效。[文件发送](CONFIG.md#文件导出与图片视频预览)
 - **Dot**　从 0.7 或 0.8 升级时，在 ChatGPT 的个人插件中刷新工具，再把新的[订阅指令](DOT.md#连接步骤)交给原主会话。从 0.5 或 0.6 升级时，请先撤销不再使用的旧授权，再[连接 Dot](DOT.md)。
 
+## 完整卸载
+
+`codex plugin remove codex-im@codex-im-labs` 只删除插件缓存和注册信息，不会执行插件卸载回调。因此私有数据、可选 Windows 控制台、市场源码缓存和登录启动项需要分别处理。这样设计可以让升级和重装保留账号绑定与设置。
+
+需要智能体协助时，先在插件目录执行预览，不会删除文件：
+
+```sh
+node plugins/codex-im/src/cli.mjs uninstall
+```
+
+确认预览无误后，执行 `node plugins/codex-im/src/cli.mjs uninstall --confirm --remove-companion`。它会停止后台，并只删除经过归属校验的登录启动项、桌面和开始菜单旧入口。需要删除账号和本地运行数据时，才额外加入 `--purge-data`，然后执行 `codex plugin remove codex-im@codex-im-labs`。只有没有其他插件使用该市场时，才另外执行 `codex plugin marketplace remove codex-im-labs`。
+
+手动流程如下。等待或取消任务，在「后台与诊断 → 启动方式」选择「手动启动」，停止所有监听并退出后台。确定不再保留数据后，删除 Windows 的 `%LOCALAPPDATA%\codex-im`，或删除 `CODEX_IM_HOME` 指定的目录。这里包含设置、QQ 和微信凭据、Dot 状态、日志、定时任务和缓存的 npm 依赖。若曾使用自定义 `CODEX_IM_HOME`，还要在停止所有实例后检查固定的 `%LOCALAPPDATA%\codex-im\tunnel-client`。不会删除 Codex 历史或 `CODEX_HOME\im` 工作区。
+
+如果安装过可选 Windows 控制台，仅当 `%LOCALAPPDATA%\Programs\Codex IM\.codex-im-owner` 内容为 `io.github.dawn2766.codex-im.desktop` 时删除该目录。清理器会校验目标、参数、工作目录和描述后删除旧 Codex IM/Ternpost 桌面与开始菜单入口，同名自定义链接会保留。任务栏固定项需手动取消固定。
+
+如果已经先移除了插件，请检查当前用户的 Windows 启动文件夹。只有当 `Codex IM Listener.vbs` 的内容指向 Codex IM 安装目录时才删除它，避免误删其他安装留下的同名启动项。
+
 ## 可下载的安装包
 
-[0.17.2 发行页](https://github.com/dawn2766/codex-im/releases/tag/v0.17.2) 提供两个 ZIP，各附 SHA-256。
+[0.17.3 发行页](https://github.com/dawn2766/codex-im/releases/tag/v0.17.3) 提供两个 ZIP，各附 SHA-256。
 
 | 文件 | 用途 |
 | --- | --- |
-| [`Codex-IM-Marketplace-0.17.2.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Marketplace-0.17.2.zip) | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
-| [`Codex-IM-Desktop-0.17.2-Windows.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.2/Codex-IM-Desktop-0.17.2-Windows.zip) | [Windows 桌面安装](windows-install.md)。适用于希望从开始菜单管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
+| [`Codex-IM-Marketplace-0.17.3.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.3/Codex-IM-Marketplace-0.17.3.zip) | 完整解压到固定位置，在 `codex plugin marketplace add` 后提供该目录的绝对路径，再运行 `codex plugin add codex-im@codex-im-labs`。不需要从 Git 克隆 |
+| [`Codex-IM-Desktop-0.17.3-Windows.zip`](https://github.com/dawn2766/codex-im/releases/download/v0.17.3/Codex-IM-Desktop-0.17.3-Windows.zip) | [Windows 桌面安装](windows-install.md)。适用于希望独立管理接收、在没有 Codex 会话的情况下配对的用户。会话内工具仍需要原生插件 |
 
 首次打开插件设置时，如本机没有正在运行的管理器和所需 SDK，会在私有目录中按锁文件安装组件。仅查询状态和主动通知无需这一步。安装使用 npm 官方源、完整性校验和 `--ignore-scripts`。源码与 Windows 发行包复用已安装的同版本依赖。腾讯扫码包在 npm 上标为 UNLICENSED，发布包不包含供应商源代码。
 

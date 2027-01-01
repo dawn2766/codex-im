@@ -19,16 +19,15 @@ WANTED = [
     "plugins/codex-im/runtime-lock.json",
     "plugins/codex-im/assets/codex-im-69ceac2d.png", "plugins/codex-im/assets/codex-im.svg",
 ] + [f"plugins/codex-im/src/{module}.mjs" for module in
-     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files im-tools inbound interaction jobs mcp message-text net owner-request permissions replies typing "
+     ("bridge cli codex config dot dot-callback dot-mcp dot-events files format group-files im-tools inbound interaction jobs mcp message-text net owner-request permissions replies typing uninstall "
       "qq-qr qq qq-files qq-groups runtime services setup tunnel version weixin-files weixin").split()] + [
     f"plugins/codex-im/desktop/{file}" for file in
     ("browse.mjs", "http.mjs", "server.mjs", "launch.mjs", "settings.mjs", "supervisor.mjs",
-     "startup.mjs", "follow.mjs", "windows/Launch.vbs", "windows/Follow.cs",
+     "startup.mjs", "follow.mjs", "windows/Launch.vbs", "windows/RemoveLegacyShortcuts.vbs", "windows/Follow.cs",
      "ui/index.html", "ui/app.js", "ui/app.css")]
 TOOLS = {
     "Install Codex IM.vbs": "packaging/windows/Install Codex IM.vbs",
     "setup/install.mjs": "packaging/windows/install.mjs",
-    "setup/shortcuts.vbs": "packaging/windows/shortcuts.vbs",
     "Getting started.txt": "packaging/windows/Getting started.txt",
 }
 
@@ -76,6 +75,7 @@ def main():
     png = payload["app/plugins/codex-im/assets/codex-im-69ceac2d.png"]
     width, height = struct.unpack(">II", png[16:24])
     assert 0 < width <= 256 and 0 < height <= 256
+    # Keep the icon for links created by older releases. New packages do not create links.
     payload["app/Codex-IM-Current.ico"] = (struct.pack("<HHH", 0, 1, 1)
         + struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(png), 22) + png)
     version = json.loads(payload["app/package.json"])["version"]

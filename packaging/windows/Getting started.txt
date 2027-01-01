@@ -8,8 +8,8 @@ Requires Node.js 22.16+ with npm (https://nodejs.org/). Sign in to local Codex t
 The installer downloads and verifies pinned npm dependencies without creating a Windows service or logon task.
 首次安装和更新需要访问 registry.npmjs.org。运行时无需 npm，也不需要开着终端。
 
-Open Codex IM from the desktop or Start. Choose a workspace, save, pair your account, and start a listener.
-打开桌面或开始菜单的 Codex IM，选择并保存工作区，扫码绑定本人账号，再启动相应通道。
+After installation, choose to open Codex IM, open settings from a local Codex conversation, or run app\plugins\codex-im\desktop\windows\Launch.vbs. Choose a workspace, save, pair your account, and start a listener.
+安装完成后可选择立即打开 Codex IM，也可以从本机 Codex 对话打开设置，或运行 app\plugins\codex-im\desktop\windows\Launch.vbs。选择并保存工作区，扫码绑定本人账号，再启动相应通道。
 Closing settings leaves listeners running. New installs resume enrolled accounts when the Codex desktop app starts and stop the manager when it exits. For reminders while Codex is closed, choose Service & logs > Startup > Start at Windows sign-in.
 关闭设置页不影响接收。新安装默认随 Codex 桌面应用启停，完全退出应用时停止后台。退出 Codex 后也要接收提醒，请在「后台与诊断」的「启动方式」选「登录 Windows 时启动」。
 To send notifications from Codex sessions, follow the README to install the native Codex plugin separately.
@@ -29,8 +29,8 @@ An upgrade stops the old desktop manager after new dependencies have been verifi
 升级仅在新依赖已就绪后停止原桌面管理器。更新后请重新打开控制台，并按需要启动监听。
 If installation is interrupted, first ensure no installer is running. Only if necessary remove the stale .install-lock in %LOCALAPPDATA%\Programs\Codex IM. Keep any .backup-* folders and contact the project for help.
 如安装过程中断，确认无安装程序运行后再处理 %LOCALAPPDATA%\Programs\Codex IM 中的 .install-lock。若有 .backup-* 遗留，请保留备份并查看项目帮助。
-To uninstall, select Start manually under Service & logs, then quit the manager. Delete only the app installation folder and the Codex IM desktop and Start menu shortcuts. This leaves account settings intact.
-卸载前在「后台与诊断」选择「手动启动」，退出后台，再删除应用安装目录与 Codex IM 桌面和开始菜单快捷方式。无需删除账号数据。
+To uninstall, select Start manually under Service & logs, stop listeners and quit the manager. For an agent-assisted preview, run `node plugins\codex-im\src\cli.mjs uninstall`; add `--confirm --remove-companion` only after reviewing the plan. Add `--purge-data` only when settings and credentials should be deleted. The helper removes only verified Codex IM/Ternpost links and keeps same-named custom links.
+卸载前在「后台与诊断」选择「手动启动」，停止监听并退出后台。可先运行 `node plugins\codex-im\src\cli.mjs uninstall` 让智能体预览计划，确认无误后再加 `--confirm --remove-companion`。只有确定删除设置和凭据时才加 `--purge-data`。清理器只删除经过校验的 Codex IM/Ternpost 入口，同名自定义链接会保留。
 
 Codex IM is an independent project unaffiliated with Tencent or OpenAI.
 The source code is MIT licensed. Third-party packages fetched by npm remain under their respective upstream terms. Tencent's official QQ QR connector declares UNLICENSED on npm and is deliberately excluded from this ZIP.

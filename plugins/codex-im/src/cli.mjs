@@ -220,6 +220,16 @@ try {
     console.log("Edit " + file("config.json"));
   } else if (cmd === "doctor")
     console.log(JSON.stringify(await status(), null, 2));
+  else if (cmd === "uninstall") {
+    const { uninstall } = await import("./uninstall.mjs");
+    const uninstallArgs = [name, ...args].filter(Boolean);
+    const result = await uninstall({
+      confirm: uninstallArgs.includes("--confirm"),
+      purgeData: uninstallArgs.includes("--purge-data"),
+      removeCompanion: uninstallArgs.includes("--remove-companion"),
+    });
+    console.log((result.dryRun ? "Dry run. No files were removed.\n" : "Codex IM cleanup completed.\n") + result.actions.map((x) => "- " + x).join("\n"));
+  }
   else if (cmd === "pair" && name === "weixin") {
     release = await acquire("weixin");
     if (!args.includes("--replace") && (await status()).weixinPaired)
@@ -310,7 +320,7 @@ try {
   } else if (cmd === "listen") await listen(name);
   else {
     console.log(
-      "Codex IM\n  settings | setup | doctor | listen qq|weixin | notify qq|weixin TEXT | notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin [--image|--video] PATH | init | pair qq|weixin | mcp",
+      "Codex IM\n  settings | setup | doctor | uninstall [--confirm] [--purge-data] [--remove-companion] | listen qq|weixin | notify qq|weixin TEXT | notify-group (ALIAS | --openid GROUP_OPENID) [--mention MEMBER_OPENID] TEXT | notify-file qq|weixin [--image|--video] PATH | init | pair qq|weixin | mcp",
     );
     if (cmd) process.exitCode = 2;
   }
