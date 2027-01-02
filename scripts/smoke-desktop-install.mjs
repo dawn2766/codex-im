@@ -13,7 +13,14 @@ const zip=await realpath(process.argv[2]);
 const temp=await mkdtemp(path.join(os.tmpdir(),"codex-im-desktop-verify-"));
 const local=path.join(temp,"local"), extracted=path.join(temp,"Codex IM 安装"), setup=path.join(extracted,"setup");
 const menu=path.join(temp,"menu"), desktop=path.join(temp,"desktop"), startup=path.join(temp,"startup");
-const env={...process.env,CODEX_IM_TEST_STARTUP_DIR:"1",CODEX_IM_HOME:path.join(temp,"test-profile"),CODEX_HOME:path.join(temp,"codex"),LOCALAPPDATA:local};
+const env={
+  ...process.env,
+  CODEX_IM_TEST_STARTUP_DIR:"1",
+  CODEX_IM_TEST_SHORTCUT_DIRS:menu+"|"+desktop,
+  CODEX_IM_HOME:path.join(temp,"test-profile"),
+  CODEX_HOME:path.join(temp,"codex"),
+  LOCALAPPDATA:local,
+};
 const wscript=path.join(process.env.SystemRoot,"System32","wscript.exe");
 const powershell=path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe");
 const quotePS=value=>"'"+String(value).replaceAll("'","''")+"'";
@@ -21,28 +28,35 @@ let launch;
 try {
   for (const d of [local,extracted,menu,desktop,startup]) await mkdir(d);
   const opts={env,windowsHide:true,timeout:120000};
-  env.CODEX_IM_TEST_SHORTCUT_DIRS=menu+"|"+desktop;
   const ownedLink=path.join(menu,"Codex IM.lnk"), customLink=path.join(desktop,"Codex IM.lnk");
   const legacyApp=path.join(temp,"legacy-app");
-  const legacyLaunch=path.join(legacyApp,"plugins","codex-im","desktop","windows","Launch.vbs");
-  const makeLink = async (link,target,args,working,description) => {
-    const code = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut("+quotePS(link)+");$s.TargetPath="+quotePS(target)+";$s.Arguments="+quotePS(args)+";$s.WorkingDirectory="+quotePS(working)+";$s.Description="+quotePS(description)+";$s.Save()";
+  const makeLink = async (link,plugin,description) => {
+    const legacyLaunch=path.join(legacyApp,"plugins",plugin,"desktop","windows","Launch.vbs");
+    const code = [
+      "$ErrorActionPreference='Stop'",
+      "$s=(New-Object -ComObject WScript.Shell).CreateShortcut("+quotePS(link)+")",
+      "$s.TargetPath="+quotePS(wscript),
+      "$s.Arguments="+quotePS('"'+legacyLaunch+'"'),
+      "$s.WorkingDirectory="+quotePS(legacyApp),
+      "$s.Description="+quotePS(description),
+      "$s.Save()",
+    ].join(";");
     await exec(powershell,["-NoLogo","-NoProfile","-NonInteractive","-Command",code],opts);
+    return readFile(link); // Verify the fixture exists before testing removal.
   };
-  await makeLink(ownedLink,wscript,'"'+legacyLaunch+'"',legacyApp,"Codex IM - QQ and WeChat for Codex");
+  await makeLink(ownedLink,"codex-im","Codex IM - QQ and WeChat for Codex");
   await writeFile(customLink,"user-created shortcut");
   const customBefore=await readFile(customLink);
   // Use CreateProcessW for the Unicode working directory. Some Windows tar
   // builds decode the -C argument through the system ANSI code page.
   await exec(path.join(process.env.SystemRoot,"System32","tar.exe"),["-xf",zip],{...opts,cwd:extracted});
   await exec(wscript,[path.join(extracted,"Install Codex IM.vbs"),"--check-node"],opts);
-  const {install}=await import(pathToFileURL(path.join(setup,"install.mjs")).href);
   await assert.rejects(readFile(path.join(setup,"shortcuts.vbs")),{code:"ENOENT"});
-  const installOpts={setup,local,
-    resume:async app=>exec(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--resume-follow"],opts),
-    stop:async app=>exec(process.execPath,[path.join(app,"plugins/codex-im/desktop/launch.mjs"),"--stop"],opts)};
-  const app=await install(installOpts);
-  assert.equal(path.relative(app,await realpath(path.join(local,"Programs","Codex IM","app"))),"");
+  // Run the packaged entry point so its cleanup and manager processes inherit the isolated profile.
+  const installer=await realpath(path.join(setup,"install.mjs"));
+  const install=()=>exec(process.execPath,[installer],opts);
+  await install();
+  const app=await realpath(path.join(local,"Programs","Codex IM","app"));
   await assert.rejects(readFile(ownedLink),{code:"ENOENT"},"Owned legacy links must be removed");
   assert.deepEqual(await readFile(customLink),customBefore,"User-created links must remain untouched");
   const plugin=path.join(app,"plugins","codex-im");
@@ -68,17 +82,24 @@ try {
   assert.ok(oldStartup.toString("utf16le").includes('"'+launch+'"'));
   const oldPref=JSON.stringify({version:1,channels:{qq:"synthetic-test-fingerprint"}});
   await writeFile(pref,oldPref);
-  await install(installOpts); // existing test daemon exits normally; no real process/account is touched
+  // Exercise cleanup again on upgrade. Only the description distinguishes the custom link.
+  const ternpostLink=path.join(desktop,"Ternpost Control Room.lnk");
+  const customTernpost=path.join(menu,"Ternpost Control Room.lnk");
+  await makeLink(ternpostLink,"ternpost","Ternpost Control Room - QQ and WeChat for Codex");
+  const ternpostBefore=await makeLink(customTernpost,"ternpost","User's own shortcut");
+  await install(); // existing test daemon exits normally; no real process/account is touched
   assert.equal(await state(),"stopped");
   assert.deepEqual(await readFile(startupMarker),oldStartup,"Login entry must be left intact");
   assert.equal(await readFile(pref,"utf8"),oldPref);
   await assert.rejects(readFile(ownedLink),{code:"ENOENT"},"Owned legacy links must remain removed after upgrade");
   assert.deepEqual(await readFile(customLink),customBefore,"User-created links must remain untouched after upgrade");
+  await assert.rejects(readFile(ternpostLink),{code:"ENOENT"},"Upgrade must remove owned Ternpost links");
+  assert.deepEqual(await readFile(customTernpost),ternpostBefore,"Upgrade must preserve customized Ternpost links");
   await exec(wscript,[launch,"--background"],opts);
   assert.equal(await state(),"running");
   await exec(wscript,[launch,"--stop"],opts);
   assert.equal(await state(),"stopped");
-  console.log("PASS: ZIP extraction, pinned npm install, direct launcher, no shortcut creation, active manager upgrade, login state, reopen and clean stop in an isolated profile.");
+  console.log("PASS: ZIP extraction, pinned npm install, direct launcher, no shortcut creation, owned Codex IM/Ternpost link removal, custom link preservation, active manager upgrade, login state, reopen and clean stop in an isolated profile.");
 } finally {
   if(launch) await exec(wscript,[launch,"--stop"],{env,windowsHide:true,timeout:20000}).catch(()=>{});
   if(path.dirname(temp)!==os.tmpdir() || !path.basename(temp).startsWith("codex-im-desktop-verify-")) throw Error("Unexpected temp path.");
